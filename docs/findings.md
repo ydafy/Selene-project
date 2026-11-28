@@ -116,7 +116,7 @@ A Finding or an Idea that belongs to an open roadmap and does not name it gets f
 2. For a roadmap whose goal covers the issue, read its items and find the one whose rule the issue breaks or whose work would fix it:
 
    ```bash
-   gh api repos/ydafy/Selene-project/issues/<parent>/sub_issues --jq '.[] | "\(.number) \(.state) \(.title)"'
+   gh api --paginate repos/ydafy/Selene-project/issues/<parent>/sub_issues --jq '.[] | "\(.number) \(.state) \(.title)"'
    ```
 
 3. If a roadmap owns the issue, add a line to its body: `Belongs to #<parent>, item #<item>`, or `Belongs to #<parent>` when no item owns it.
