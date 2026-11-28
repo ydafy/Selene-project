@@ -1,5 +1,5 @@
 // Counts which agent skills the harness read in recent sessions, for the
-// monthly routine (docs/maintenance.md, "E. Agent tools"). Gentle Shell keeps
+// monthly routine (docs/maintenance.md, "F. Agent tools"). Gentle Shell keeps
 // one JSONL log per session; a skill read is an assistant tool call whose
 // arguments name `skills/<name>/SKILL.md`. Prints Markdown and never prints
 // session content.
