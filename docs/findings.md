@@ -16,11 +16,12 @@ gh api repos/ydafy/Selene-project/security-advisories
 A finding is a bug or gap that is not part of the task. Open a GitHub issue without asking first.
 
 1. Search open and closed issues for a duplicate.
-2. Open the issue with the "Finding" form (`.github/ISSUE_TEMPLATE/finding.yml`), using the `gentle-ai-issue-creation` skill.
-3. Write it so the maintainer understands it without the code open.
-4. Keep the form's `### Priority` and `### Area` headings with the exact option text. `.github/workflows/issue-labels.yml` sets the `priority:*` and `area:*` labels from them, so change a priority by editing the body, not the label.
-5. Decide whether it blocks the launch ("Go-live" below).
-6. Cite the issue number in the feature's `## Log`.
+2. Search for the open roadmap that owns it, as "Link an issue to its roadmap" below says.
+3. Open the issue with the "Finding" form (`.github/ISSUE_TEMPLATE/finding.yml`), using the `gentle-ai-issue-creation` skill.
+4. Write it so the maintainer understands it without the code open.
+5. Keep the form's `### Priority` and `### Area` headings with the exact option text. `.github/workflows/issue-labels.yml` sets the `priority:*` and `area:*` labels from them, so change a priority by editing the body, not the label.
+6. Decide whether it blocks the launch ("Go-live" below).
+7. Cite the issue number in the feature's `## Log`.
 
 If you open the issue from the command line, write the body to a file and pass the `finding` label:
 
@@ -91,14 +92,37 @@ When it blocks, set the milestone (`gh issue edit <N> --milestone Go-live`) and 
 An idea is a feature, tool, or process worth doing later, in the short, medium, or long term. It is not a defect. Record it when it comes up, whether you found it in the work or discussed it with the maintainer, so no session loses it.
 
 1. Search open and closed issues for a duplicate.
-2. Open the issue with the "Idea" form (`.github/ISSUE_TEMPLATE/idea.yml`).
-3. Fill "When to revisit".
-4. Tell the maintainer the issue number.
-5. Cite the issue number in the feature's `## Log`.
+2. Search for the open roadmap that owns it, as "Link an issue to its roadmap" below says.
+3. Open the issue with the "Idea" form (`.github/ISSUE_TEMPLATE/idea.yml`).
+4. Fill "When to revisit".
+5. Tell the maintainer the issue number.
+6. Cite the issue number in the feature's `## Log`.
 
 An idea blocks the launch only when it fixes something that meets the "Go-live" rule; decide it the same way.
 
 Do not keep backlog lists in `odd/tasks/`.
+
+## Link an issue to its roadmap
+
+A Finding or an Idea that belongs to an open roadmap and does not name it gets fixed alone, or stays loose in the backlog. On 2026-11-27, #749 and #750 broke rules that the disputes roadmap #261 already stated, and the links were added by hand afterwards.
+
+1. List the open roadmaps. Their parent issues have titles that start with `[Idea] Roadmap:`, and most have no `area:*` label, so search by title and keep only the parents:
+
+   ```bash
+   gh issue list --state open --search '"Roadmap:" in:title' --limit 200 --json number,title \
+     --jq '.[] | select(.title | startswith("[Idea] Roadmap:")) | "\(.number) \(.title)"'
+   ```
+
+2. For a roadmap whose goal covers the issue, read its items and find the one whose rule the issue breaks or whose work would fix it:
+
+   ```bash
+   gh api --paginate repos/ydafy/Selene-project/issues/<parent>/sub_issues --jq '.[] | "\(.number) \(.state) \(.title)"'
+   ```
+
+3. If a roadmap owns the issue, add a line to its body: `Belongs to #<parent>, item #<item>`, or `Belongs to #<parent>` when no item owns it.
+4. After you open the issue, comment on the item that owns it, or on the parent when no item does: the issue number and the rule it breaks. A session that works on the item reads its comments first (`docs/roadmaps.md`).
+
+Never attach a Finding or an Idea as a sub-issue of the roadmap. It is not a roadmap item (`docs/roadmaps.md`), and it would count in the parent's progress.
 
 ## Record a repeated agent mistake
 

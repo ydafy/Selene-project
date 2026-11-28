@@ -108,7 +108,7 @@ The procedure is `docs/findings.md`. `.github/workflows/issue-labels.yml` sets t
 
 **Judge.** Needs a decision for:
 
-- each new issue: is the priority right, is it a duplicate, should it stay open, does it block the launch (`Go-live`);
+- each new issue: is the priority right, is it a duplicate, should it stay open, does it block the launch (`Go-live`), and does it belong to an open roadmap it does not name (`docs/findings.md`, "Link an issue to its roadmap");
 - a `Go-live` issue with no work started;
 - a critical issue with no work started;
 - a finding without a priority;
