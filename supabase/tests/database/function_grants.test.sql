@@ -102,20 +102,24 @@ select ok(
   'anon and authenticated have no USAGE on schema internal');
 
 -- The refund records (#648): no client and not service_role execute the
--- functions that keep refunds and refund_events, TRUNCATE included.
+-- functions that keep refunds and refund_events, TRUNCATE included; only SQL
+-- functions owned by postgres append a refund event.
 select is_empty(
   $$select r.role_name, f.signature
     from all_functions f
     cross join (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
-    where f.signature in ('internal.fn_guard_refund_mutation()', 'internal.fn_prevent_refund_event_mutation()',
+    where f.signature in (
+        'internal.fn_append_refund_event(text, text, bigint, refund_purpose, refund_status, text, uuid, uuid, uuid, text, text, timestamp with time zone)',
+        'internal.fn_guard_refund_mutation()', 'internal.fn_prevent_refund_event_mutation()',
         'internal.fn_refuse_refund_truncate()')
       and has_function_privilege(r.role_name, f.oid, 'EXECUTE')$$,
   'no client role and not service_role can execute the refund record functions');
 select is(
   (select count(*)::integer from all_functions where signature in (
+    'internal.fn_append_refund_event(text, text, bigint, refund_purpose, refund_status, text, uuid, uuid, uuid, text, text, timestamp with time zone)',
     'internal.fn_guard_refund_mutation()', 'internal.fn_prevent_refund_event_mutation()',
     'internal.fn_refuse_refund_truncate()')),
-  3, 'the refund record functions exist with those signatures');
+  4, 'the refund record functions exist with those signatures');
 
 -- #435: dead functions nothing called; the (uuid, uuid) overload that the
 -- orders and order_items policies call stays.
