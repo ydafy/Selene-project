@@ -11,6 +11,8 @@ CREATE TABLE "public"."mexico_zips" (
 ALTER TABLE "public"."mexico_zips"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."mexico_zips" IS 'Retention: bounded: reference data.';
+
 ALTER SEQUENCE "public"."mexico_zips_id_seq" OWNED BY "public"."mexico_zips"."id";
 
 CREATE INDEX idx_mexico_zips_code ON public.mexico_zips USING btree (zip_code);

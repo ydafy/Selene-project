@@ -10,6 +10,8 @@ CREATE TABLE "public"."shipments" (
 ALTER TABLE "public"."shipments"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."shipments" IS 'Retention: kept forever: money history (CFF art. 30, 5 years).';
+
 ALTER TABLE "public"."shipments"
   ADD COLUMN "status" public.order_status NOT NULL DEFAULT 'paid'::public.order_status;
 

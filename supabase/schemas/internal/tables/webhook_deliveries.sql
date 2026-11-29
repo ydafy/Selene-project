@@ -16,7 +16,7 @@ CREATE TABLE "internal"."webhook_deliveries" (
 ALTER TABLE "internal"."webhook_deliveries"
   ENABLE ROW LEVEL SECURITY;
 
-COMMENT ON TABLE "internal"."webhook_deliveries" IS 'Inbox of provider webhook deliveries, one row per provider and delivery id. Only fn_claim_envia_webhook_delivery and fn_mark_webhook_delivery (SECURITY DEFINER) reach it.';
+COMMENT ON TABLE "internal"."webhook_deliveries" IS 'Inbox of provider webhook deliveries, one row per provider and delivery id. Only fn_claim_envia_webhook_delivery and fn_mark_webhook_delivery (SECURITY DEFINER) reach it. Retention: kept forever: until its 90-day purge lands (#450 T2).';
 
 -- Server-only machinery (odd/tasks/internal-schema.md S3): only SECURITY DEFINER
 -- functions owned by postgres read or write it, so no client role and not

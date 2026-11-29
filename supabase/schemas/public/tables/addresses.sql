@@ -27,6 +27,8 @@ CREATE TABLE "public"."addresses" (
 ALTER TABLE "public"."addresses"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."addresses" IS 'Retention: bounded: a few rows per user.';
+
 CREATE UNIQUE INDEX addresses_one_default_per_user_idx ON public.addresses USING btree (user_id) WHERE (is_default AND (deleted_at IS NULL));
 
 CREATE INDEX idx_addresses_user_id ON public.addresses USING btree (user_id);

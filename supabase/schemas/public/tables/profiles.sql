@@ -49,7 +49,7 @@ COMMENT ON COLUMN "public"."profiles"."deleted_at" IS 'When the account was anon
 
 COMMENT ON COLUMN "public"."profiles"."id" IS 'References auth.users.id';
 
-COMMENT ON TABLE "public"."profiles" IS 'Public profile information for each user.';
+COMMENT ON TABLE "public"."profiles" IS 'Public profile information for each user. Retention: bounded: one row per user.';
 
 REVOKE ALL ON TABLE "public"."profiles" FROM "anon";
 

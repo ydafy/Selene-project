@@ -13,6 +13,8 @@ CREATE TABLE "public"."system_logs" (
 ALTER TABLE "public"."system_logs"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."system_logs" IS 'Retention: kept forever: until #641 drops the table.';
+
 CREATE INDEX ix_system_logs_user_id ON public.system_logs USING btree (user_id);
 
 CREATE POLICY "system_logs_insert" ON "public"."system_logs"
