@@ -15,13 +15,13 @@ Item 12 of roadmap #644. Every table in `public` and `internal` states its growt
 
 ## Tasks
 
-| ID  | Specs  | Route  | Est. lines       | Commit |
-| --- | ------ | ------ | ---------------- | ------ |
-| T1  | S1, S6 | inline | ~250, no types   |        |
-| T2  | S2, S5 | inline | ~280 + ~15 types |        |
-| T3  | S3, S5 | inline | ~200 + types     |        |
-| T4  | S4, S5 | inline | ~200 + types     |        |
-| T5  | S7     | inline | ~30              |        |
+| ID  | Specs  | Route  | Est. lines       | Commit   |
+| --- | ------ | ------ | ---------------- | -------- |
+| T1  | S1, S6 | inline | ~250, no types   | 2f3885af |
+| T2  | S2, S5 | worker | ~280 + ~15 types | this one |
+| T3  | S3, S5 | inline | ~200 + types     |          |
+| T4  | S4, S5 | inline | ~200 + types     |          |
+| T5  | S7     | inline | ~30              |          |
 
 PR 1: T1 and T2. PR 2: T3, T4 and T5. Each SQL commit gets its native review before the next one lands on top of it.
 
