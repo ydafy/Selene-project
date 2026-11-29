@@ -124,10 +124,10 @@ select results_eq(
 select is_empty(
   $$select r.role_name, t.rel, p.priv
     from (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
-    cross join (values ('public.refunds')) t(rel)
+    cross join (values ('public.refunds'), ('internal.refund_events')) t(rel)
     cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(priv)
     where has_table_privilege(r.role_name, t.rel, p.priv)$$,
-  'anon, authenticated and service_role hold no privilege on refunds');
+  'anon, authenticated and service_role hold no privilege on refunds or refund_events');
 
 -- Clients read only the system_settings columns above: not the Envia
 -- reference address.

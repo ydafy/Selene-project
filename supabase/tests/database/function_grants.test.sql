@@ -102,17 +102,20 @@ select ok(
   'anon and authenticated have no USAGE on schema internal');
 
 -- The refund records (#648): no client and not service_role execute the
--- function that keeps refunds.
+-- functions that keep refunds and refund_events, TRUNCATE included.
 select is_empty(
   $$select r.role_name, f.signature
     from all_functions f
     cross join (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
-    where f.signature in ('internal.fn_guard_refund_mutation()')
+    where f.signature in ('internal.fn_guard_refund_mutation()', 'internal.fn_prevent_refund_event_mutation()',
+        'internal.fn_refuse_refund_truncate()')
       and has_function_privilege(r.role_name, f.oid, 'EXECUTE')$$,
-  'no client role and not service_role can execute the refund record function');
+  'no client role and not service_role can execute the refund record functions');
 select is(
-  (select count(*)::integer from all_functions where signature in ('internal.fn_guard_refund_mutation()')),
-  1, 'the refund record function exists with that signature');
+  (select count(*)::integer from all_functions where signature in (
+    'internal.fn_guard_refund_mutation()', 'internal.fn_prevent_refund_event_mutation()',
+    'internal.fn_refuse_refund_truncate()')),
+  3, 'the refund record functions exist with those signatures');
 
 -- #435: dead functions nothing called; the (uuid, uuid) overload that the
 -- orders and order_items policies call stays.
