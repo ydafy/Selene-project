@@ -18,7 +18,7 @@ Item 12 of roadmap #644. Every table in `public` and `internal` states its growt
 | ID  | Specs  | Route  | Est. lines       | Commit   |
 | --- | ------ | ------ | ---------------- | -------- |
 | T1  | S1, S6 | inline | ~250, no types   | 2f3885af |
-| T2  | S2, S5 | worker | ~280 + ~15 types | this one |
+| T2  | S2, S5 | worker | ~280 + ~15 types | d8afa8c6 |
 | T3  | S3, S5 | inline | ~200 + types     |          |
 | T4  | S4, S5 | inline | ~200 + types     |          |
 | T5  | S7     | inline | ~30              |          |
@@ -94,3 +94,5 @@ PR 1: T1 and T2. PR 2: T3, T4 and T5. Each SQL commit gets its native review bef
   - "No index on `shipment_tracking_events.webhook_delivery_id`": `shipment_tracking_events_webhook_delivery_id_idx` exists.
   - Locks from the validated FK re-add and the plain `CREATE INDEX`: both tables are small at the design target and pre-launch. `.squawk.toml` excludes the lock-duration rules for this reason.
   - SKIP LOCKED untested: it needs a second session. The pattern is the one `fn_purge_push_deliveries` already runs.
+
+- L11 (evidence, PR 1): CodeRabbit found that `addresses` is not bounded: removed addresses are soft-deleted and stay while a shipment references them. 5ce40a92 reclassifies it as kept forever. The maintainer approved PR #763 (T1, T2, the test follow-up and the fix), and it merged to main as c484884c on 2026-11-29.
