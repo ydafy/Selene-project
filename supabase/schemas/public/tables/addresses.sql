@@ -27,7 +27,7 @@ CREATE TABLE "public"."addresses" (
 ALTER TABLE "public"."addresses"
   ENABLE ROW LEVEL SECURITY;
 
-COMMENT ON TABLE "public"."addresses" IS 'Retention: bounded: a few rows per user.';
+COMMENT ON TABLE "public"."addresses" IS 'Retention: kept forever: a removed address is soft-deleted and stays as shipment evidence; account closure deletes the ones no shipment references.';
 
 CREATE UNIQUE INDEX addresses_one_default_per_user_idx ON public.addresses USING btree (user_id) WHERE (is_default AND (deleted_at IS NULL));
 
