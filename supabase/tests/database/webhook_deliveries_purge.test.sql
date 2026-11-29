@@ -5,7 +5,8 @@
 -- keep their row with webhook_delivery_id set to NULL.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(13);
+select plan(16);
+\ir ../fixtures/money.psql
 
 -- 1. Limit -----------------------------------------------------------------
 select throws_ok($$select internal.fn_purge_webhook_deliveries(0)$$,
@@ -65,6 +66,28 @@ select is(
    where conname = 'shipment_tracking_events_webhook_delivery_id_fkey'),
   'n',
   'deleting a delivery sets shipment_tracking_events.webhook_delivery_id to NULL');
+
+-- 4. A purged delivery keeps its tracking event ------------------------------
+-- Users: 45001 seller, 45002 buyer; order 45100, shipment 45200.
+select pg_temp.money_user(n) from unnest(array[45001, 45002]) n;
+select pg_temp.money_shipment(45100, 45200, 45001, 45002, 'shipped');
+insert into internal.webhook_deliveries (id, provider, delivery_id, event_name, payload_sha256, received_at, state)
+values (pg_temp.mu(45300), 'retention-fk-test', 'f1', 'tracking', 'sha', now() - interval '100 days', 'processed');
+insert into public.shipment_tracking_events (id, shipment_id, event_type, event_at, raw_status, webhook_delivery_id)
+values (pg_temp.mu(45400), pg_temp.mu(45200), 'in_transit', '2026-11-01 10:00:00+00', 'RFK1', pg_temp.mu(45300));
+
+select internal.fn_purge_webhook_deliveries(100);
+
+select is_empty(
+  $$select 1 from internal.webhook_deliveries where id = pg_temp.mu(45300)$$,
+  'purge: a processed delivery linked to a tracking event is deleted');
+select isnt_empty(
+  $$select 1 from public.shipment_tracking_events where id = pg_temp.mu(45400)$$,
+  'purge: the tracking event of a purged delivery stays');
+select is(
+  (select webhook_delivery_id from public.shipment_tracking_events where id = pg_temp.mu(45400)),
+  null::uuid,
+  'purge: the tracking event of a purged delivery has webhook_delivery_id NULL');
 
 select * from finish();
 rollback;

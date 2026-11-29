@@ -84,3 +84,13 @@ PR 1: T1 and T2. PR 2: T3, T4 and T5. Each SQL commit gets its native review bef
 - L7 (decision): one purge function per table, modeled on `fn_purge_push_deliveries`, instead of a generic purge. Why: each table has its own cutoff, state filter and index, and a generic function would take table names as input.
 - L8 (decision, T1): the clause is the last sentence of the comment, in exactly one of three forms: `Retention: bounded[: <why>]`, `Retention: purged by <job or schema.function>[ <detail>]`, `Retention: kept forever: <reason>`. The guard is `supabase/tests/database/table_retention.test.sql`. It checks a `purged by` name against `cron.job`, or against `pg_proc` when the name is schema-qualified. Why: the three purges that run outside pg_cron (`push_deliveries`, `internal.cron_http_requests`, `internal.ops_failures`) name the function that deletes the rows. The guard also tests itself on a probe table. The older `Retention (#450):` wording on `product_verifications`, `product_verification_evidence` and `reports` is rewritten to the exact form.
 - L9 (decision, T1): until a table's purge lands, its clause reads `kept forever: until its <n>-day purge lands (#450 T<n>)`. This applies to `webhook_deliveries` (T2), `webhook_dlq` (T3) and `shipment_tracking_events` (T4). `notifications` reads `kept forever: until #652 changes its model; its purge follows (#450 S8)`, and `system_logs` reads `kept forever: until #641 drops the table`. Why: the guard accepts only the three forms. Each of these tasks rewrites its clause to `purged by <job>`.
+- L10 (evidence, review): native review approved T1 (2f3885af) and T2 (d8afa8c6). Advisories addressed in a test-only follow-up:
+  - The reason-less `bounded` probe.
+  - The purge-name pattern defined once.
+  - Probes on throwaway objects instead of live names.
+  - A behavioral proof that a purged delivery leaves its tracking event with `webhook_delivery_id` NULL.
+
+  Advisories dismissed:
+  - "No index on `shipment_tracking_events.webhook_delivery_id`": `shipment_tracking_events_webhook_delivery_id_idx` exists.
+  - Locks from the validated FK re-add and the plain `CREATE INDEX`: both tables are small at the design target and pre-launch. `.squawk.toml` excludes the lock-duration rules for this reason.
+  - SKIP LOCKED untested: it needs a second session. The pattern is the one `fn_purge_push_deliveries` already runs.
