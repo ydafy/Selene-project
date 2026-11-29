@@ -60,6 +60,7 @@ select is_empty(
       ('public.refunds', 'cancellation_operation_id', 'public.shipment_cancellation_operations'),
       ('public.refunds', 'dispute_id', 'public.disputes'),
       ('internal.refund_events', 'refund_id', 'public.refunds'),
+      ('public.shipment_carrier_cancellations', 'shipment_id', 'public.shipment_cancellation_operations'),
       ('public.shipment_cancellation_reviews', 'shipment_id', 'public.shipment_cancellation_operations'),
       ('public.shipment_cancellation_reviews', 'resolved_by', 'public.profiles'),
       ('public.shipment_refund_escalations', 'shipment_id', 'public.shipment_cancellation_operations'),

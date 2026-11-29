@@ -2597,6 +2597,39 @@ export type Database = {
           },
         ];
       };
+      shipment_carrier_cancellations: {
+        Row: {
+          balance_returned: boolean | null;
+          balance_returned_at: string | null;
+          outcome: string;
+          recorded_at: string;
+          shipment_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          balance_returned?: boolean | null;
+          balance_returned_at?: string | null;
+          outcome: string;
+          recorded_at?: string;
+          shipment_id: string;
+        };
+        Update: {
+          balance_returned?: boolean | null;
+          balance_returned_at?: string | null;
+          outcome?: string;
+          recorded_at?: string;
+          shipment_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'shipment_carrier_cancellations_shipment_id_fkey';
+            columns: ['shipment_id'];
+            isOneToOne: true;
+            referencedRelation: 'shipment_cancellation_operations';
+            referencedColumns: ['shipment_id'];
+          },
+        ];
+      };
       shipment_completion_events: {
         Row: {
           actor_id: string | null;
