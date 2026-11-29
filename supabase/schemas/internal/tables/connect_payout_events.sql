@@ -41,7 +41,7 @@ COMMENT ON COLUMN "internal"."connect_payout_events"."stripe_created" IS 'Stripe
 
 COMMENT ON COLUMN "internal"."connect_payout_events"."stripe_event_id" IS 'Stripe event.id; duplicate webhook deliveries dedupe on this identity and must never create a second evidence row or a second projection.';
 
-COMMENT ON TABLE "internal"."connect_payout_events" IS 'Append-only, immutable Stripe Connect payout event evidence keyed by Stripe event identity; the aggregate payout-run status is a projection rebuilt from this evidence plus authoritative Stripe state.';
+COMMENT ON TABLE "internal"."connect_payout_events" IS 'Append-only, immutable Stripe Connect payout event evidence keyed by Stripe event identity; the aggregate payout-run status is a projection rebuilt from this evidence plus authoritative Stripe state. Retention: kept forever: payout evidence.';
 
 -- Server-only machinery (odd/tasks/internal-schema.md S3): only SECURITY DEFINER
 -- functions owned by postgres read or write it, so no client role and not

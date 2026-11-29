@@ -29,7 +29,7 @@ CREATE TRIGGER push_tokens_set_updated_at
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."push_tokens" TO "service_role";
 
-COMMENT ON TABLE "public"."push_tokens" IS 'Expo push tokens, one row per device. Written only by fn_register_push_token / fn_unregister_push_token and the push dispatcher (service role). disabled_at is set when Expo reports the token as dead.';
+COMMENT ON TABLE "public"."push_tokens" IS 'Expo push tokens, one row per device. Written only by fn_register_push_token / fn_unregister_push_token and the push dispatcher (service role). disabled_at is set when Expo reports the token as dead. Retention: bounded: one row per device.';
 
 REVOKE ALL ON TABLE "public"."push_tokens" FROM "postgres";
 

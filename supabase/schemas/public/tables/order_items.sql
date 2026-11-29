@@ -25,6 +25,8 @@ CREATE TABLE "public"."order_items" (
 ALTER TABLE "public"."order_items"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."order_items" IS 'Retention: kept forever: money history (CFF art. 30, 5 years).';
+
 CREATE INDEX idx_order_items_seller_id ON public.order_items USING btree (seller_id);
 
 CREATE INDEX idx_order_items_shipment_id ON public.order_items USING btree (shipment_id);

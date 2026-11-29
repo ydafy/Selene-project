@@ -35,6 +35,8 @@ CREATE TABLE "public"."notifications" (
 ALTER TABLE "public"."notifications"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."notifications" IS 'Retention: kept forever: until #652 changes its model; its purge follows (#450 S8).';
+
 CREATE INDEX ix_notifications_user_id_created_at ON public.notifications USING btree (user_id, created_at DESC, id DESC);
 
 CREATE UNIQUE INDEX notifications_source_event_key_user_id_uidx ON public.notifications USING btree (source_event_key, user_id)

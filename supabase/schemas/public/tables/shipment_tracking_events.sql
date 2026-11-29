@@ -10,6 +10,8 @@ CREATE TABLE "public"."shipment_tracking_events" (
 ALTER TABLE "public"."shipment_tracking_events"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."shipment_tracking_events" IS 'Retention: kept forever: until its 5-year purge lands (#450 T4).';
+
 ALTER TABLE "public"."shipment_tracking_events"
   ADD COLUMN "event_type" public.shipment_tracking_event_type NOT NULL;
 
@@ -38,7 +40,7 @@ ALTER TABLE "public"."shipment_tracking_events"
   ADD COLUMN "polling_run_id" uuid;
 
 ALTER TABLE "public"."shipment_tracking_events"
-  ADD CONSTRAINT "shipment_tracking_events_webhook_delivery_id_fkey" FOREIGN KEY (webhook_delivery_id) REFERENCES internal.webhook_deliveries(id);
+  ADD CONSTRAINT "shipment_tracking_events_webhook_delivery_id_fkey" FOREIGN KEY (webhook_delivery_id) REFERENCES internal.webhook_deliveries(id) ON DELETE SET NULL;
 
 CREATE UNIQUE INDEX shipment_tracking_events_deduplication_key ON public.shipment_tracking_events USING btree (shipment_id, dispute_id, raw_status, event_at, location) NULLS
   NOT DISTINCT;

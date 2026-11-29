@@ -11,6 +11,8 @@ CREATE TABLE "public"."profiles_private" (
 ALTER TABLE "public"."profiles_private"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."profiles_private" IS 'Retention: bounded: one row per user.';
+
 ALTER TABLE "public"."profiles_private"
   ADD COLUMN "status" public.account_status DEFAULT 'active'::public.account_status NOT NULL;
 

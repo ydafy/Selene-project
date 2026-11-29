@@ -26,7 +26,7 @@ CREATE TABLE "public"."product_verifications" (
   CONSTRAINT "product_verifications_lock_open_chk" CHECK (((decision IS NULL) OR (locked_by IS NULL)))
 );
 
-COMMENT ON TABLE "public"."product_verifications" IS 'One row per verification submission of a listing (#651): what the seller submitted and, once decided, the decision, the reviewer and the notes. Written only by fn_submit_product_verification and the admin lock and verdict RPCs; one open attempt per listing; a decided attempt never changes (trigger product_verifications_keep_decided_closed). The review lock lives on the open attempt. Retention (#450): kept forever as verification evidence, so every foreign key is ON DELETE RESTRICT.';
+COMMENT ON TABLE "public"."product_verifications" IS 'One row per verification submission of a listing (#651): what the seller submitted and, once decided, the decision, the reviewer and the notes. Written only by fn_submit_product_verification and the admin lock and verdict RPCs; one open attempt per listing; a decided attempt never changes (trigger product_verifications_keep_decided_closed). The review lock lives on the open attempt. Every foreign key is ON DELETE RESTRICT. Retention: kept forever: verification evidence.';
 
 ALTER TABLE "public"."product_verifications"
   ENABLE ROW LEVEL SECURITY;

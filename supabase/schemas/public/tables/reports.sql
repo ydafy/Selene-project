@@ -25,7 +25,7 @@ CREATE TABLE "public"."reports" (
   ))
 );
 
-COMMENT ON TABLE "public"."reports" IS 'User reports of a listing or a user (#653). Exactly one target. Users insert only; admins read; the resolution is written once by the admin workflow (#298), and a resolved report never changes (trigger reports_keep_resolved_closed). Kept forever as moderation evidence, so every foreign key is ON DELETE RESTRICT.';
+COMMENT ON TABLE "public"."reports" IS 'User reports of a listing or a user (#653). Exactly one target. Users insert only; admins read; the resolution is written once by the admin workflow (#298), and a resolved report never changes (trigger reports_keep_resolved_closed). Every foreign key is ON DELETE RESTRICT. Retention: kept forever: moderation evidence.';
 
 ALTER TABLE "public"."reports"
   ENABLE ROW LEVEL SECURITY;
