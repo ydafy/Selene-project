@@ -48,7 +48,7 @@ CREATE TRIGGER trg_refunds_projection_only
 CREATE TRIGGER trg_refunds_no_truncate
   BEFORE TRUNCATE ON public.refunds
   FOR EACH STATEMENT
-  EXECUTE FUNCTION internal.fn_refuse_refund_truncate();
+  EXECUTE FUNCTION internal.fn_refuse_record_truncate();
 
 COMMENT ON COLUMN "public"."refunds"."failure_reason" IS 'Stripe failure_reason, set only while status is failed.';
 

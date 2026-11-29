@@ -111,14 +111,14 @@ select is_empty(
     where f.signature in (
         'internal.fn_append_refund_event(text, text, bigint, refund_purpose, refund_status, text, uuid, uuid, uuid, text, text, timestamp with time zone)',
         'internal.fn_guard_refund_mutation()', 'internal.fn_prevent_refund_event_mutation()',
-        'internal.fn_refuse_refund_truncate()')
+        'internal.fn_refuse_record_truncate()')
       and has_function_privilege(r.role_name, f.oid, 'EXECUTE')$$,
   'no client role and not service_role can execute the refund record functions');
 select is(
   (select count(*)::integer from all_functions where signature in (
     'internal.fn_append_refund_event(text, text, bigint, refund_purpose, refund_status, text, uuid, uuid, uuid, text, text, timestamp with time zone)',
     'internal.fn_guard_refund_mutation()', 'internal.fn_prevent_refund_event_mutation()',
-    'internal.fn_refuse_refund_truncate()')),
+    'internal.fn_refuse_record_truncate()')),
   4, 'the refund record functions exist with those signatures');
 
 -- The cancellation records (#648): no client and not service_role execute the

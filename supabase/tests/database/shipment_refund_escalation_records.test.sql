@@ -2,12 +2,12 @@
 -- "Escalation and manual repayment"): public.shipment_refund_escalations holds
 -- when automatic recovery gave up, once per operation, and
 -- public.shipment_refund_resolutions an admin's manual repayment, once per
--- operation and final. Rows are inserted directly as the owner here:
+-- operation and final. Neither table can be truncated. Rows are inserted directly as the owner here:
 -- fn_escalate_shipment_cancellation and fn_resolve_shipment_cancellation_refund
 -- do not write these tables yet.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(21);
+select plan(23);
 \ir ../fixtures/money.psql
 
 -- Users: 69001 seller, 69002 buyer, 69003 admin.
@@ -36,7 +36,7 @@ $$;
 
 -- 1. Placement and grants ---------------------------------------------------------
 select is(
-  (select string_agg(c.oid::regclass::text || ':' || c.relrowsecurity, ' ' order by 1)
+  (select string_agg(c.oid::regclass::text || ':' || c.relrowsecurity, ' ' order by c.oid::regclass::text)
    from pg_class c where c.oid in ('public.shipment_refund_escalations'::regclass,
      'public.shipment_refund_resolutions'::regclass)),
   'shipment_refund_escalations:true shipment_refund_resolutions:true',
@@ -100,6 +100,10 @@ select throws_ok($$update public.shipment_refund_resolutions set reference = 'SP
   'P0001', 'shipment_refund_resolutions is final and immutable', 'resolution: a resolution cannot be updated');
 select throws_ok($$delete from public.shipment_refund_resolutions where shipment_id = pg_temp.mu(69102)$$,
   'P0001', 'shipment_refund_resolutions is final and immutable', 'resolution: a resolution cannot be deleted');
+select throws_ok($$truncate public.shipment_refund_escalations$$,
+  'P0001', 'public.shipment_refund_escalations cannot be truncated', 'escalation: the table cannot be truncated');
+select throws_ok($$truncate public.shipment_refund_resolutions$$,
+  'P0001', 'public.shipment_refund_resolutions cannot be truncated', 'resolution: the table cannot be truncated');
 
 select * from finish();
 rollback;

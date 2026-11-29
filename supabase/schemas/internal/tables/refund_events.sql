@@ -28,7 +28,7 @@ CREATE TRIGGER trg_refund_events_append_only
 CREATE TRIGGER trg_refund_events_no_truncate
   BEFORE TRUNCATE ON internal.refund_events
   FOR EACH STATEMENT
-  EXECUTE FUNCTION internal.fn_refuse_refund_truncate();
+  EXECUTE FUNCTION internal.fn_refuse_record_truncate();
 
 COMMENT ON COLUMN "internal"."refund_events"."recorded_by" IS 'The SQL function that appended the row.';
 

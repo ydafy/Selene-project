@@ -25,6 +25,11 @@ CREATE TRIGGER trg_shipment_refund_resolutions_final
   FOR EACH ROW
   EXECUTE FUNCTION internal.fn_prevent_shipment_refund_resolution_mutation();
 
+CREATE TRIGGER trg_shipment_refund_resolutions_no_truncate
+  BEFORE TRUNCATE ON public.shipment_refund_resolutions
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION internal.fn_refuse_record_truncate();
+
 COMMENT ON COLUMN "public"."shipment_refund_resolutions"."reference" IS 'Admin-provided proof of the manual repayment (for example a SPEI tracking key), 1-200 characters, trimmed.';
 
 COMMENT ON COLUMN "public"."shipment_refund_resolutions"."refund_id" IS 'The failed or canceled refund the admin repaid by hand; NULL for an escalated operation with no recorded refund.';
