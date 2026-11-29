@@ -50,7 +50,7 @@ COMMENT ON COLUMN "public"."shipment_cancellation_reviews"."resolution" IS 'Fina
 
 COMMENT ON COLUMN "public"."shipment_cancellation_reviews"."resolution_note" IS 'Admin-provided reason for the decision, 1-500 characters, trimmed. Kept together with the resolution.';
 
-COMMENT ON TABLE "public"."shipment_cancellation_reviews" IS 'One row per carrier review of a preparing-timeout cancellation operation, at most one open per operation (docs/specs/money-core.md, "Carrier cancellation, review, and late carrier activity"). A resolution is final: the triggers refuse any update of a resolved row, any DELETE and TRUNCATE.';
+COMMENT ON TABLE "public"."shipment_cancellation_reviews" IS 'One row per carrier review of a preparing-timeout cancellation operation, at most one open per operation (docs/specs/money-core.md, "Carrier cancellation, review, and late carrier activity"). A resolution is final: the triggers refuse any update of a resolved row, any DELETE and TRUNCATE. Retention: kept forever: money history.';
 
 REVOKE ALL ON TABLE "public"."shipment_cancellation_reviews" FROM "postgres";
 

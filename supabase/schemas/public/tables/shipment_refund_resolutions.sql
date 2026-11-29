@@ -34,7 +34,7 @@ COMMENT ON COLUMN "public"."shipment_refund_resolutions"."reference" IS 'Admin-p
 
 COMMENT ON COLUMN "public"."shipment_refund_resolutions"."refund_id" IS 'The failed or canceled refund the admin repaid by hand; NULL for an escalated operation with no recorded refund.';
 
-COMMENT ON TABLE "public"."shipment_refund_resolutions" IS 'An admin''s record that a failed or canceled cancellation refund, or an escalated operation without one, was repaid outside Stripe, once per operation, written by fn_resolve_shipment_cancellation_refund (docs/specs/money-core.md, "Escalation and manual repayment"). Final: the trigger refuses UPDATE and DELETE.';
+COMMENT ON TABLE "public"."shipment_refund_resolutions" IS 'An admin''s record that a failed or canceled cancellation refund, or an escalated operation without one, was repaid outside Stripe, once per operation, written by fn_resolve_shipment_cancellation_refund (docs/specs/money-core.md, "Escalation and manual repayment"). Final: the trigger refuses UPDATE and DELETE. Retention: kept forever: money history.';
 
 REVOKE ALL ON TABLE "public"."shipment_refund_resolutions" FROM "postgres";
 
