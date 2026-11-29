@@ -149,4 +149,39 @@ describe('retry-transient CLI', () => {
       stderr: result.stderr.toString(),
     }).toEqual({ exitCode: 3, stdout: 'out\n', stderr: 'err\n' });
   });
+
+  it('names a command that cannot start and exits 1', () => {
+    const missing = 'retry-transient-missing-command';
+    const result = Bun.spawnSync(['bun', SCRIPT, '--', missing, '--yes'], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    expect({
+      exitCode: result.exitCode,
+      stdout: result.stdout.toString(),
+      stderr: result.stderr.toString(),
+    }).toEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr: `retry-transient: could not start ${missing}: Executable not found in $PATH: "${missing}"\n`,
+    });
+  });
+
+  // Bun resolves `exited` to 128 plus the signal number for a signaled child,
+  // so an interrupted deploy (an OOM kill, say) fails the step. This pins it
+  // against a Bun upgrade. POSIX signals only: CI runs it on Linux.
+  it.skipIf(process.platform === 'win32')(
+    'exits nonzero when a signal kills the command',
+    () => {
+      const result = Bun.spawnSync(
+        ['bun', SCRIPT, '--', 'sh', '-c', 'kill -KILL $$'],
+        { stdout: 'pipe', stderr: 'pipe' },
+      );
+      expect({
+        exitCode: result.exitCode,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+      }).toEqual({ exitCode: 137, stdout: '', stderr: '' });
+    },
+  );
 });
