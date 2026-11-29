@@ -6,7 +6,7 @@
 -- the purpose names the operation's kind; an owner has one live refund at a time.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(39);
+select plan(41);
 \ir ../fixtures/money.psql
 
 -- Users: 66001 seller, 66002 buyer, 66003 admin.
@@ -131,7 +131,7 @@ select is(pg_temp.append(66202, 're_66202', 'canceled', null, 'expired_or_cancel
   || ',' || pg_temp.append(66203, 're_66203', 'failed', null, '  lost_or_stolen_card '),
   'true:canceled,true:failed', 'a canceled and a failed refund are recorded');
 select is(
-  (select string_agg(r.stripe_refund_id || ':' || coalesce(r.failure_reason, '-') || ':' || coalesce(e.failure_reason, '-'), ',' order by 1)
+  (select string_agg(r.stripe_refund_id || ':' || coalesce(r.failure_reason, '-') || ':' || coalesce(e.failure_reason, '-'), ',' order by r.stripe_refund_id)
    from public.refunds r join internal.refund_events e on e.refund_id = r.id
    where r.stripe_refund_id in ('re_66202', 're_66203')),
   're_66202:-:-,re_66203:lost_or_stolen_card:lost_or_stolen_card',
@@ -190,6 +190,11 @@ select throws_ok($$select * from internal.fn_append_refund_event('  ', 'pi_x', 1
   'P0001', 'INVALID_REFUND_ID', 'a blank refund id is INVALID_REFUND_ID');
 select throws_ok($$select * from internal.fn_append_refund_event('re_x', 'pi_x', 11000, 'cancellation', 'pending', ' ')$$,
   'P0001', 'INVALID_RECORDED_BY', 'a blank caller name is INVALID_RECORDED_BY');
+select throws_ok($$select * from internal.fn_append_refund_event('re_x', 'pi_x', 11000, null, 'pending', 'test')$$,
+  'P0001', 'INVALID_REFUND_PURPOSE', 'a NULL purpose is INVALID_REFUND_PURPOSE');
+select throws_ok($$select * from internal.fn_append_refund_event('re_x', 'pi_x', 11000, 'cancellation', 'pending', 'test',
+    p_stripe_event_id => '  ')$$,
+  'P0001', 'INVALID_STRIPE_EVENT_ID', 'a blank Stripe event id is INVALID_STRIPE_EVENT_ID');
 select throws_ok($$select pg_temp.append(66207, 're_66207', 'pending', null, null, 0, 'pi_test_67207')$$, '23514', null,
   'a refund of 0 cents is refused by the amount CHECK');
 
