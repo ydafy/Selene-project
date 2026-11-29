@@ -14,6 +14,8 @@ CREATE TABLE "public"."webhook_dlq" (
 ALTER TABLE "public"."webhook_dlq"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."webhook_dlq" IS 'Retention: kept forever: until its 90-day purge lands (#450 T3).';
+
 CREATE INDEX idx_webhook_dlq_event_type ON public.webhook_dlq USING btree (event_type);
 
 CREATE INDEX idx_webhook_dlq_resolved ON public.webhook_dlq USING btree (resolved)

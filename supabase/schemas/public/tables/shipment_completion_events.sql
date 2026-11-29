@@ -21,6 +21,8 @@ CREATE TABLE "public"."shipment_completion_events" (
 ALTER TABLE "public"."shipment_completion_events"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."shipment_completion_events" IS 'Retention: kept forever: payout evidence.';
+
 CREATE INDEX shipment_completion_events_actor_id_idx ON public.shipment_completion_events USING btree (actor_id);
 
 CREATE INDEX shipment_completion_events_order_id_idx ON public.shipment_completion_events USING btree (order_id);

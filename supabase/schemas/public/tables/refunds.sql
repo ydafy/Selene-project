@@ -56,7 +56,7 @@ COMMENT ON COLUMN "public"."refunds"."status" IS 'Projection of internal.refund_
 
 COMMENT ON COLUMN "public"."refunds"."stripe_payment_intent_id" IS 'The PaymentIntent the refund returns money from, as the writer validated it (for a cancellation, the frozen refund_request payment intent).';
 
-COMMENT ON TABLE "public"."refunds" IS 'One row per Stripe refund of every path (docs/specs/money-core.md, "Refunds"). Kept forever as money history: the triggers refuse DELETE, TRUNCATE and any update but the status projection. At most one live (not failed or canceled) refund per owner.';
+COMMENT ON TABLE "public"."refunds" IS 'One row per Stripe refund of every path (docs/specs/money-core.md, "Refunds"). Kept forever as money history: the triggers refuse DELETE, TRUNCATE and any update but the status projection. At most one live (not failed or canceled) refund per owner. Retention: kept forever: money history.';
 
 REVOKE ALL ON TABLE "public"."refunds" FROM "postgres";
 

@@ -12,6 +12,8 @@ CREATE TABLE "public"."disputes" (
 ALTER TABLE "public"."disputes"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."disputes" IS 'Retention: kept forever: dispute history.';
+
 ALTER TABLE "public"."disputes"
   ADD COLUMN "reason" public.dispute_reason NOT NULL;
 

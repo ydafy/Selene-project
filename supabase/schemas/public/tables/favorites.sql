@@ -12,6 +12,8 @@ CREATE TABLE "public"."favorites" (
 ALTER TABLE "public"."favorites"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."favorites" IS 'Retention: bounded: one row per user and listing.';
+
 CREATE INDEX ix_favorites_product_id ON public.favorites USING btree (product_id);
 
 CREATE TRIGGER trg_product_interest_on_favorite

@@ -8,6 +8,8 @@ CREATE TABLE "internal"."cron_leases" (
 ALTER TABLE "internal"."cron_leases"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "internal"."cron_leases" IS 'Retention: bounded: one lease per cron job.';
+
 -- One expiring lease per cron job, held while a run works (odd/tasks/internal-schema.md S4).
 -- Only fn_acquire_cron_lease and fn_release_cron_lease (SECURITY DEFINER, owner postgres)
 -- read or write it, so no client role and not service_role hold a privilege on it.

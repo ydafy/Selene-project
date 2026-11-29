@@ -19,7 +19,7 @@ CREATE INDEX ix_shipment_payout_hold_notes_shipment_created ON public.shipment_p
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."shipment_payout_hold_notes" TO "service_role";
 
-COMMENT ON TABLE "public"."shipment_payout_hold_notes" IS 'Append-only notes an admin writes when keeping an overdue held payout on hold (#549). Written only by fn_admin_record_payout_hold_note, which also writes the admin_audit_logs row; clients have no grants and no policy.';
+COMMENT ON TABLE "public"."shipment_payout_hold_notes" IS 'Append-only notes an admin writes when keeping an overdue held payout on hold (#549). Written only by fn_admin_record_payout_hold_note, which also writes the admin_audit_logs row; clients have no grants and no policy. Retention: kept forever: payout audit trail.';
 
 REVOKE ALL ON TABLE "public"."shipment_payout_hold_notes" FROM "postgres";
 

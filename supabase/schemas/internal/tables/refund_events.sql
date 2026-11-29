@@ -36,7 +36,7 @@ COMMENT ON COLUMN "internal"."refund_events"."stripe_created" IS 'Stripe event.c
 
 COMMENT ON COLUMN "internal"."refund_events"."stripe_event_id" IS 'Stripe event.id that reported the change; a repeated event id appends nothing.';
 
-COMMENT ON TABLE "internal"."refund_events" IS 'Append-only status history of public.refunds, one row per status change; refunds.status is its projection. Written only by internal.fn_append_refund_event. Kept forever with its refund.';
+COMMENT ON TABLE "internal"."refund_events" IS 'Append-only status history of public.refunds, one row per status change; refunds.status is its projection. Written only by internal.fn_append_refund_event. Kept forever with its refund. Retention: kept forever: money history.';
 
 -- Server-only machinery: only SECURITY DEFINER functions owned by postgres
 -- read or write it, so no client role and not service_role hold a privilege on it.

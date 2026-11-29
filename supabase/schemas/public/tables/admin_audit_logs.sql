@@ -12,6 +12,8 @@ CREATE TABLE "public"."admin_audit_logs" (
 ALTER TABLE "public"."admin_audit_logs"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."admin_audit_logs" IS 'Retention: kept forever: admin audit trail.';
+
 CREATE INDEX ix_admin_audit_logs_admin_id ON public.admin_audit_logs USING btree (admin_id);
 
 CREATE POLICY "admin_audit_logs_read" ON "public"."admin_audit_logs"

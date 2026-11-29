@@ -41,7 +41,7 @@ COMMENT ON COLUMN "internal"."connect_account_actionability"."source_event_id" I
 
 COMMENT ON COLUMN "internal"."connect_account_actionability"."stripe_created" IS 'Occurrence timestamp of the signed trigger event, copied from immutable evidence. Provenance only after generation adoption; never current-state ordering or observation time.';
 
-COMMENT ON TABLE "internal"."connect_account_actionability" IS 'Payout gate: legacy compatibility until refreshed, then generation-fenced current Stripe MXN destination snapshots with fail-closed pending refreshes. Signed evidence stays separate and immutable.';
+COMMENT ON TABLE "internal"."connect_account_actionability" IS 'Payout gate: legacy compatibility until refreshed, then generation-fenced current Stripe MXN destination snapshots with fail-closed pending refreshes. Signed evidence stays separate and immutable. Retention: bounded: one row per Connect account.';
 
 -- Server-only machinery (odd/tasks/internal-schema.md S3): only SECURITY DEFINER
 -- functions owned by postgres read or write it, so no client role and not

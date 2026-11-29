@@ -34,7 +34,7 @@ COMMENT ON COLUMN "internal"."connect_account_events"."payouts_enabled" IS 'Acco
 
 COMMENT ON COLUMN "internal"."connect_account_events"."stripe_event_id" IS 'Immutable signed event identity. Duplicate evidence stays unchanged, but webhook retry must re-read current state under a new refresh generation.';
 
-COMMENT ON TABLE "internal"."connect_account_events" IS 'Append-only, immutable Stripe account/external-account event evidence keyed by Stripe event identity; the derived per-account actionability is a projection rebuilt from this evidence, and it never mutates the Phase 2A payout event ledger.';
+COMMENT ON TABLE "internal"."connect_account_events" IS 'Append-only, immutable Stripe account/external-account event evidence keyed by Stripe event identity; the derived per-account actionability is a projection rebuilt from this evidence, and it never mutates the Phase 2A payout event ledger. Retention: kept forever: payout evidence.';
 
 -- Server-only machinery (odd/tasks/internal-schema.md S3): only SECURITY DEFINER
 -- functions owned by postgres read or write it, so no client role and not

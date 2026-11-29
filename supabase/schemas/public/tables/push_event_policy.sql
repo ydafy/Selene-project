@@ -12,7 +12,7 @@ ALTER TABLE "public"."push_event_policy"
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."push_event_policy" TO "service_role";
 
-COMMENT ON TABLE "public"."push_event_policy" IS 'Allowlist of notification (event_kind, recipient_role) pairs that are also delivered by push, with the Android channel. Read by fn_enqueue_push_deliveries. To push a new kind, insert one row.';
+COMMENT ON TABLE "public"."push_event_policy" IS 'Allowlist of notification (event_kind, recipient_role) pairs that are also delivered by push, with the Android channel. Read by fn_enqueue_push_deliveries. To push a new kind, insert one row. Retention: bounded: configuration.';
 
 REVOKE ALL ON TABLE "public"."push_event_policy" FROM "postgres";
 
