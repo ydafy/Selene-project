@@ -12,6 +12,8 @@ CREATE TABLE "public"."admin_user_notes" (
 ALTER TABLE "public"."admin_user_notes"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."admin_user_notes" IS 'Retention: kept forever: moderation history.';
+
 CREATE INDEX ix_admin_user_notes_admin_id ON public.admin_user_notes USING btree (admin_id);
 
 CREATE INDEX ix_admin_user_notes_user_id ON public.admin_user_notes USING btree (user_id);

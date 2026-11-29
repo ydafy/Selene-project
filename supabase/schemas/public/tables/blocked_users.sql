@@ -12,6 +12,8 @@ CREATE TABLE "public"."blocked_users" (
 ALTER TABLE "public"."blocked_users"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."blocked_users" IS 'Retention: bounded: one row per blocked pair of users.';
+
 CREATE INDEX ix_blocked_users_blocked_id ON public.blocked_users USING btree (blocked_id);
 
 CREATE POLICY "blocked_users_all" ON "public"."blocked_users"

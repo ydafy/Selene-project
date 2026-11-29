@@ -17,6 +17,8 @@ CREATE TABLE "public"."orders" (
 ALTER TABLE "public"."orders"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."orders" IS 'Retention: kept forever: money history (CFF art. 30, 5 years).';
+
 ALTER TABLE "public"."orders"
   ADD COLUMN "status" public.order_status NOT NULL DEFAULT 'pending'::public.order_status;
 

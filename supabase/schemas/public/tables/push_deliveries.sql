@@ -53,7 +53,7 @@ GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON
 
 COMMENT ON COLUMN "public"."push_deliveries"."receipt_status" IS 'Expo push receipt of a sent delivery: ok, error (receipt_error holds the code) or missing (no receipt one hour after sending). NULL while the check is due.';
 
-COMMENT ON TABLE "public"."push_deliveries" IS 'Push outbox: one row per (notification, push token). Written by fn_enqueue_push_deliveries; claimed and completed by the dispatcher through fn_claim_push_deliveries and fn_record_push_results. expo_ticket_id and sent_at let the dispatcher check receipts later.';
+COMMENT ON TABLE "public"."push_deliveries" IS 'Push outbox: one row per (notification, push token). Written by fn_enqueue_push_deliveries; claimed and completed by the dispatcher through fn_claim_push_deliveries and fn_record_push_results. expo_ticket_id and sent_at let the dispatcher check receipts later. Retention: purged by public.fn_purge_push_deliveries (dispatch-push calls it; 30 days).';
 
 REVOKE ALL ON TABLE "public"."push_deliveries" FROM "postgres";
 

@@ -10,6 +10,8 @@ CREATE INDEX cron_http_requests_jobname_requested_at_idx ON internal.cron_http_r
 ALTER TABLE "internal"."cron_http_requests"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "internal"."cron_http_requests" IS 'Retention: purged by internal.fn_track_cron_request (rows older than 1 day, on every call).';
+
 -- The pg_net request id of every HTTP cron call, under its job name
 -- (odd/tasks/ops-cron-storage.md S3, L6). fn_cron_health joins it to
 -- net._http_response to return each job's latest HTTP outcome. Only

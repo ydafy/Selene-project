@@ -44,7 +44,7 @@ COMMENT ON COLUMN "public"."connect_payout_run_shipments"."transfer_started_at" 
 
 COMMENT ON COLUMN "public"."connect_payout_run_shipments"."transfer_token" IS 'Opaque immutable ownership of the shipment Transfer attempt within this existing run mapping; conditional identity completion only, not a reclaimable lease.';
 
-COMMENT ON TABLE "public"."connect_payout_run_shipments" IS 'Shipment-to-payout-run mapping for Connect manual release reconciliation.';
+COMMENT ON TABLE "public"."connect_payout_run_shipments" IS 'Shipment-to-payout-run mapping for Connect manual release reconciliation. Retention: kept forever: payout history.';
 
 REVOKE ALL ON TABLE "public"."connect_payout_run_shipments" FROM "postgres";
 

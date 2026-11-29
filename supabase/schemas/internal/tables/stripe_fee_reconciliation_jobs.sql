@@ -42,7 +42,7 @@ COMMENT ON COLUMN "internal"."stripe_fee_reconciliation_jobs"."claim_token" IS '
 
 COMMENT ON COLUMN "internal"."stripe_fee_reconciliation_jobs"."next_retry_at" IS 'Earliest time a pending or failed reconciliation job is eligible for its next attempt.';
 
-COMMENT ON TABLE "internal"."stripe_fee_reconciliation_jobs" IS 'Server-only recovery ledger for reconciling actual Stripe processing fees against paid orders. Only fn_enqueue_stripe_fee_reconciliation_job, fn_claim_stripe_fee_reconciliation_jobs_leased, fn_transition_stripe_fee_reconciliation_job_leased and fn_complete_stripe_fee_reconciliation_job_leased (SECURITY DEFINER) reach it.';
+COMMENT ON TABLE "internal"."stripe_fee_reconciliation_jobs" IS 'Server-only recovery ledger for reconciling actual Stripe processing fees against paid orders. Only fn_enqueue_stripe_fee_reconciliation_job, fn_claim_stripe_fee_reconciliation_jobs_leased, fn_transition_stripe_fee_reconciliation_job_leased and fn_complete_stripe_fee_reconciliation_job_leased (SECURITY DEFINER) reach it. Retention: kept forever: money history (CFF art. 30), one row per paid order.';
 
 -- Server-only machinery (odd/tasks/internal-schema.md S3): only SECURITY DEFINER
 -- functions owned by postgres read or write it, so no client role and not
