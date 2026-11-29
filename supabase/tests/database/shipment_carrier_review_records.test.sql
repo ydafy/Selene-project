@@ -7,7 +7,7 @@
 -- fn_resolve_shipment_cancellation_review do not write this table yet.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(23);
+select plan(27);
 \ir ../fixtures/money.psql
 
 -- Users: 67001 seller, 67002 buyer, 67003 admin.
@@ -84,6 +84,23 @@ select lives_ok(
 -- 3. A resolution is final ----------------------------------------------------------
 select throws_ok($$delete from public.shipment_cancellation_reviews where shipment_id = pg_temp.mu(67103) and resolution is null$$,
   'P0001', 'shipment_cancellation_reviews rows cannot be deleted', 'review: an open review cannot be deleted');
+select pg_temp.op(67104);
+select throws_ok(
+  $$update public.shipment_cancellation_reviews set shipment_id = pg_temp.mu(67104)
+      where shipment_id = pg_temp.mu(67103) and resolution is null$$,
+  'P0001', 'an open shipment cancellation review can only be resolved', 'review: an open review keeps its operation');
+select throws_ok(
+  $$update public.shipment_cancellation_reviews set reason = 'tracking_unknown'
+      where shipment_id = pg_temp.mu(67103) and resolution is null$$,
+  'P0001', 'an open shipment cancellation review can only be resolved', 'review: an open review keeps its reason');
+select throws_ok(
+  $$update public.shipment_cancellation_reviews set required_at = required_at - interval '1 day'
+      where shipment_id = pg_temp.mu(67103) and resolution is null$$,
+  'P0001', 'an open shipment cancellation review can only be resolved', 'review: an open review keeps its required time');
+select throws_ok(
+  $$update public.shipment_cancellation_reviews set id = gen_random_uuid()
+      where shipment_id = pg_temp.mu(67103) and resolution is null$$,
+  'P0001', 'an open shipment cancellation review can only be resolved', 'review: an open review keeps its id');
 select lives_ok(
   $$update public.shipment_cancellation_reviews
       set resolution = 'refund_approved', resolved_at = now() + interval '2 minutes', resolved_by = pg_temp.mu(67003),
