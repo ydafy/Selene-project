@@ -34,12 +34,23 @@ async function pipe(
   return text + decoder.decode();
 }
 
+// A command that cannot start (not installed, say) fails with exit code 1
+// and one line naming it, instead of a stack trace. Its output matches no
+// server error, so it is not retried. A child that a signal kills resolves
+// `exited` to 128 plus the signal number, which fails the step as well.
 async function spawnStreaming(command: string[]): Promise<RunResult> {
-  const child = Bun.spawn(command, {
-    stdin: 'inherit',
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
+  let child;
+  try {
+    child = Bun.spawn(command, {
+      stdin: 'inherit',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(`retry-transient: could not start ${command[0]}: ${reason}`);
+    return { exitCode: 1, output: '' };
+  }
   const [stdout, stderr, exitCode] = await Promise.all([
     pipe(child.stdout, (chunk) => process.stdout.write(chunk)),
     pipe(child.stderr, (chunk) => process.stderr.write(chunk)),
