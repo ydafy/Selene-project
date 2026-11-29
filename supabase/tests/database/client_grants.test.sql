@@ -134,7 +134,8 @@ select is_empty(
 select is_empty(
   $$select r.role_name, t.rel, p.priv
     from (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
-    cross join (values ('public.shipment_refund_escalations'), ('public.shipment_refund_resolutions')) t(rel)
+    cross join (values ('public.shipment_cancellation_reviews'), ('public.shipment_refund_escalations'),
+      ('public.shipment_refund_resolutions')) t(rel)
     cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(priv)
     where has_table_privilege(r.role_name, t.rel, p.priv)$$,
   'anon, authenticated and service_role hold no privilege on the cancellation record tables');

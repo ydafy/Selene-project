@@ -128,13 +128,15 @@ select is_empty(
     from all_functions f
     cross join (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
     where f.signature in (
+        'internal.fn_guard_shipment_cancellation_review_mutation()',
         'internal.fn_prevent_shipment_refund_resolution_mutation()')
       and has_function_privilege(r.role_name, f.oid, 'EXECUTE')$$,
   'no client role and not service_role can execute the cancellation record functions');
 select is(
   (select count(*)::integer from all_functions where signature in (
+    'internal.fn_guard_shipment_cancellation_review_mutation()',
     'internal.fn_prevent_shipment_refund_resolution_mutation()')),
-  1, 'the cancellation record functions exist with those signatures');
+  2, 'the cancellation record functions exist with those signatures');
 
 -- #435: dead functions nothing called; the (uuid, uuid) overload that the
 -- orders and order_items policies call stays.
