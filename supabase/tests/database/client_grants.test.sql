@@ -6,7 +6,7 @@
 -- RLS stays the row control; these grants are the object control.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(6);
+select plan(7);
 
 select results_eq(
   $$select distinct r.rolname::text collate "default",
@@ -118,6 +118,16 @@ select results_eq(
     ) as m(role_name, rel, col, privilege)
     order by 1, 2, 3, 4$$,
   'anon and authenticated hold exactly the client column grants in public');
+
+-- The refund records (#648) grant nothing to any client role, and not to
+-- service_role either: only SECURITY DEFINER functions reach them.
+select is_empty(
+  $$select r.role_name, t.rel, p.priv
+    from (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
+    cross join (values ('public.refunds')) t(rel)
+    cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(priv)
+    where has_table_privilege(r.role_name, t.rel, p.priv)$$,
+  'anon, authenticated and service_role hold no privilege on refunds');
 
 -- Clients read only the system_settings columns above: not the Envia
 -- reference address.

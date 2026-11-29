@@ -1955,6 +1955,88 @@ export type Database = {
           },
         ];
       };
+      refunds: {
+        Row: {
+          amount_cents: number;
+          cancellation_operation_id: string | null;
+          created_at: string;
+          dispute_id: string | null;
+          failure_reason: string | null;
+          id: string;
+          purpose: Database['public']['Enums']['refund_purpose'];
+          shipment_id: string | null;
+          status: Database['public']['Enums']['refund_status'];
+          status_updated_at: string;
+          stripe_payment_intent_id: string;
+          stripe_refund_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          amount_cents: number;
+          cancellation_operation_id?: string | null;
+          created_at?: string;
+          dispute_id?: string | null;
+          failure_reason?: string | null;
+          id?: string;
+          purpose: Database['public']['Enums']['refund_purpose'];
+          shipment_id?: string | null;
+          status: Database['public']['Enums']['refund_status'];
+          status_updated_at: string;
+          stripe_payment_intent_id: string;
+          stripe_refund_id: string;
+        };
+        Update: {
+          amount_cents?: number;
+          cancellation_operation_id?: string | null;
+          created_at?: string;
+          dispute_id?: string | null;
+          failure_reason?: string | null;
+          id?: string;
+          purpose?: Database['public']['Enums']['refund_purpose'];
+          shipment_id?: string | null;
+          status?: Database['public']['Enums']['refund_status'];
+          status_updated_at?: string;
+          stripe_payment_intent_id?: string;
+          stripe_refund_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'refunds_cancellation_operation_id_fkey';
+            columns: ['cancellation_operation_id'];
+            isOneToOne: false;
+            referencedRelation: 'shipment_cancellation_operations';
+            referencedColumns: ['shipment_id'];
+          },
+          {
+            foreignKeyName: 'refunds_dispute_id_fkey';
+            columns: ['dispute_id'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['dispute_id'];
+          },
+          {
+            foreignKeyName: 'refunds_dispute_id_fkey';
+            columns: ['dispute_id'];
+            isOneToOne: false;
+            referencedRelation: 'disputes';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'refunds_shipment_id_fkey';
+            columns: ['shipment_id'];
+            isOneToOne: false;
+            referencedRelation: 'admin_connect_payout_release_view';
+            referencedColumns: ['shipment_id'];
+          },
+          {
+            foreignKeyName: 'refunds_shipment_id_fkey';
+            columns: ['shipment_id'];
+            isOneToOne: false;
+            referencedRelation: 'shipments';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       reports: {
         Row: {
           created_at: string;
@@ -4611,6 +4693,10 @@ export type Database = {
         | 'reserved'
         | 'in_dispute';
       product_verification_decision: 'approved' | 'rejected';
+      refund_purpose:
+        'cancellation' | 'overdue_payout' | 'dispute' | 'checkout_recovery';
+      refund_status:
+        'pending' | 'requires_action' | 'succeeded' | 'failed' | 'canceled';
       report_outcome:
         'dismissed' | 'warned' | 'listing_removed' | 'account_suspended';
       report_reason:
@@ -4798,6 +4884,19 @@ export const Constants = {
         'in_dispute',
       ],
       product_verification_decision: ['approved', 'rejected'],
+      refund_purpose: [
+        'cancellation',
+        'overdue_payout',
+        'dispute',
+        'checkout_recovery',
+      ],
+      refund_status: [
+        'pending',
+        'requires_action',
+        'succeeded',
+        'failed',
+        'canceled',
+      ],
       report_outcome: [
         'dismissed',
         'warned',

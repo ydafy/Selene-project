@@ -8,7 +8,7 @@
 -- schema.name(argument types).
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(6);
+select plan(8);
 
 create temporary view all_functions as
 select p.oid,
@@ -100,6 +100,19 @@ select ok(
   not has_schema_privilege('anon', 'internal', 'USAGE')
     and not has_schema_privilege('authenticated', 'internal', 'USAGE'),
   'anon and authenticated have no USAGE on schema internal');
+
+-- The refund records (#648): no client and not service_role execute the
+-- function that keeps refunds.
+select is_empty(
+  $$select r.role_name, f.signature
+    from all_functions f
+    cross join (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
+    where f.signature in ('internal.fn_guard_refund_mutation()')
+      and has_function_privilege(r.role_name, f.oid, 'EXECUTE')$$,
+  'no client role and not service_role can execute the refund record function');
+select is(
+  (select count(*)::integer from all_functions where signature in ('internal.fn_guard_refund_mutation()')),
+  1, 'the refund record function exists with that signature');
 
 -- #435: dead functions nothing called; the (uuid, uuid) overload that the
 -- orders and order_items policies call stays.
