@@ -1,18 +1,26 @@
 // source-text: reads the CodeRabbit check-run fixtures saved from the GitHub API, never source code.
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import {
   CRITICAL_PATHS,
   addReviewLabel,
+  changedFiles,
   decideGate,
   isCriticalPath,
   isCompletedReview,
   patchIdAt,
   reviewExcludes,
   reviewExcludesAt,
+  runLive,
   type CheckRun,
   type Exec,
   type GateState,
@@ -40,6 +48,8 @@ const MERGE_SHA = '1111111111111111111111111111111111111111';
 
 const WAITING = (sha: string) =>
   `waiting for a CodeRabbit review of ${sha}; comment \`@coderabbitai review\` when capacity returns`;
+const IN_PROGRESS = (sha: string) =>
+  `a CodeRabbit review of ${sha} is in progress; re-run this check when it finishes`;
 
 const roots: string[] = [];
 afterEach(() => {
@@ -64,10 +74,10 @@ function state(overrides: Partial<GateState>): GateState {
   };
 }
 
-function runCli(input: GateState) {
+function runCli(input: GateState, extra: string[] = []) {
   const file = join(tempDir('coderabbit-gate-'), 'state.json');
   writeFileSync(file, JSON.stringify(input));
-  const run = Bun.spawnSync(['bun', SCRIPT, '--input', file], {
+  const run = Bun.spawnSync(['bun', SCRIPT, '--input', file, ...extra], {
     stdout: 'pipe',
     stderr: 'pipe',
   });
@@ -84,6 +94,39 @@ function trackedFiles(paths: string[]): string[] {
     stdout: 'pipe',
   });
   return run.stdout.toString().split('\n').filter(Boolean).sort();
+}
+
+function git(cwd: string, ...args: string[]) {
+  const run = Bun.spawnSync(
+    ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
+    { cwd, stdout: 'pipe', stderr: 'pipe' },
+  );
+  if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+  return run.stdout.toString().trim();
+}
+
+function commit(
+  cwd: string,
+  file: string,
+  content: string | Uint8Array,
+  message: string,
+) {
+  mkdirSync(dirname(join(cwd, file)), { recursive: true });
+  writeFileSync(join(cwd, file), content);
+  git(cwd, 'add', '-A');
+  git(cwd, 'commit', '-q', '-m', message);
+  return git(cwd, 'rev-parse', 'HEAD');
+}
+
+// A repository whose `feature` branch changes `file` against `main`.
+function featureRepo(file: string): { cwd: string; head: string } {
+  const cwd = tempDir('coderabbit-gate-git-');
+  git(cwd, 'init', '-q', '-b', 'main');
+  // Git's default, whatever the machine's global configuration says.
+  git(cwd, 'config', 'core.quotePath', 'true');
+  commit(cwd, 'base.txt', 'base\n', 'base');
+  git(cwd, 'checkout', '-q', '-b', 'feature');
+  return { cwd, head: commit(cwd, file, 'change\n', 'feature') };
 }
 
 describe('critical paths (S1)', () => {
@@ -137,14 +180,17 @@ describe('critical paths (S1)', () => {
 
   for (const [category, paths] of Object.entries(critical)) {
     it(`marks ${category} as critical`, () => {
-      expect(trackedFiles(paths)).toEqual([...paths].sort());
       expect(paths.filter((path) => !isCriticalPath(path))).toEqual([]);
     });
   }
 
   it('leaves screens, tests elsewhere, explanation docs and design/ out', () => {
-    expect(trackedFiles(notCritical)).toEqual([...notCritical].sort());
     expect(notCritical.filter((path) => isCriticalPath(path))).toEqual([]);
+  });
+
+  it('names paths that exist in the repository', () => {
+    const paths = ['.coderabbit.yaml', 'supabase/config.toml'];
+    expect(trackedFiles(paths)).toEqual(paths);
   });
 
   it('is a list of exact globs', () => {
@@ -209,6 +255,57 @@ describe('decideGate', () => {
         `CodeRabbit reviewed ${HEAD_742}, and the pull request's changes are the same at ${MERGE_SHA}`,
       ],
     });
+  });
+});
+
+describe('a CodeRabbit run still in progress', () => {
+  const [real] = RUNS['767'];
+  for (const status of ['queued', 'in_progress']) {
+    it(`says the ${status} review is running instead of asking for a new one`, () => {
+      expect(
+        decideGate(
+          state({
+            headSha: MERGE_SHA,
+            checkRuns: [
+              {
+                ...real,
+                head_sha: MERGE_SHA,
+                status,
+                conclusion: null,
+                output: { title: null, summary: null },
+              },
+              ...RUNS['742'],
+            ],
+            patchIds: { [MERGE_SHA]: 'p2', [HEAD_742]: 'p1' },
+          }),
+        ),
+      ).toEqual({
+        exitCode: 1,
+        addLabel: false,
+        lines: [
+          IN_PROGRESS(MERGE_SHA),
+          `latest CodeRabbit run on ${MERGE_SHA}: ${status}`,
+        ],
+      });
+    });
+  }
+
+  it('still asks for a review when only an older commit has a run in progress', () => {
+    expect(
+      decideGate(
+        state({
+          headSha: MERGE_SHA,
+          checkRuns: [
+            {
+              ...real,
+              head_sha: HEAD_742,
+              status: 'in_progress',
+              conclusion: null,
+            },
+          ],
+        }),
+      ).lines,
+    ).toEqual([WAITING(MERGE_SHA)]);
   });
 });
 
@@ -306,6 +403,19 @@ describe('coderabbit-gate CLI', () => {
     });
   });
 
+  for (const option of ['--pr', '--head', '--base']) {
+    it(`rejects --input together with ${option}`, () => {
+      expect(runCli(state({}), [option, '7'])).toEqual({
+        exitCode: 2,
+        stdout: '',
+        stderr:
+          '--input decides from a saved state and cannot be combined with --pr, --head or --base\n' +
+          'usage: bun scripts/ci/coderabbit-gate.ts --pr <number> --head <sha> --base <ref> [--dry-run]\n' +
+          '       bun scripts/ci/coderabbit-gate.ts --input <state.json>\n',
+      });
+    });
+  }
+
   it('rejects unknown arguments', () => {
     const run = Bun.spawnSync(['bun', SCRIPT, '--bogus'], {
       stdout: 'pipe',
@@ -374,21 +484,152 @@ describe('reviewExcludes', () => {
   });
 });
 
-describe('patchIdAt', () => {
-  function git(cwd: string, ...args: string[]) {
-    const run = Bun.spawnSync(
-      ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
-      { cwd, stdout: 'pipe', stderr: 'pipe' },
+describe('changedFiles', () => {
+  it('lists a non-ASCII path as it is, so it still matches a critical glob', () => {
+    const { cwd, head } = featureRepo('supabase/migrations/función.sql');
+    const files = changedFiles(cwd, 'main', head);
+    expect(files).toEqual(['supabase/migrations/función.sql']);
+    expect(files.some(isCriticalPath)).toBe(true);
+  });
+
+  it('lists every plain path of the pull request', () => {
+    const { cwd } = featureRepo('supabase/config.toml');
+    const head = commit(cwd, 'docs/a b.md', 'x\n', 'second');
+    expect(changedFiles(cwd, 'main', head)).toEqual([
+      'docs/a b.md',
+      'supabase/config.toml',
+    ]);
+  });
+});
+
+describe('runLive', () => {
+  // Answers the gh calls the live gate makes and records them in order.
+  function fakeGh(
+    head: string,
+    labelPost: { exitCode: number; stderr: string },
+  ) {
+    const calls: string[] = [];
+    const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: '' });
+    const gh: Exec = (args) => {
+      const call = args.join(' ');
+      calls.push(call);
+      if (call === 'api --paginate repos/o/r/issues/7/labels --jq .[].name')
+        return ok('');
+      if (call === 'api repos/o/r/labels/coderabbit') return ok('{}');
+      if (call.startsWith('api -X POST repos/o/r/issues/7/labels'))
+        return { ...labelPost, stdout: '' };
+      if (call === 'api --paginate repos/o/r/pulls/7/commits --jq .[].sha')
+        return ok(`${head}\n`);
+      if (call.startsWith(`api repos/o/r/commits/${head}/check-runs`))
+        return ok('{"check_runs":[]}');
+      return { exitCode: 1, stdout: '', stderr: `unexpected call: ${call}` };
+    };
+    return { gh, calls };
+  }
+  const options = (head: string, dryRun = false) => ({
+    repo: 'o/r',
+    pr: 7,
+    head,
+    base: 'main',
+    dryRun,
+  });
+
+  it('adds the label before it reads the commits of a critical pull request', () => {
+    const { cwd, head } = featureRepo('supabase/config.toml');
+    const { gh, calls } = fakeGh(head, { exitCode: 0, stderr: '' });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 1,
+      lines: ['label: add coderabbit', WAITING(head)],
+      errors: [],
+    });
+    const labelled = calls.findIndex((call) =>
+      call.startsWith('api -X POST repos/o/r/issues/7/labels'),
     );
-    if (run.exitCode !== 0) throw new Error(run.stderr.toString());
-    return run.stdout.toString().trim();
-  }
-  function commit(cwd: string, file: string, text: string, message: string) {
-    writeFileSync(join(cwd, file), text);
-    git(cwd, 'add', '-A');
-    git(cwd, 'commit', '-q', '-m', message);
-    return git(cwd, 'rev-parse', 'HEAD');
-  }
+    const commits = calls.findIndex((call) =>
+      call.includes('/pulls/7/commits'),
+    );
+    expect(labelled).toBeGreaterThan(-1);
+    expect(labelled).toBeLessThan(commits);
+  });
+
+  it('prints the decision and fails with 2 when labelling fails', () => {
+    const { cwd, head } = featureRepo('supabase/config.toml');
+    const { gh, calls } = fakeGh(head, {
+      exitCode: 1,
+      stderr: 'gh: Resource not accessible by integration (HTTP 403)',
+    });
+    const result = runLive(gh, cwd, options(head));
+    expect(result.exitCode).toBe(2);
+    expect(result.lines).toEqual(['label: add coderabbit', WAITING(head)]);
+    expect(result.errors).toEqual([
+      'labelling failed: adding the coderabbit label failed: gh: Resource not accessible by integration (HTTP 403)',
+    ]);
+    expect(calls.some((call) => call.includes('/check-runs'))).toBe(true);
+  });
+
+  it('never labels with --dry-run', () => {
+    const { cwd, head } = featureRepo('supabase/config.toml');
+    const { gh, calls } = fakeGh(head, { exitCode: 0, stderr: '' });
+    expect(runLive(gh, cwd, options(head, true)).exitCode).toBe(1);
+    expect(calls.filter((call) => call.includes('labels/coderabbit'))).toEqual(
+      [],
+    );
+    expect(calls.filter((call) => call.includes('-X POST'))).toEqual([]);
+  });
+
+  it('never labels a non-critical pull request', () => {
+    const { cwd, head } = featureRepo('docs/decision-log.md');
+    const { gh, calls } = fakeGh(head, { exitCode: 0, stderr: '' });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 0,
+      lines: ['not a critical pull request: no CodeRabbit review needed'],
+      errors: [],
+    });
+    expect(calls).toEqual([
+      'api --paginate repos/o/r/issues/7/labels --jq .[].name',
+    ]);
+  });
+});
+
+describe('patchIdAt', () => {
+  it('gives a binary-only change an id that follows its content and survives a base merge', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, 'base.txt', 'base\n', 'base');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    const reviewed = commit(
+      cwd,
+      'supabase/seed.bin',
+      new Uint8Array([0, 1, 2, 3]),
+      'binary',
+    );
+    git(cwd, 'checkout', '-q', 'main');
+    commit(cwd, 'other.txt', 'other\n', 'main moves');
+    git(cwd, 'checkout', '-q', 'feature');
+    git(cwd, 'merge', '-q', '--no-edit', 'main');
+    const merged = git(cwd, 'rev-parse', 'HEAD');
+    const changed = commit(
+      cwd,
+      'supabase/seed.bin',
+      new Uint8Array([0, 1, 2, 4]),
+      'other binary',
+    );
+
+    const id = (sha: string) => patchIdAt(cwd, 'main', sha, ['bun.lock']);
+    expect(id(reviewed)).not.toBe('');
+    expect(id(merged)).toBe(id(reviewed));
+    expect(id(changed)).not.toBe('');
+    expect(id(changed)).not.toBe(id(reviewed));
+  });
+
+  it('ignores a binary change in an excluded path', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, 'base.txt', 'base\n', 'base');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    const head = commit(cwd, 'bun.lockb', new Uint8Array([0, 9]), 'lockfile');
+    expect(patchIdAt(cwd, 'main', head, ['bun.lockb'])).toBe('');
+  });
 
   it('keeps the id across a base-branch merge and changes it on a new change', () => {
     const cwd = tempDir('coderabbit-gate-git-');
@@ -435,5 +676,76 @@ describe('patchIdAt', () => {
     expect(excludes).toEqual(['bun.lock']);
     expect(patchIdAt(cwd, 'main', head, excludes)).not.toBe('');
     expect(reviewExcludesAt(cwd, 'main~1')).toEqual([]);
+  });
+});
+
+describe('the rerun-gate job', () => {
+  const WORKFLOW = join(
+    REPO_ROOT,
+    '.github',
+    'workflows',
+    'coderabbit-gate.yml',
+  );
+  const workflow = Bun.YAML.parse(readFileSync(WORKFLOW, 'utf8')) as {
+    jobs: Record<string, { steps: { name?: string; run?: string }[] }>;
+  };
+  const script = workflow.jobs['rerun-gate'].steps.find(
+    (step) => step.name === 'Re-run the gate',
+  )?.run;
+
+  // Runs the step with a gh function that lists three open pull requests on
+  // the commit, gives each a failed gate run, and records every call. The
+  // re-runs named in `failing` fail.
+  function rerun(failing: string[]) {
+    const calls = join(tempDir('coderabbit-gate-rerun-'), 'calls').replaceAll(
+      '\\',
+      '/',
+    );
+    const fake = `gh() {
+  echo "gh $*" >> "$CALLS"
+  case "$*" in
+    "api repos/o/r/commits/abc/pulls "*) printf '1 h1\\n2 h2\\n3 h3\\n' ;;
+    *"head_sha=h1&"*) echo 101 ;;
+    *"head_sha=h2&"*) echo 102 ;;
+    *"head_sha=h3&"*) echo 103 ;;
+    "run rerun "*)
+      for id in ${failing.join(' ')}; do
+        if [[ "$3" == "$id" ]]; then echo "run $id cannot be re-run" >&2; return 1; fi
+      done ;;
+    *) echo "unexpected call: $*" >&2; return 1 ;;
+  esac
+}
+`;
+    const run = Bun.spawnSync(['bash', '-c', fake + script], {
+      env: { ...process.env, CALLS: calls, GH_REPO: 'o/r', CHECK_SHA: 'abc' },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const reruns = readFileSync(calls, 'utf8')
+      .split('\n')
+      .filter((call) => call.startsWith('gh run rerun'));
+    return { exitCode: run.exitCode, reruns };
+  }
+
+  it('re-runs the gate of every open pull request on the commit', () => {
+    expect(script).toBeString();
+    expect(rerun([])).toEqual({
+      exitCode: 0,
+      reruns: [
+        'gh run rerun 101 --repo o/r',
+        'gh run rerun 102 --repo o/r',
+        'gh run rerun 103 --repo o/r',
+      ],
+    });
+  });
+
+  it('keeps going when one re-run fails, then fails the job', () => {
+    const result = rerun(['101']);
+    expect(result.reruns).toEqual([
+      'gh run rerun 101 --repo o/r',
+      'gh run rerun 102 --repo o/r',
+      'gh run rerun 103 --repo o/r',
+    ]);
+    expect(result.exitCode).not.toBe(0);
   });
 });

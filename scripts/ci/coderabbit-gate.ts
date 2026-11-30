@@ -130,10 +130,13 @@ export function decideGate(state: GateState): GateResult {
       `CodeRabbit reviewed ${same}, and the pull request's changes are the same at ${head}`,
     );
 
-  lines.push(
-    `waiting for a CodeRabbit review of ${head}; comment \`@coderabbitai review\` when capacity returns`,
-  );
   const latest = state.checkRuns.find((run) => run.head_sha === head);
+  // A queued or running review would be counted again by a new trigger.
+  lines.push(
+    latest && latest.conclusion === null
+      ? `a CodeRabbit review of ${head} is in progress; re-run this check when it finishes`
+      : `waiting for a CodeRabbit review of ${head}; comment \`@coderabbitai review\` when capacity returns`,
+  );
   if (latest) {
     const title = latest.output.title ? ` (${latest.output.title})` : '';
     lines.push(
@@ -192,7 +195,9 @@ function must(result: ReturnType<Exec>, what: string): string {
 // The stable patch id of the pull request's own diff at `sha`: from its merge
 // base with `base` to `sha`, without the excluded paths. A merge of the base
 // branch keeps it; any change to the pull request's diff changes it. An empty
-// diff gives ''.
+// diff gives ''. A text diff shows nothing of a binary file's content, and
+// older Git versions leave binary files out of the patch id, so the full blob
+// ids of every binary change are hashed together with it.
 export function patchIdAt(
   cwd: string,
   base: string,
@@ -221,7 +226,30 @@ export function patchIdAt(
   );
   if (diff.exitCode !== 0) throw new Error(`git diff failed: ${diff.stderr}`);
   const id = spawn('git', cwd, diff.stdout)(['patch-id', '--stable']);
-  return must(id, 'git patch-id').trim().split(/\s+/)[0] ?? '';
+  const textId = must(id, 'git patch-id').trim().split(/\s+/)[0] ?? '';
+  const range = ['-z', '--no-renames', mergeBase, sha, '--', ...pathspec];
+  // `--numstat` shows `-` added and deleted lines for a binary file.
+  const binary = new Set(
+    must(git(['diff', '--numstat', ...range]), 'git diff --numstat')
+      .split('\0')
+      .filter((entry) => entry.startsWith('-\t-\t'))
+      .map((entry) => entry.slice(4)),
+  );
+  if (binary.size === 0) return textId;
+  // `--raw -z` gives `:<mode> <mode> <old blob> <new blob> <status>`, then the path.
+  const raw = must(
+    git(['diff', '--raw', '--no-abbrev', ...range]),
+    'git diff --raw',
+  ).split('\0');
+  const blobs: string[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const [, , oldBlob, newBlob] = raw[i].split(' ');
+    if (binary.has(raw[i + 1]))
+      blobs.push(`${raw[i + 1]} ${oldBlob} ${newBlob}`);
+  }
+  const hasher = new Bun.CryptoHasher('sha1');
+  hasher.update([textId, ...blobs].join('\n'));
+  return hasher.digest('hex');
 }
 
 // Adds the label to the pull request, creating it only when the API says the
@@ -271,7 +299,31 @@ function lines(text: string): string[] {
     .filter(Boolean);
 }
 
-function collectState(
+// The paths the pull request changes against its base, old and new names of a
+// move.
+export function changedFiles(
+  cwd: string,
+  base: string,
+  head: string,
+): string[] {
+  const git = spawn('git', cwd);
+  const mergeBase = must(
+    git(['merge-base', base, head]),
+    'git merge-base',
+  ).trim();
+  // -z: without it Git quotes and escapes a path with non-ASCII bytes, which
+  // then matches no critical glob.
+  return must(
+    git(['diff', '-z', '--name-only', '--no-renames', mergeBase, head]),
+    'git diff',
+  )
+    .split('\0')
+    .filter(Boolean);
+}
+
+// The pull request's changed paths and labels; enough to tell whether it is
+// critical.
+function readPullRequest(
   gh: Exec,
   cwd: string,
   repo: string,
@@ -279,17 +331,7 @@ function collectState(
   head: string,
   base: string,
 ): GateState {
-  const git = spawn('git', cwd);
-  const mergeBase = must(
-    git(['merge-base', base, head]),
-    'git merge-base',
-  ).trim();
-  const files = lines(
-    must(
-      git(['diff', '--name-only', '--no-renames', mergeBase, head]),
-      'git diff',
-    ),
-  );
+  const files = changedFiles(cwd, base, head);
   const labels = lines(
     must(
       gh([
@@ -302,15 +344,21 @@ function collectState(
       'reading labels',
     ),
   );
-  const state: GateState = {
-    headSha: head,
-    files,
-    labels,
-    checkRuns: [],
-    patchIds: {},
-  };
-  if (!files.some(isCriticalPath)) return state;
+  return { headSha: head, files, labels, checkRuns: [], patchIds: {} };
+}
 
+// Adds the CodeRabbit check runs of the pull request's commits and the patch
+// ids of the head and of each reviewed commit.
+function readReviews(
+  gh: Exec,
+  cwd: string,
+  repo: string,
+  pr: number,
+  base: string,
+  state: GateState,
+): void {
+  const git = spawn('git', cwd);
+  const head = state.headSha;
   const commits = lines(
     must(
       gh([
@@ -344,7 +392,54 @@ function collectState(
     if (git(['cat-file', '-e', `${sha}^{commit}`]).exitCode !== 0) continue;
     state.patchIds[sha] = patchIdAt(cwd, base, sha, excludes);
   }
-  return state;
+}
+
+export type LiveOptions = {
+  repo: string;
+  pr: number;
+  head: string;
+  base: string;
+  dryRun: boolean;
+};
+
+export type LiveResult = {
+  exitCode: 0 | 1 | 2;
+  lines: string[];
+  errors: string[];
+};
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+// The live gate: reads the pull request through `gh` and git in `cwd`, and
+// decides. A critical pull request gets the label as soon as it is known to be
+// critical, so a later read error does not delay CodeRabbit's review. A
+// labelling failure keeps the decision lines and fails with 2.
+export function runLive(gh: Exec, cwd: string, opts: LiveOptions): LiveResult {
+  const errors: string[] = [];
+  try {
+    const { repo, pr } = opts;
+    const state = readPullRequest(gh, cwd, repo, pr, opts.head, opts.base);
+    if (state.files.some(isCriticalPath)) {
+      if (!state.labels.includes(LABEL) && !opts.dryRun) {
+        try {
+          addReviewLabel(gh, repo, pr);
+        } catch (error) {
+          errors.push(`labelling failed: ${message(error)}`);
+        }
+      }
+      readReviews(gh, cwd, repo, pr, opts.base, state);
+    }
+    const result = decideGate(state);
+    return {
+      exitCode: errors.length > 0 ? 2 : result.exitCode,
+      lines: result.lines,
+      errors,
+    };
+  } catch (error) {
+    return { exitCode: 2, lines: [], errors: [...errors, message(error)] };
+  }
 }
 
 function main(): number {
@@ -367,6 +462,15 @@ function main(): number {
     return 2;
   }
   const { input, head, base } = values;
+  if (
+    typeof input === 'string' &&
+    [values.pr, head, base].some((value) => value !== undefined)
+  ) {
+    console.error(
+      `--input decides from a saved state and cannot be combined with --pr, --head or --base\n${USAGE}`,
+    );
+    return 2;
+  }
   const live =
     typeof values.pr === 'string' &&
     typeof head === 'string' &&
@@ -375,23 +479,26 @@ function main(): number {
     console.error(USAGE);
     return 2;
   }
-  try {
-    let result: GateResult;
-    if (typeof input === 'string') {
-      result = decideGate(JSON.parse(readFileSync(input, 'utf8')));
-    } else {
-      const repo = process.env.GH_REPO;
-      const pr = Number(values.pr);
-      if (!repo || !Number.isInteger(pr)) {
-        console.error(`GH_REPO and a numeric --pr are required\n${USAGE}`);
-        return 2;
-      }
-      const gh = spawn('gh', process.cwd());
-      result = decideGate(
-        collectState(gh, process.cwd(), repo, pr, String(head), String(base)),
-      );
-      if (result.addLabel && !values['dry-run']) addReviewLabel(gh, repo, pr);
+  if (typeof input !== 'string') {
+    const repo = process.env.GH_REPO;
+    const pr = Number(values.pr);
+    if (!repo || !Number.isInteger(pr)) {
+      console.error(`GH_REPO and a numeric --pr are required\n${USAGE}`);
+      return 2;
     }
+    const result = runLive(spawn('gh', process.cwd()), process.cwd(), {
+      repo,
+      pr,
+      head: String(head),
+      base: String(base),
+      dryRun: values['dry-run'] === true,
+    });
+    for (const line of result.lines) console.log(line);
+    for (const error of result.errors) console.error(error);
+    return result.exitCode;
+  }
+  try {
+    const result = decideGate(JSON.parse(readFileSync(input, 'utf8')));
     for (const line of result.lines) console.log(line);
     return result.exitCode;
   } catch (error) {
