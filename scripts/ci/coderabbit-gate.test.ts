@@ -874,10 +874,10 @@ describe('the rerun-gate job', () => {
 // Findings of CodeRabbit's review of #776 (odd/tasks/coderabbit-critical-gate.md, L13).
 describe('a review that no longer covers the pull request', () => {
   const [review] = RUNS['767'];
-  const done = (sha: string, completedAt: string | null): CheckRun => ({
+  const done = (sha: string, startedAt: string | null): CheckRun => ({
     ...review,
     head_sha: sha,
-    completed_at: completedAt,
+    started_at: startedAt,
   });
   const BEFORE = '2026-11-29T10:00:00Z';
   const CHANGED = '2026-11-29T11:00:00Z';
@@ -885,7 +885,7 @@ describe('a review that no longer covers the pull request', () => {
   const STALE_BASE = (sha: string) =>
     `CodeRabbit reviewed ${sha} before the pull request's base changed at ${CHANGED}`;
 
-  it('refuses a review of the head that finished before the base changed', () => {
+  it('refuses a review of the head that started before the base changed', () => {
     expect(
       decideGate(
         state({
@@ -905,7 +905,7 @@ describe('a review that no longer covers the pull request', () => {
     });
   });
 
-  it('refuses a review without a completion time once the base changed', () => {
+  it('refuses a review without a start time once the base changed', () => {
     const result = decideGate(
       state({
         headSha: HEAD_767,
@@ -916,7 +916,33 @@ describe('a review that no longer covers the pull request', () => {
     expect(result.exitCode).toBe(1);
   });
 
-  it('refuses an equal patch id whose review finished before the base changed', () => {
+  // A review that started before the change read the old diff, even when it
+  // finished after it.
+  for (const [name, startedAt, changedAt] of [
+    [
+      'a review that started before the change and finished after it',
+      BEFORE,
+      CHANGED,
+    ],
+    ['an unparseable start time', 'garbage', CHANGED],
+    ['a start at the change time', CHANGED, CHANGED],
+    ['an unparseable change time', AFTER, 'garbage'],
+  ]) {
+    it(`refuses ${name}`, () => {
+      const run = { ...done(HEAD_767, startedAt), completed_at: AFTER };
+      expect(
+        decideGate(
+          state({
+            headSha: HEAD_767,
+            checkRuns: [run],
+            baseChangedAt: changedAt,
+          }),
+        ).exitCode,
+      ).toBe(1);
+    });
+  }
+
+  it('refuses an equal patch id whose review started before the base changed', () => {
     const result = decideGate(
       state({
         headSha: MERGE_SHA,
@@ -929,7 +955,7 @@ describe('a review that no longer covers the pull request', () => {
     expect(result.lines).toEqual([STALE_BASE(HEAD_742), WAITING(MERGE_SHA)]);
   });
 
-  it('passes a review that finished after the base changed', () => {
+  it('passes a review that started after the base changed', () => {
     expect(
       decideGate(
         state({
@@ -955,7 +981,7 @@ describe('a review that no longer covers the pull request', () => {
       exitCode: 1,
       addLabel: false,
       lines: [
-        `CodeRabbit reviewed ${HEAD_742} under other .coderabbit.yaml exclusions than the base has now`,
+        `CodeRabbit reviewed ${HEAD_742} under .coderabbit.yaml exclusions the base has since dropped`,
         WAITING(MERGE_SHA),
       ],
     });
@@ -976,10 +1002,11 @@ describe('a review that no longer covers the pull request', () => {
 
 describe('runLive reading the review history', () => {
   const [review] = RUNS['767'];
-  const done = (
-    sha: string,
-    completedAt = '2026-11-29T10:00:00Z',
-  ): CheckRun => ({ ...review, head_sha: sha, completed_at: completedAt });
+  const done = (sha: string, startedAt = '2026-11-29T10:00:00Z'): CheckRun => ({
+    ...review,
+    head_sha: sha,
+    started_at: startedAt,
+  });
   // Answers the gh calls of the live gate; a missing commit list or check-run
   // entry fails like a transient API error. Records every call.
   function liveGh(opts: {
@@ -1057,7 +1084,7 @@ describe('runLive reading the review history', () => {
     expect(calls.some((call) => call.includes('/pulls/7/commits'))).toBe(false);
   });
 
-  it('refuses a review of the head that finished before the base changed', () => {
+  it('refuses a review of the head that started before the base changed', () => {
     const { cwd, head } = featureRepo('supabase/config.toml');
     const { gh } = liveGh({
       commits: [head],
@@ -1088,11 +1115,71 @@ describe('runLive reading the review history', () => {
     expect(runLive(gh, cwd, options(head))).toEqual({
       exitCode: 1,
       lines: [
-        `CodeRabbit reviewed ${reviewed} under other .coderabbit.yaml exclusions than the base has now`,
+        `CodeRabbit reviewed ${reviewed} under .coderabbit.yaml exclusions the base has since dropped`,
         WAITING(head),
       ],
       errors: [],
     });
+  });
+
+  it('refuses a review of the head once the base drops an exclusion it relied on', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, '.coderabbit.yaml', config(['gen.txt']), 'config');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    commit(cwd, 'gen.txt', 'generated\n', 'generated');
+    const head = commit(cwd, 'supabase/a.sql', 'select 1;\n', 'sql');
+    git(cwd, 'checkout', '-q', 'main');
+    commit(cwd, '.coderabbit.yaml', config([]), 'review everything');
+    git(cwd, 'checkout', '-q', 'feature');
+    const { gh } = liveGh({ commits: [head], runs: { [head]: [done(head)] } });
+    const result = runLive(gh, cwd, options(head));
+    expect(result.exitCode).toBe(1);
+    expect(result.lines[0]).toBe(
+      `CodeRabbit reviewed ${head} under .coderabbit.yaml exclusions the base has since dropped`,
+    );
+  });
+
+  it('keeps an earlier review when the base only adds an exclusion', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, '.coderabbit.yaml', config(['gen.txt']), 'config');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    const reviewed = commit(cwd, 'supabase/a.sql', 'select 1;\n', 'sql');
+    git(cwd, 'checkout', '-q', 'main');
+    commit(cwd, '.coderabbit.yaml', config(['gen.txt', 'x.lock']), 'more');
+    git(cwd, 'checkout', '-q', 'feature');
+    git(cwd, 'merge', '-q', '--no-edit', 'main');
+    const head = git(cwd, 'rev-parse', 'HEAD');
+    const { gh } = liveGh({
+      commits: [reviewed, head],
+      runs: { [head]: [], [reviewed]: [done(reviewed)] },
+    });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 0,
+      lines: [
+        `CodeRabbit reviewed ${reviewed}, and the pull request's changes are the same at ${head}`,
+      ],
+      errors: [],
+    });
+  });
+
+  it('fails with 2 and no fork hint when labelling fails with another 403 and no review covers the head', () => {
+    const { cwd, head } = featureRepo('supabase/config.toml');
+    const { gh } = liveGh({
+      labels: '',
+      commits: [head],
+      runs: { [head]: [] },
+      labelPost: {
+        exitCode: 1,
+        stderr: 'gh: You have exceeded a secondary rate limit (HTTP 403)',
+      },
+    });
+    const result = runLive(gh, cwd, options(head));
+    expect(result.exitCode).toBe(2);
+    expect(result.errors).toEqual([
+      'labelling failed: adding the coderabbit label failed: gh: You have exceeded a secondary rate limit (HTTP 403)',
+    ]);
   });
 
   it('keeps a passing decision when a fork pull request cannot be labelled', () => {

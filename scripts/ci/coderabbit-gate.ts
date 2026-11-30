@@ -71,7 +71,7 @@ export type CheckRun = {
   head_sha: string;
   status: string;
   conclusion: string | null;
-  completed_at?: string | null;
+  started_at?: string | null;
   app: { slug: string } | null;
   output: { title: string | null; summary: string | null };
 };
@@ -96,11 +96,11 @@ export type GateState = {
   // patchIdAt() of the head and of each reviewed commit still in the history.
   patchIds: Record<string, string>;
   // When the pull request's base last changed: a new base branch, or a force
-  // push to it. A review that finished earlier saw another diff.
+  // push to it. A review that started earlier may have read another diff.
   baseChangedAt?: string | null;
-  // Reviewed commits whose merge base had other .coderabbit.yaml exclusions
-  // than the base has now: their review may have skipped a path that counts
-  // now.
+  // Reviewed commits whose merge base excluded a path in .coderabbit.yaml that
+  // the base no longer excludes: their review may have skipped a path that
+  // counts now.
   staleExcludes?: string[];
 };
 
@@ -124,11 +124,11 @@ export function coveringReviews(state: GateState): {
     if (state.staleExcludes?.includes(sha))
       notes.set(
         sha,
-        `CodeRabbit reviewed ${sha} under other .coderabbit.yaml exclusions than the base has now`,
+        `CodeRabbit reviewed ${sha} under .coderabbit.yaml exclusions the base has since dropped`,
       );
     else if (
       changed !== null &&
-      !(run.completed_at && Date.parse(run.completed_at) > Date.parse(changed))
+      !(run.started_at && Date.parse(run.started_at) > Date.parse(changed))
     )
       notes.set(
         sha,
@@ -452,13 +452,15 @@ function readReviews(
   if (state.patchIds[head] === '') return;
   state.baseChangedAt = readBaseChange(gh, repo, pr);
   state.staleExcludes = [];
-  const current = JSON.stringify(excludes);
+  // An exclusion the base added since only narrows what needs a review.
   const isStale = (sha: string) => {
     const mergeBase = must(
       git(['merge-base', base, sha]),
       'git merge-base',
     ).trim();
-    return JSON.stringify(reviewExcludesAt(cwd, mergeBase)) !== current;
+    return reviewExcludesAt(cwd, mergeBase).some(
+      (path) => !excludes.includes(path),
+    );
   };
   const readRuns = (sha: string) => {
     const runs = must(
@@ -542,7 +544,9 @@ export function runLive(gh: Exec, cwd: string, opts: LiveOptions): LiveResult {
           addReviewLabel(gh, repo, pr);
         } catch (error) {
           errors.push(`labelling failed: ${message(error)}`);
-          if (message(error).includes('HTTP 403')) errors.push(FORK_LABEL);
+          // GitHub's answer to a read-only token; a rate limit is also a 403.
+          if (message(error).includes('Resource not accessible by integration'))
+            errors.push(FORK_LABEL);
         }
       }
       readReviews(gh, cwd, repo, pr, opts.base, state);
