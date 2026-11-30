@@ -744,6 +744,9 @@ describe('patchIdAt', () => {
   it('gives a mode-only change and an empty new file a non-empty id', () => {
     const cwd = tempDir('coderabbit-gate-git-');
     git(cwd, 'init', '-q', '-b', 'main');
+    // The mode changes only in the index. With Linux's default core.fileMode
+    // true the working file then looks modified and the next checkout fails.
+    git(cwd, 'config', 'core.fileMode', 'false');
     commit(cwd, 'supabase/run.sh', 'echo\n', 'base');
     git(cwd, 'checkout', '-q', '-b', 'feature');
     git(cwd, 'update-index', '--chmod=+x', 'supabase/run.sh');
