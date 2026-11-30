@@ -12,6 +12,7 @@ import {
   isCompletedReview,
   patchIdAt,
   reviewExcludes,
+  reviewExcludesAt,
   type CheckRun,
   type Exec,
   type GateState,
@@ -409,5 +410,30 @@ describe('patchIdAt', () => {
     expect(id(generated)).toBe(id(reviewed));
     expect(id(changed)).not.toBe(id(reviewed));
     expect(patchIdAt(cwd, 'main', 'main', [])).toBe('');
+  });
+
+  it('takes the exclusions from the base branch, not from the pull request', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, 'base.txt', 'base\n', 'no config yet');
+    commit(
+      cwd,
+      '.coderabbit.yaml',
+      "reviews:\n  path_filters:\n    - '!bun.lock'\n",
+      'base config',
+    );
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    commit(cwd, 'feature.txt', 'one\n', 'feature');
+    const head = commit(
+      cwd,
+      '.coderabbit.yaml',
+      "reviews:\n  path_filters:\n    - '!**'\n",
+      'exclude everything',
+    );
+
+    const excludes = reviewExcludesAt(cwd, 'main');
+    expect(excludes).toEqual(['bun.lock']);
+    expect(patchIdAt(cwd, 'main', head, excludes)).not.toBe('');
+    expect(reviewExcludesAt(cwd, 'main~1')).toEqual([]);
   });
 });

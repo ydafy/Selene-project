@@ -14,7 +14,6 @@
 // Exit code 0 passes, 1 waits for a review, 2 is a usage or API error.
 
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
 // Changing any of these paths makes a pull request critical (S1 of
@@ -152,6 +151,14 @@ export function reviewExcludes(configText: string): string[] {
   return (config.reviews?.path_filters ?? [])
     .filter((filter) => filter.startsWith('!'))
     .map((filter) => filter.slice(1));
+}
+
+// The exclusions of the base branch's .coderabbit.yaml. Never the pull
+// request's own copy: a pull request could exclude its own changes and pass
+// unreviewed. A base without the file excludes nothing.
+export function reviewExcludesAt(cwd: string, base: string): string[] {
+  const config = spawn('git', cwd)(['show', `${base}:.coderabbit.yaml`]);
+  return config.exitCode === 0 ? reviewExcludes(config.stdout) : [];
 }
 
 export type Exec = (args: string[]) => {
@@ -328,9 +335,7 @@ function collectState(
       ...(JSON.parse(runs) as { check_runs: CheckRun[] }).check_runs,
     );
   }
-  const excludes = reviewExcludes(
-    readFileSync(join(cwd, '.coderabbit.yaml'), 'utf8'),
-  );
+  const excludes = reviewExcludesAt(cwd, base);
   const reviewed = state.checkRuns
     .filter(isCompletedReview)
     .map((run) => run.head_sha);
