@@ -10,7 +10,7 @@ CREATE TABLE "public"."shipment_tracking_events" (
 ALTER TABLE "public"."shipment_tracking_events"
   ENABLE ROW LEVEL SECURITY;
 
-COMMENT ON TABLE "public"."shipment_tracking_events" IS 'Retention: kept forever: until its 5-year purge lands (#450 T4).';
+COMMENT ON TABLE "public"."shipment_tracking_events" IS 'Retention: purged by purge-shipment-tracking-events 5 years after shipments.closed_at, unless the shipment has an open dispute or an event received in the last 5 years.';
 
 ALTER TABLE "public"."shipment_tracking_events"
   ADD COLUMN "event_type" public.shipment_tracking_event_type NOT NULL;

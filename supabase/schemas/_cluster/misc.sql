@@ -87,6 +87,8 @@ SELECT cron.schedule_in_database('purge-old-evidence', '0 9 * * *', 'select inte
     timeout_milliseconds := 120000
   ))', 'postgres', NULL, true);
 
+SELECT cron.schedule_in_database('purge-shipment-tracking-events', '20 4 * * *', 'select internal.fn_purge_shipment_tracking_events(10000)', 'postgres', NULL, true);
+
 SELECT cron.schedule_in_database('purge-webhook-deliveries', '40 * * * *', 'select internal.fn_purge_webhook_deliveries(5000)', 'postgres', NULL, true);
 
 SELECT cron.schedule_in_database('purge-webhook-dlq', '50 * * * *', 'select internal.fn_purge_webhook_dlq(5000)', 'postgres', NULL, true);

@@ -20,10 +20,10 @@ Item 12 of roadmap #644. Every table in `public` and `internal` states its growt
 | T1  | S1, S6 | inline | ~250, no types   | 2f3885af |
 | T2  | S2, S5 | worker | ~280 + ~15 types | d8afa8c6 |
 | T3  | S3, S5 | worker | ~200 + types     | d7031dc0 |
-| T4  | S4, S5 | inline | ~250 + ~5 types  |          |
+| T4  | S4, S5 | inline | ~250 + ~5 types  | this one |
 | T5  | S7     | inline | ~30              | this one |
 
-PR 1: T1 and T2. PR 2: T3 and T5. PR 3: T4, after #648 P13 (late carrier activity on `shipment_tracking_events`) is on `main` (L14). Each SQL commit gets its native review before the next one lands on top of it.
+PR 1: T1 and T2. PR 2: T3 and T5. PR 3: T4 (L17). Each SQL commit gets its native review before the next one lands on top of it.
 
 ## Log
 
@@ -104,3 +104,9 @@ PR 1: T1 and T2. PR 2: T3 and T5. PR 3: T4, after #648 P13 (late carrier activit
   - T4 waits for #648 P13. P13 rewrites `fn_record_tracking_event` and adds late carrier activity on this table, and the maintainer asked not to resolve a collision with #648 alone (L1).
 - L15 (evidence, 2026-11-29, from the #648 session): no #648 table has a foreign key to `shipment_tracking_events`. `public.shipment_late_carrier_activities` (#648 P7) copies the event data and references only `shipment_cancellation_operations(shipment_id)` and `profiles(id)`, both `ON DELETE RESTRICT`, so the purge does not touch it. P13, where `fn_record_tracking_event` writes that table, ships in #648 PR A4, several PRs from now. T4 changes neither `fn_record_tracking_event` nor any #648 table.
 - L16 (decision, PR 2 CodeRabbit): T4 has no backfill of `closed_at`. Shipments already terminal when T4 deploys keep it NULL, and the purge never matches them. Why: the root AGENTS.md says existing rows are disposable test data and forbids backfills. Before go-live no real shipment exists, so every real shipment gets `closed_at` from the trigger. Precondition for T4: it deploys before go-live. If it ever deploys after real shipments exist, it needs a migration that sets `closed_at` for terminal shipments, using `greatest(completed_at, updated_at)`, the closing rule that `purge-old-evidence` already uses (`docs/go-live.md`, section 8).
+- L17 (maintainer, 2026-11-29, verbatim answers after #764 merged): on when T4 runs, "Adelantarlo ahora (recomendado)"; on where, "Sesión nueva para T4 (recomendado)". This replaces the wait for #648 P13 in L14. Evidence from the #648 session (2026-11-29): no #648 commit A2 to A10 changes `shipments.sql`, its columns or triggers, or the `order_status` values. Writers keep setting the same terminal statuses through the existing RPCs, so the `closed_at` trigger fires as it would today. With L15 (no #648 foreign key to `shipment_tracking_events`), T4 does not collide with #648. T4 runs on branch `feat/table-retention-tracking` from `origin/main` (e520d68b) and closes #450; S8 stays tracked for after #652.
+- L18 (decisions, T4):
+  - The trigger `shipments_set_closed_at` runs `internal.fn_set_shipment_closed_at()`. It ignores the value a writer sends: entering a terminal status stamps `now()`, a move between terminal statuses (`cancelled` to `refunded`) keeps the first close, and leaving them clears it. Why: the close is the first time the shipment stopped moving, and no RPC can forget or forge it. The CHECK `shipments_closed_at_terminal_check` keeps `closed_at` NULL on open shipments, so a direct write cannot make an open shipment purgeable.
+  - A dispute holds the events when it is not `resolved` or `rejected` and sits on the shipment, on the event (`dispute_id`), or on the shipment's order with no `shipment_id`. Why: `purge-old-evidence` already holds evidence for an order-level dispute, and the purge must not be looser than it.
+  - The job `purge-shipment-tracking-events` runs daily at 04:20 UTC with a limit of 10000, oldest closed first. Why: at the design target (5,000 orders a month) about 170 shipments close a day; at about 15 events each, one run covers several days of closures.
+  - Evidence: `shipment_tracking_events_purge.test.sql` (28 assertions) covers insert, update, terminal and non-terminal moves, the CHECK, the open dispute, the order-level dispute, the late event, the exact 5-year boundary and the batch limit.
