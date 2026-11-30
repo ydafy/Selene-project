@@ -14,6 +14,11 @@ CREATE TABLE "public"."shipment_carrier_cancellations" (
 ALTER TABLE "public"."shipment_carrier_cancellations"
   ENABLE ROW LEVEL SECURITY;
 
+CREATE TRIGGER trg_shipment_carrier_cancellations_written_once
+  BEFORE DELETE OR UPDATE ON public.shipment_carrier_cancellations
+  FOR EACH ROW
+  EXECUTE FUNCTION internal.fn_refuse_record_change();
+
 CREATE TRIGGER trg_shipment_carrier_cancellations_no_truncate
   BEFORE TRUNCATE ON public.shipment_carrier_cancellations
   FOR EACH STATEMENT
@@ -25,7 +30,7 @@ COMMENT ON COLUMN "public"."shipment_carrier_cancellations"."balance_returned_at
 
 COMMENT ON COLUMN "public"."shipment_carrier_cancellations"."outcome" IS 'What the carrier answered to the label cancellation: accepted, refused or ambiguous. Only accepted lets a preparing-timeout refund start without an approved review.';
 
-COMMENT ON TABLE "public"."shipment_carrier_cancellations" IS 'The carrier''s answer to the label cancellation of a preparing-timeout cancellation operation, written once by fn_record_shipment_carrier_cancellation (docs/specs/money-core.md, "Carrier cancellation, review, and late carrier activity"). The trigger refuses TRUNCATE. Retention: kept forever: money history.';
+COMMENT ON TABLE "public"."shipment_carrier_cancellations" IS 'The carrier''s answer to the label cancellation of a preparing-timeout cancellation operation, written once by fn_record_shipment_carrier_cancellation (docs/specs/money-core.md, "Carrier cancellation, review, and late carrier activity"). Triggers refuse UPDATE, DELETE and TRUNCATE. Retention: kept forever: money history.';
 
 REVOKE ALL ON TABLE "public"."shipment_carrier_cancellations" FROM "postgres";
 

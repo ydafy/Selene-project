@@ -2,12 +2,13 @@
 -- "Escalation and manual repayment"): public.shipment_refund_escalations holds
 -- when automatic recovery gave up, once per operation, and
 -- public.shipment_refund_resolutions an admin's manual repayment, once per
--- operation and final. Neither table can be truncated. Rows are inserted directly as the owner here:
+-- operation and final. Neither table's rows can be updated or deleted, and
+-- neither table can be truncated. Rows are inserted directly as the owner here:
 -- fn_escalate_shipment_cancellation and fn_resolve_shipment_cancellation_refund
 -- do not write these tables yet.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(23);
+select plan(25);
 \ir ../fixtures/money.psql
 
 -- Users: 69001 seller, 69002 buyer, 69003 admin.
@@ -66,11 +67,16 @@ select lives_ok(
   $$insert into public.shipment_refund_escalations (shipment_id, reason) values (pg_temp.mu(69101), 'refund_not_found')$$,
   'escalation: an escalation is stored');
 select is(
-  (select (escalated_at is not null)::text from public.shipment_refund_escalations where shipment_id = pg_temp.mu(69101)),
+  (select (escalated_at between now() and clock_timestamp())::text
+   from public.shipment_refund_escalations where shipment_id = pg_temp.mu(69101)),
   'true', 'escalation: the escalation time defaults to now');
 select throws_ok(
   $$insert into public.shipment_refund_escalations (shipment_id, reason) values (pg_temp.mu(69101), 'refund_ambiguous')$$,
   '23505', null, 'escalation: an operation escalates once');
+select throws_ok($$update public.shipment_refund_escalations set reason = 'refund_ambiguous' where shipment_id = pg_temp.mu(69101)$$,
+  'P0001', 'public.shipment_refund_escalations rows cannot change', 'escalation: an escalation cannot be updated');
+select throws_ok($$delete from public.shipment_refund_escalations where shipment_id = pg_temp.mu(69101)$$,
+  'P0001', 'public.shipment_refund_escalations rows cannot change', 'escalation: an escalation cannot be deleted');
 
 -- 3. Resolutions --------------------------------------------------------------------
 select internal.fn_append_refund_event('re_69102', 'pi_test_69102', 11000, 'cancellation', 'failed',

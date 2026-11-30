@@ -3,14 +3,15 @@
 -- public.shipment_carrier_cancellations holds the carrier's answer once per
 -- operation and public.shipment_cancellation_reviews one row per review of a
 -- preparing-timeout cancellation operation, at most one open per operation,
--- final once resolved. Neither table can be truncated. Rows are inserted
+-- final once resolved. A carrier row cannot be updated or deleted, and neither
+-- table can be truncated. Rows are inserted
 -- directly as the owner here: fn_record_shipment_carrier_cancellation,
 -- fn_mark_shipment_cancellation_review and fn_resolve_shipment_cancellation_review
 -- do not write these tables yet. internal.fn_assert_shipment_carrier_balance is
 -- covered by shipment_carrier_balance_assert.test.sql.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(38);
+select plan(40);
 \ir ../fixtures/money.psql
 
 -- Users: 67001 seller, 67002 buyer, 67003 admin.
@@ -83,10 +84,15 @@ select lives_ok($$select pg_temp.carrier(67101, 'accepted', true, now())$$,
   'carrier: an accepted outcome with the balance returned and its date is stored');
 select lives_ok($$select pg_temp.carrier(67102, 'refused')$$, 'carrier: a refused outcome is stored');
 select is(
-  (select (recorded_at is not null)::text from public.shipment_carrier_cancellations where shipment_id = pg_temp.mu(67102)),
+  (select (recorded_at between now() and clock_timestamp())::text
+   from public.shipment_carrier_cancellations where shipment_id = pg_temp.mu(67102)),
   'true', 'carrier: the recorded time defaults to now');
 select throws_ok($$select pg_temp.carrier(67102, 'ambiguous')$$, '23505', null,
   'carrier: an operation has one carrier row');
+select throws_ok($$update public.shipment_carrier_cancellations set outcome = 'ambiguous' where shipment_id = pg_temp.mu(67102)$$,
+  'P0001', 'public.shipment_carrier_cancellations rows cannot change', 'carrier: a carrier row cannot be updated');
+select throws_ok($$delete from public.shipment_carrier_cancellations where shipment_id = pg_temp.mu(67102)$$,
+  'P0001', 'public.shipment_carrier_cancellations rows cannot change', 'carrier: a carrier row cannot be deleted');
 select throws_ok($$truncate public.shipment_carrier_cancellations$$,
   'P0001', 'public.shipment_carrier_cancellations cannot be truncated', 'carrier: the table cannot be truncated');
 

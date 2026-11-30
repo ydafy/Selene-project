@@ -10,6 +10,11 @@ CREATE TABLE "public"."shipment_refund_escalations" (
 ALTER TABLE "public"."shipment_refund_escalations"
   ENABLE ROW LEVEL SECURITY;
 
+CREATE TRIGGER trg_shipment_refund_escalations_written_once
+  BEFORE DELETE OR UPDATE ON public.shipment_refund_escalations
+  FOR EACH ROW
+  EXECUTE FUNCTION internal.fn_refuse_record_change();
+
 CREATE TRIGGER trg_shipment_refund_escalations_no_truncate
   BEFORE TRUNCATE ON public.shipment_refund_escalations
   FOR EACH STATEMENT
@@ -17,7 +22,7 @@ CREATE TRIGGER trg_shipment_refund_escalations_no_truncate
 
 COMMENT ON COLUMN "public"."shipment_refund_escalations"."reason" IS 'Why recovery escalated: refund_not_found (no Stripe refund found) or refund_ambiguous (several found).';
 
-COMMENT ON TABLE "public"."shipment_refund_escalations" IS 'When automatic recovery of a started cancellation refund gave up, once per operation, written by fn_escalate_shipment_cancellation (docs/specs/money-core.md, "Escalation and manual repayment"). The row stays as history after a resolution. Retention: kept forever: money history.';
+COMMENT ON TABLE "public"."shipment_refund_escalations" IS 'When automatic recovery of a started cancellation refund gave up, once per operation, written by fn_escalate_shipment_cancellation (docs/specs/money-core.md, "Escalation and manual repayment"). The row stays as history after a resolution; triggers refuse UPDATE, DELETE and TRUNCATE. Retention: kept forever: money history.';
 
 REVOKE ALL ON TABLE "public"."shipment_refund_escalations" FROM "postgres";
 
