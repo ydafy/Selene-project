@@ -3103,6 +3103,7 @@ export type Database = {
           carrier: string | null;
           claim_expires_at: string | null;
           claim_token: string | null;
+          closed_at: string | null;
           completed_at: string | null;
           created_at: string;
           delivered_at: string | null;
@@ -3144,6 +3145,7 @@ export type Database = {
           carrier?: string | null;
           claim_expires_at?: string | null;
           claim_token?: string | null;
+          closed_at?: string | null;
           completed_at?: string | null;
           created_at?: string;
           delivered_at?: string | null;
@@ -3184,6 +3186,7 @@ export type Database = {
           carrier?: string | null;
           claim_expires_at?: string | null;
           claim_token?: string | null;
+          closed_at?: string | null;
           completed_at?: string | null;
           created_at?: string;
           delivered_at?: string | null;

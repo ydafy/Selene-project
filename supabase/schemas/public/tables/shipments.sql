@@ -118,6 +118,12 @@ ALTER TABLE "public"."shipments"
   ADD COLUMN "buyer_confirmed_at" timestamp WITH time zone;
 
 ALTER TABLE "public"."shipments"
+  ADD COLUMN "closed_at" timestamp WITH time zone;
+
+ALTER TABLE "public"."shipments"
+  ADD CONSTRAINT "shipments_closed_at_terminal_check" CHECK (((closed_at IS NULL) OR (status = ANY (ARRAY['completed'::public.order_status, 'cancelled'::public.order_status, 'refunded'::public.order_status]))));
+
+ALTER TABLE "public"."shipments"
   ADD CONSTRAINT "shipments_label_claim_check" CHECK (((label_generation_state = ANY (ARRAY['claimed'::text, 'generation_sent'::text, 'orphan_pending'::text])) = (claim_token IS
     NOT NULL)));
 
@@ -159,10 +165,18 @@ CREATE INDEX idx_shipments_stripe_transfer_id ON public.shipments USING btree (s
 CREATE INDEX shipments_label_generation_state_idx ON public.shipments USING btree (label_generation_state)
   WHERE (label_generation_state = ANY (ARRAY['claimed'::text, 'orphan_pending'::text]));
 
+CREATE INDEX shipments_closed_at_idx ON public.shipments USING btree (closed_at)
+  WHERE (closed_at IS NOT NULL);
+
 CREATE TRIGGER shipments_origin_snapshot_immutable
   BEFORE UPDATE ON public.shipments
   FOR EACH ROW
   EXECUTE FUNCTION public.prevent_shipment_origin_snapshot_mutation();
+
+CREATE TRIGGER shipments_set_closed_at
+  BEFORE INSERT OR UPDATE OF status, closed_at ON public.shipments
+  FOR EACH ROW
+  EXECUTE FUNCTION internal.fn_set_shipment_closed_at();
 
 CREATE TRIGGER trg_shipments_status
   AFTER INSERT OR UPDATE OF status ON public.shipments
@@ -187,6 +201,8 @@ CREATE POLICY "shipments_select_participant_or_admin" ON "public"."shipments"
   WHERE ((o.id = shipments.order_id) AND (o.buyer_id = ( SELECT auth.uid() AS uid))))) OR ( SELECT public.is_admin() AS is_admin)));
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."shipments" TO "service_role";
+
+COMMENT ON COLUMN "public"."shipments"."closed_at" IS 'When the shipment entered completed, cancelled or refunded. Set by the shipments_set_closed_at trigger on every insert and every update of status or closed_at: kept while the shipment moves between those statuses, cleared if it leaves them, and never taken from the writer, so a direct write cannot backdate or forge it. NULL for shipments closed before #450 T4 (no backfill before go-live, odd/tasks/table-retention.md L16). The purge of shipment_tracking_events counts its 5 years from here.';
 
 COMMENT ON COLUMN "public"."shipments"."stripe_payment_intent_id" IS 'Stripe PaymentIntent that paid this shipment, copied from its order. Without one the shipment has no payout path: fn_release_shipment_funds and fn_confirm_shipment_delivery refuse it (SHIPMENT_NOT_CONNECT).';
 
