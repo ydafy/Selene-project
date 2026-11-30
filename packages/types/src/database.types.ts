@@ -2774,6 +2774,77 @@ export type Database = {
           },
         ];
       };
+      shipment_late_carrier_activities: {
+        Row: {
+          acknowledged_at: string | null;
+          acknowledged_by: string | null;
+          acknowledged_note: string | null;
+          event_type: Database['public']['Enums']['shipment_tracking_event_type'];
+          first_activity_at: string;
+          shipment_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          acknowledged_at?: string | null;
+          acknowledged_by?: string | null;
+          acknowledged_note?: string | null;
+          event_type: Database['public']['Enums']['shipment_tracking_event_type'];
+          first_activity_at: string;
+          shipment_id: string;
+        };
+        Update: {
+          acknowledged_at?: string | null;
+          acknowledged_by?: string | null;
+          acknowledged_note?: string | null;
+          event_type?: Database['public']['Enums']['shipment_tracking_event_type'];
+          first_activity_at?: string;
+          shipment_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_acknowledged_by_fkey';
+            columns: ['acknowledged_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['buyer_id'];
+          },
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_acknowledged_by_fkey';
+            columns: ['acknowledged_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['seller_id'];
+          },
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_acknowledged_by_fkey';
+            columns: ['acknowledged_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_seller_onboarding_view';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_acknowledged_by_fkey';
+            columns: ['acknowledged_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_user_directory_view';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_acknowledged_by_fkey';
+            columns: ['acknowledged_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_shipment_id_fkey';
+            columns: ['shipment_id'];
+            isOneToOne: true;
+            referencedRelation: 'shipment_cancellation_operations';
+            referencedColumns: ['shipment_id'];
+          },
+        ];
+      };
       shipment_payout_hold_notes: {
         Row: {
           admin_id: string;
