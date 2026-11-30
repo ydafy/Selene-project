@@ -1,0 +1,61 @@
+# CodeRabbit only on critical pull requests (#769)
+
+CodeRabbit's 14-day Advanced trial ended on 2026-11-29. The repository is now on the free open-source plan: no automatic reviews under 10 stars, and about one manual review per hour per GitHub identity. This feature reviews only critical pull requests, and blocks their merge until CodeRabbit has actually reviewed them. Worktree `coderabbit-gate`, branch `ci/coderabbit-critical-gate`. Closes #769.
+
+## Specs
+
+- S1. A pull request is critical when it changes at least one of the paths in this list. The list is kept in one file, in the repository, with a test.
+  - Money, order state, database, auth and secrets: all of `supabase/**`. Edge Functions, schemas, migrations, RLS, grants, Vault and `config.toml` all live there, and almost every function touches money or order state. Splitting the folder further would cost more than the reviews it saves.
+  - Agent and operating instructions: every `AGENTS.md`, `.agents/skills/` skills owned by Selene (`envia-integration`, `selene-dependency-review`, `selene-engineering-principles`, `selene-maintenance-routine`, `selene-technical-writing`, `verify-selene`), `docs/go-live.md`, `docs/findings.md`, `docs/conventions.md`.
+  - Delivery and CI: `.github/**`, `.coderabbit.yaml`, Git hooks, `package.json` files, `bun.lock`, `bunfig.toml`, `scripts/ci/**`, `scripts/guards/**`.
+  - Everything else is not critical: frontend screens and styles without money logic, tests outside the paths above, explanation docs (`docs/decision-log.md`, `odd/tasks/`, `docs/specs/`), and `design/`.
+
+  From L3: "ojo, no tiene que ver nada si es de dinero o no, ya que un cambio de .md puede ser igual de critico que de dinero." From L5: "lo de dejarlo solo para temas cirticos me gusta mas, como dices, lo que toque dinero o no se quqe oteras cosas puedan entrar o se calsifiquen como criticas en el mundo del dev."
+
+- S2. CodeRabbit reviews a pull request only when it carries the label `coderabbit`. `.coderabbit.yaml` turns automatic reviews off and uses that label as the trigger, so the consumption does not change if the repository later passes 10 stars. `auto_pause_after_reviewed_commits: 1` stops automatic reviews of later pushes. A fix is then reviewed with one `@coderabbitai review`.
+- S3. CI adds the label `coderabbit` to a critical pull request on its own. No agent has to remember it. A non-critical pull request never gets the label from CI.
+- S4. A required check blocks the merge of a critical pull request until CodeRabbit has completed a real review that covers the pull request's current changes.
+  - A rate-limited, skipped, failed or pending CodeRabbit run does not count, even when CodeRabbit's own check is green.
+  - Base-branch merges do not need a new review. That covers `gh pr update-branch`, and any later commit after which the pull request's own diff against its base is unchanged.
+  - A non-critical pull request passes the check at once.
+  - When the check fails, its message says why and what to do next ("waiting for a CodeRabbit review of <sha>; comment `@coderabbitai review` when capacity returns").
+- S5. The new check replaces `CodeRabbit` in the required checks of the `main` ruleset (id 26177300). The other required checks stay. The maintainer approves the ruleset change before it is applied (L6).
+- S6. Docs say the new rule:
+  - `docs/decision-log.md` gets a new entry that supersedes the 2026-11-15 and 2026-11-17 CodeRabbit rules, with the reason (trial ended, free OSS limits) and the measured numbers from L2.
+  - `docs/worktrees.md` merge steps say how to wait for, trigger, and read the review of a critical pull request.
+  - `docs/findings.md:144` stops saying that CodeRabbit reviews every PR.
+  - The decision-log entry also records why the repository is public: CodeRabbit's free plan reviews public repositories only, and private ones need a paid plan (L1, L2).
+- S7. After the must-haves, show the maintainer the local CodeRabbit CLI option (separate quota, 3 reviews per hour) so they decide whether to adopt it now or record it. From L7: "me gustaria verlo cunado terminemos los musthave para evr si lo metemos de una o lo anotamos o lo que sea."
+
+## Tasks
+
+| ID  | Specs | Route  | Est. lines | Commit |
+| --- | ----- | ------ | ---------- | ------ |
+| T1  | S1-S4 | worker | ~300       |        |
+| T2  | S6    | inline | ~60        |        |
+| T3  | S5    | parent | 0 (API)    |        |
+| T4  | S7    | parent | 0          |        |
+
+T1 changes CI (high-risk item 5): its own commit, an independent verifier, and its native review before T2 lands on top of it. T3 runs after the pull request merges, because the ruleset must not require a check that `main` does not run yet.
+
+## Log
+
+- L1 (maintainer, 2026-11-29, verbatim): "se supone que era gratis para repos abiertos, por eso se tomo la decicion de dejar el rpeo abierto, ya que vovlerlo provado es donde se paga el plan, lo cual se tomo como un nice-to-have en un futuro y primero probar la herramienta, pero en ninsgun momento cunado se hice el setup de coderabbit se comento que tamebin habia limite de uso de sta herramienta, por eso siempre que hacia un pr psaba el ci code rabbit, incluso para las cosas mas minimas, y ojo, no tiene que ver nada si es de dinero o no, ya que un cambio de .md puede ser igual de critico que de dinero."
+- L2 (evidence, 2026-11-29):
+  - On #768, CodeRabbit posted "This repository does not receive automatic reviews because it has fewer than 10 stars". A manual `@coderabbitai review` then answered "Review limit reached".
+  - The maintainer's CodeRabbit billing page shows "Advanced, Cancelled, 1 seat, No cost, Cancelled on 29 Nov 2026". That is the 14-day trial for new organizations. CodeRabbit was set up on 2026-11-15 (#595).
+  - From https://docs.coderabbit.ai/management/plans and `/management/rate-limits`:
+    - The OSS plan gives 1 to 10 PR reviews per developer per hour, depending on star count.
+    - Repositories under 10 stars get manual triggers only.
+    - A review is counted per push, per `@coderabbitai review`, and per update-branch.
+    - A rate-limited check passes by design.
+    - CLI reviews have their own limit of 3 per hour.
+    - The private-repository free plan gives summaries only.
+  - PRs since 2026-11-15: 81. The busiest day was 2026-11-16, with 18 PRs and 20,465 lines, all reviewed during the trial.
+  - Community precedents for a gate that refuses a rate-limit stub: `jaylfc/taOS` `.github/workflows/bot-review-gate.yml` (33 PRs merged in one week with only a rate-limit notice), and prismalens/prismalens#301.
+- L3 (maintainer, 2026-11-29, verbatim): "ojo, no tiene que ver nada si es de dinero o no, ya que un cambio de .md puede ser igual de critico que de dinero."
+- L4 (maintainer, 2026-11-29, verbatim): "Advanced Cancelled Seats 1 seat Manage seats Current monthly cost No cost Cancelled on 29 Nov 2026, enotnces tiene sentido."
+- L5 (maintainer, 2026-11-29, verbatim): "ahora lo de dejarlo solo para temas cirticos me gusta mas, como dices, lo que toque dinero o no se quqe oteras cosas puedan entrar o se calsifiquen como criticas en el mundo del dev."
+- L6 (maintainer, 2026-11-29, verbatim, approving the must-haves: the critical-PR gate, automatic labelling with the label trigger, and `auto_pause_after_reviewed_commits: 1`): "okey me gusta master. [...] Me gusta todo master dale, continuemos." The critical path list of S1 was presented before this approval and accepted with it.
+- L7 (maintainer, 2026-11-29, verbatim): "latabla que mandaste me gusta hasta el piunto 'CLI local antes de abrir PRs críticos', lo pusiste como nice-to-have, pero me gustaria verlo cunado terminemos los musthave para evr si lo metemos de una o lo anotamos o lo que sea. Sobre pagar Essentials, lo mas seguro es que lo hagamos, recuerda que estamos dispuestos a invertir asi que lo hablo con mis soscios pero lo mass seguro es que lo pagemos, pero bueno, a nefocarnos en hoy."
+- L8 (decision, 2026-11-29): Paying for CodeRabbit Essentials is likely but outside this feature. The gate in S4 is still needed on a paid plan, because a rate-limited run passes CodeRabbit's check on every plan.
