@@ -6,12 +6,21 @@
 //   bun run functions:serve   (other terminal, right before the specs; it exits about 60 s after the last request)
 //   bun run test:e2e:local
 //
-// Expects the seeded local database (`supabase db reset`). Seeded rows are removed in
-// afterAll, also when the test fails.
+// Expects the seeded local database (`supabase db reset`). afterAll removes the
+// tracking events, notifications and audit rows, also when the test fails. The refund
+// is money history that is never deleted, so the operation, its shipment and its order
+// stay until the next `supabase db reset` (see deleteCancellationOperations). The ids
+// differ from the other specs' so the kept rows never block them.
 
 import { createClient } from '@supabase/supabase-js';
 import { expect, test } from '@playwright/test';
-import { ownerExec, ownerQuery, readLocalStack, sqlText } from './local-stack';
+import {
+  deleteCancellationOperations,
+  fixtureLeftover,
+  ownerQuery,
+  readLocalStack,
+  sqlText,
+} from './local-stack';
 
 const stack = readLocalStack();
 const db = createClient(stack.apiUrl, stack.secretKey, {
@@ -21,8 +30,8 @@ const db = createClient(stack.apiUrl, stack.secretKey, {
 const adminId = '00000000-0000-4000-8000-000000000001';
 const sellerId = '00000000-0000-4000-8000-000000000002';
 const buyerId = '00000000-0000-4000-8000-000000000003';
-const orderId = 'e2e30000-0000-4000-8000-000000000001';
-const shipmentId = 'e2e30000-0000-4000-8000-0000000000b1';
+const orderId = 'e2e50000-0000-4000-8000-000000000001';
+const shipmentId = 'e2e50000-0000-4000-8000-0000000000b1';
 const paymentIntent = 'pi_e2e_late_activity';
 const trackingNumber = 'TRK-E2E-B58B';
 const labelCostCents = 8900;
@@ -40,7 +49,8 @@ async function ok<
   return data;
 }
 
-async function cleanup() {
+// Returns the shipment ids whose cancellation history had to stay.
+async function cleanup(): Promise<string[]> {
   await ok(
     db.from('shipment_tracking_events').delete().eq('shipment_id', shipmentId),
     'tracking events',
@@ -53,12 +63,11 @@ async function cleanup() {
     db.from('admin_audit_logs').delete().eq('target_id', shipmentId),
     'admin_audit_logs',
   );
-  ownerExec(
-    stack,
-    `DELETE FROM public.shipment_cancellation_operations WHERE shipment_id = ${sqlText(shipmentId)}`,
-  );
+  const kept = deleteCancellationOperations(stack, [shipmentId]);
+  if (kept.length > 0) return kept;
   await ok(db.from('shipments').delete().eq('id', shipmentId), 'shipments');
   await ok(db.from('orders').delete().eq('id', orderId), 'orders');
+  return kept;
 }
 
 test.beforeAll(async () => {
@@ -75,7 +84,8 @@ test.beforeAll(async () => {
     }
   }
 
-  await cleanup();
+  const leftover = await cleanup();
+  if (leftover.length > 0) throw fixtureLeftover(leftover);
   await ok(
     db.from('orders').insert({
       id: orderId,

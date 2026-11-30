@@ -14,7 +14,7 @@
 -- leaves a run that resumed and still holds other shipments untouched (L12).
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(140);
+select plan(141);
 \ir ../fixtures/money.psql
 
 create function pg_temp.complete(p_shipment integer, p_ago interval, p_label_cost bigint default 15000)
@@ -319,6 +319,13 @@ select throws_ok($$select pg_temp.finish(9107)$$, 'P0001', 'OVERDUE_REFUND_NOT_S
 
 -- 6. Completion after a succeeded refund. -----------------------------------------
 select is(pg_temp.rec(9101, 're_test_9101', 'succeeded') ->> 'refund_status', 'succeeded', 'the refund succeeded');
+select is(
+  (select r.purpose || ':' || r.status || ':' || r.amount_cents || ':'
+     || (select string_agg(coalesce(e.from_status::text, '') || '>' || e.to_status, ',' order by e.recorded_at)
+         from internal.refund_events e where e.refund_id = r.id)
+   from public.refunds r where r.cancellation_operation_id = pg_temp.mu(9101)),
+  'overdue_payout:succeeded:11000:>pending,pending>succeeded',
+  'the overdue refund is one overdue_payout refund row with its pending and succeeded events');
 create temporary table finished_9101 as select pg_temp.finish(9101) as value;
 select is((select value from finished_9101),
   jsonb_build_object('shipment_id', pg_temp.mu(9101), 'order_id', pg_temp.mu(9201), 'shipment_status', 'refunded',

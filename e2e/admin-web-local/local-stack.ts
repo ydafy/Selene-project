@@ -69,3 +69,34 @@ export function ownerQuery<T>(stack: LocalStack, sql: string): T[] {
 
 // Quotes a value for the SQL passed to ownerExec and ownerQuery.
 export const sqlText = (value: string) => `'${value.replaceAll("'", "''")}'`;
+
+// Deletes the cancellation operations of these shipments, except an operation that has
+// a refund: public.refunds (with its refund_events) is money history whose trigger
+// refuses DELETE, and no committing spec turns a guard trigger off, so such an
+// operation, its shipment and its order stay until the next `supabase db reset`.
+// Returns the shipment ids it kept.
+export function deleteCancellationOperations(
+  stack: LocalStack,
+  shipmentIds: readonly string[],
+): string[] {
+  const list = shipmentIds.map(sqlText).join(', ');
+  const kept = ownerQuery<{ shipment_id: string }>(
+    stack,
+    `SELECT o.shipment_id FROM public.shipment_cancellation_operations o
+      WHERE o.shipment_id IN (${list})
+        AND EXISTS (SELECT 1 FROM public.refunds r WHERE r.cancellation_operation_id = o.shipment_id)`,
+  ).map((row) => row.shipment_id);
+  const removable = shipmentIds.filter((id) => !kept.includes(id));
+  if (removable.length > 0)
+    ownerExec(
+      stack,
+      `DELETE FROM public.shipment_cancellation_operations WHERE shipment_id IN (${removable.map(sqlText).join(', ')})`,
+    );
+  return kept;
+}
+
+// The error a spec raises when a previous run left its fixed fixture in place.
+export const fixtureLeftover = (shipmentIds: readonly string[]) =>
+  new Error(
+    `E2E_FIXTURE_LEFTOVER: shipments ${shipmentIds.join(', ')} keep cancellation history from a previous run; run \`supabase db reset\` before \`bun run test:e2e:local\`.`,
+  );
