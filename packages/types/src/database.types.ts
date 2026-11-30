@@ -3980,6 +3980,8 @@ export type Database = {
           p_refund_id: string;
           p_shipment_id: string;
           p_status: string;
+          p_stripe_created?: string;
+          p_stripe_event_id?: string;
         };
         Returns: Json;
       };

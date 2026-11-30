@@ -691,7 +691,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     'V7 the RPC is a SECURITY DEFINER with an empty search_path executable only by service_role',
     async (tx) => {
       const sig =
-        'public.fn_apply_shipment_cancellation_refund_event(uuid,text,text,bigint,text,text)';
+        'public.fn_apply_shipment_cancellation_refund_event(uuid,text,text,bigint,text,text,text,timestamptz)';
       const [row] = await tx`SELECT
           has_function_privilege('anon', ${sig}, 'EXECUTE') AS anon,
           has_function_privilege('authenticated', ${sig}, 'EXECUTE') AS authed,

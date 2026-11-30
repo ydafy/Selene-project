@@ -4,7 +4,9 @@ CREATE OR REPLACE FUNCTION public.fn_apply_shipment_cancellation_refund_event (
   p_payment_intent_id text,
   p_amount_cents      bigint,
   p_status            text,
-  p_failure_reason    text   DEFAULT NULL::text
+  p_failure_reason    text                     DEFAULT NULL::text,
+  p_stripe_event_id   text                     DEFAULT NULL::text,
+  p_stripe_created    timestamp with time zone DEFAULT NULL::timestamp with time zone
 )
   RETURNS jsonb
   LANGUAGE plpgsql
@@ -78,8 +80,10 @@ BEGIN
       'outcome', 'after_resolution');
   END IF;
 
+  -- The record call writes the refund history too; a redelivered event id records nothing.
   v_recorded := public.fn_record_shipment_cancellation_refund(
-    p_shipment_id, p_refund_id, p_payment_intent_id, p_amount_cents, p_status, p_failure_reason);
+    p_shipment_id, p_refund_id, p_payment_intent_id, p_amount_cents, p_status, p_failure_reason,
+    p_stripe_event_id, p_stripe_created);
 
   SELECT * INTO v_operation FROM public.shipment_cancellation_operations
     WHERE shipment_id = p_shipment_id;
@@ -143,12 +147,12 @@ BEGIN
 END;
 $function$;
 
-GRANT EXECUTE ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text) TO "service_role";
+GRANT EXECUTE ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text, text, timestamp with time zone) TO "service_role";
 
-COMMENT ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text) IS 'Service-only (SECURITY DEFINER): applies a Stripe refund event to a started shipment cancellation, completes the cancellation on succeeded (an overdue payout refund through fn_complete_overdue_payout_refund) and notifies the buyer on failure. The amount owed is the frozen request amount, never the event.';
+COMMENT ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text, text, timestamp with time zone) IS 'Service-only (SECURITY DEFINER): applies a Stripe refund event to a started shipment cancellation, completes the cancellation on succeeded (an overdue payout refund through fn_complete_overdue_payout_refund) and notifies the buyer on failure. The amount owed is the frozen request amount, never the event. p_stripe_event_id and p_stripe_created name the webhook event, which the refund history keeps; a redelivered event id and an event on a resolved operation record nothing.';
 
-REVOKE ALL ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text) FROM "postgres";
+REVOKE ALL ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text, text, timestamp with time zone) FROM "postgres";
 
-GRANT EXECUTE ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text) TO "postgres";
+GRANT EXECUTE ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text, text, timestamp with time zone) TO "postgres";
 
-REVOKE ALL ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text) FROM PUBLIC, "anon", "authenticated";
+REVOKE ALL ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text, text, timestamp with time zone) FROM PUBLIC, "anon", "authenticated";
