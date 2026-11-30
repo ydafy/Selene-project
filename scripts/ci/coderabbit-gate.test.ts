@@ -88,9 +88,17 @@ function runCli(input: GateState, extra: string[] = []) {
   };
 }
 
+// The pre-push hook runs `bun test` with GIT_DIR and friends set for the real
+// repository; the scratch repositories need them gone.
+const CLEAN_ENV: Record<string, string> = {};
+for (const [key, value] of Object.entries(process.env)) {
+  if (value !== undefined && !key.startsWith('GIT_')) CLEAN_ENV[key] = value;
+}
+
 function trackedFiles(paths: string[]): string[] {
   const run = Bun.spawnSync(['git', 'ls-files', '--', ...paths], {
     cwd: REPO_ROOT,
+    env: CLEAN_ENV,
     stdout: 'pipe',
   });
   return run.stdout.toString().split('\n').filter(Boolean).sort();
@@ -99,7 +107,7 @@ function trackedFiles(paths: string[]): string[] {
 function git(cwd: string, ...args: string[]) {
   const run = Bun.spawnSync(
     ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
-    { cwd, stdout: 'pipe', stderr: 'pipe' },
+    { cwd, env: CLEAN_ENV, stdout: 'pipe', stderr: 'pipe' },
   );
   if (run.exitCode !== 0) throw new Error(run.stderr.toString());
   return run.stdout.toString().trim();
@@ -485,6 +493,25 @@ describe('reviewExcludes', () => {
 });
 
 describe('changedFiles', () => {
+  // The pre-push hook runs `bun test` with GIT_DIR set to the real repository.
+  it('ignores GIT_DIR from a hook environment', () => {
+    const { cwd, head } = featureRepo('supabase/config.toml');
+    const code = [
+      `import { changedFiles, patchIdAt } from ${JSON.stringify(SCRIPT)};`,
+      // `bun -e` puts the first extra argument at argv[1].
+      `const [cwd, head] = process.argv.slice(1);`,
+      `console.log(JSON.stringify(changedFiles(cwd, 'main', head)));`,
+      `console.log(patchIdAt(cwd, 'main', head, []) !== '');`,
+    ].join('\n');
+    const run = Bun.spawnSync(['bun', '-e', code, cwd, head], {
+      env: { ...CLEAN_ENV, GIT_DIR: '/nonexistent' },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    expect(run.stderr.toString()).toBe('');
+    expect(run.stdout.toString()).toBe('["supabase/config.toml"]\ntrue\n');
+  });
+
   it('lists a non-ASCII path as it is, so it still matches a critical glob', () => {
     const { cwd, head } = featureRepo('supabase/migrations/función.sql');
     const files = changedFiles(cwd, 'main', head);
@@ -506,6 +533,7 @@ describe('changedFiles', () => {
     const paths = ['supabase/new\nline.sql', 'supabase/tab\tname.sql'];
     const blob = Bun.spawnSync(['git', 'hash-object', '-w', '--stdin'], {
       cwd,
+      env: CLEAN_ENV,
       stdin: new TextEncoder().encode('x\n'),
       stdout: 'pipe',
     })

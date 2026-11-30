@@ -170,10 +170,18 @@ export type Exec = (args: string[]) => {
   stderr: string;
 };
 
+// Hooks export GIT_DIR and friends (the pre-push hook runs `bun test`); git
+// must use the repository at `cwd`.
+const GIT_ENV: Record<string, string> = {};
+for (const [key, value] of Object.entries(process.env)) {
+  if (value !== undefined && !key.startsWith('GIT_')) GIT_ENV[key] = value;
+}
+
 function spawn(command: string, cwd: string, stdin?: Uint8Array): Exec {
   return (args) => {
     const run = Bun.spawnSync([command, ...args], {
       cwd,
+      env: GIT_ENV,
       stdin: stdin ?? 'ignore',
       stdout: 'pipe',
       stderr: 'pipe',
@@ -225,7 +233,7 @@ export function patchIdAt(
       '--',
       ...pathspec,
     ],
-    { cwd, stdout: 'pipe', stderr: 'pipe' },
+    { cwd, env: GIT_ENV, stdout: 'pipe', stderr: 'pipe' },
   );
   if (diff.exitCode !== 0) throw new Error(`git diff failed: ${diff.stderr}`);
   const id = spawn('git', cwd, diff.stdout)(['patch-id', '--stable']);
