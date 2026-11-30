@@ -190,6 +190,7 @@ const cases: Array<
           'fn_get_shipment_cancellation_summary',
           'fn_lease_overdue_refund_replay',
           'fn_list_shipment_refund_problems',
+          'fn_record_shipment_cancellation_refund',
           'fn_resolve_shipment_cancellation_refund',
         ],
       );
