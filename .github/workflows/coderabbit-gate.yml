@@ -32,9 +32,10 @@ jobs:
     permissions:
       contents: read
       checks: read
-      # Adds the label, and creates it once.
+      # Creates the label once (issues) and adds it to the pull request, which
+      # GitHub refuses with HTTP 403 unless pull-requests is write too.
       issues: write
-      pull-requests: read
+      pull-requests: write
     concurrency:
       group: coderabbit-gate-${{ github.event.pull_request.number }}
       cancel-in-progress: true
