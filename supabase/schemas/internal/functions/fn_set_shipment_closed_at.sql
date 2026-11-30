@@ -1,8 +1,10 @@
 -- Trigger function of shipments_set_closed_at (#450, odd/tasks/table-retention.md
--- S4, L14): stamps public.shipments.closed_at when a shipment enters completed,
+-- S4, L14, L19), which fires before every insert and every update of status or
+-- closed_at: stamps public.shipments.closed_at when a shipment enters completed,
 -- cancelled or refunded, keeps the first close while it moves between those
--- statuses, and clears it when it leaves them. The value a writer sends is
--- ignored, so no RPC can forget or forge the close.
+-- statuses or a writer sets closed_at directly, and clears it while the shipment
+-- is open. The value a writer sends is always ignored, so no RPC or direct
+-- write can forget, backdate or forge the close.
 --
 -- Grant review (AGENTS.md): SECURITY INVOKER; a trigger runs its function
 -- without an EXECUTE check, so EXECUTE is revoked from every role but postgres.

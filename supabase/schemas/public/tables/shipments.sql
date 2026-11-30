@@ -174,7 +174,7 @@ CREATE TRIGGER shipments_origin_snapshot_immutable
   EXECUTE FUNCTION public.prevent_shipment_origin_snapshot_mutation();
 
 CREATE TRIGGER shipments_set_closed_at
-  BEFORE INSERT OR UPDATE OF status ON public.shipments
+  BEFORE INSERT OR UPDATE OF status, closed_at ON public.shipments
   FOR EACH ROW
   EXECUTE FUNCTION internal.fn_set_shipment_closed_at();
 
@@ -202,7 +202,7 @@ CREATE POLICY "shipments_select_participant_or_admin" ON "public"."shipments"
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."shipments" TO "service_role";
 
-COMMENT ON COLUMN "public"."shipments"."closed_at" IS 'When the shipment entered completed, cancelled or refunded. Set by the shipments_set_closed_at trigger, kept while the shipment moves between those statuses, cleared if it leaves them. NULL for shipments closed before #450 T4 (no backfill before go-live, odd/tasks/table-retention.md L16). The purge of shipment_tracking_events counts its 5 years from here.';
+COMMENT ON COLUMN "public"."shipments"."closed_at" IS 'When the shipment entered completed, cancelled or refunded. Set by the shipments_set_closed_at trigger on every insert and every update of status or closed_at: kept while the shipment moves between those statuses, cleared if it leaves them, and never taken from the writer, so a direct write cannot backdate or forge it. NULL for shipments closed before #450 T4 (no backfill before go-live, odd/tasks/table-retention.md L16). The purge of shipment_tracking_events counts its 5 years from here.';
 
 COMMENT ON COLUMN "public"."shipments"."stripe_payment_intent_id" IS 'Stripe PaymentIntent that paid this shipment, copied from its order. Without one the shipment has no payout path: fn_release_shipment_funds and fn_confirm_shipment_delivery refuse it (SHIPMENT_NOT_CONNECT).';
 
