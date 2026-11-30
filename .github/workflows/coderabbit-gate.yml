@@ -17,7 +17,8 @@ name: CodeRabbit gate
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, ready_for_review]
+    # `edited` covers a retargeted base branch.
+    types: [opened, synchronize, reopened, labeled, ready_for_review, edited]
   check_run:
     types: [completed]
 
@@ -75,7 +76,8 @@ jobs:
       # Re-runs the latest gate run of each open pull request with this commit,
       # for that pull request's current head, unless it already passed. A failure
       # for one pull request (a run already re-running, or too old) does not stop
-      # the others; the job fails at the end.
+      # the others; the job fails at the end. Each gh call in the loop reads
+      # /dev/null, so none can consume the list of pull requests.
       - name: Re-run the gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,14 +91,14 @@ jobs:
           while read -r pr head; do
             [[ -n "$pr" ]] || continue
             if ! run="$(gh api "repos/$GH_REPO/actions/workflows/coderabbit-gate.yml/runs?event=pull_request&head_sha=$head&per_page=1" \
-              --jq '.workflow_runs[] | select(.status == "completed" and .conclusion != "success") | .id')"; then
+              --jq '.workflow_runs[] | select(.status == "completed" and .conclusion != "success") | .id' < /dev/null)"; then
               echo "::error::reading the coderabbit-gate runs of #$pr failed"
               failed=1
               continue
             fi
             if [[ -n "$run" ]]; then
               echo "re-running coderabbit-gate run $run for #$pr"
-              if ! gh run rerun "$run" --repo "$GH_REPO"; then
+              if ! gh run rerun "$run" --repo "$GH_REPO" < /dev/null; then
                 echo "::error::re-running coderabbit-gate run $run for #$pr failed"
                 failed=1
               fi

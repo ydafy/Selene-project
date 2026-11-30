@@ -194,7 +194,9 @@ function must(result: ReturnType<Exec>, what: string): string {
 
 // The stable patch id of the pull request's own diff at `sha`: from its merge
 // base with `base` to `sha`, without the excluded paths. A merge of the base
-// branch keeps it; any change to the pull request's diff changes it. An empty
+// branch keeps it; any change to the pull request's diff changes it. The diff
+// has no context lines, so a base change near the pull request's own lines
+// keeps it too. An empty
 // diff gives ''. A text diff shows nothing of a binary file's content, and
 // older Git versions leave binary files out of the patch id, so the full blob
 // ids of every binary change are hashed together with it.
@@ -217,6 +219,7 @@ export function patchIdAt(
       '--no-color',
       '--no-ext-diff',
       '--no-renames',
+      '-U0',
       mergeBase,
       sha,
       '--',

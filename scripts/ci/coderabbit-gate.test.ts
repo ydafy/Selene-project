@@ -500,6 +500,35 @@ describe('changedFiles', () => {
       'supabase/config.toml',
     ]);
   });
+
+  it('lists a path with a tab or a newline as it is', () => {
+    const { cwd } = featureRepo('base2.txt');
+    const paths = ['supabase/new\nline.sql', 'supabase/tab\tname.sql'];
+    const blob = Bun.spawnSync(['git', 'hash-object', '-w', '--stdin'], {
+      cwd,
+      stdin: new TextEncoder().encode('x\n'),
+      stdout: 'pipe',
+    })
+      .stdout.toString()
+      .trim();
+    for (const path of paths)
+      git(
+        cwd,
+        '-c',
+        'core.protectNTFS=false',
+        'update-index',
+        '--add',
+        '--cacheinfo',
+        `100644,${blob},${path}`,
+      );
+    git(cwd, 'commit', '-q', '-m', 'odd names');
+    const files = changedFiles(cwd, 'main', 'HEAD');
+    expect(files).toEqual(['base2.txt', ...paths]);
+    expect(
+      files.filter((file) => file !== 'base2.txt').every(isCriticalPath),
+    ).toBe(true);
+    expect(files.some(isCriticalPath)).toBe(true);
+  });
 });
 
 describe('runLive', () => {
@@ -653,6 +682,52 @@ describe('patchIdAt', () => {
     expect(patchIdAt(cwd, 'main', 'main', [])).toBe('');
   });
 
+  it('keeps the id when the base changes a line near the pull request change', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    const lines = (changes: Record<number, string>) =>
+      Array.from({ length: 9 }, (_, i) => changes[i + 1] ?? `line ${i + 1}`)
+        .map((line) => `${line}\n`)
+        .join('');
+    commit(cwd, 'shared.txt', lines({}), 'base');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    const reviewed = commit(cwd, 'shared.txt', lines({ 3: 'pr' }), 'feature');
+    git(cwd, 'checkout', '-q', 'main');
+    commit(cwd, 'shared.txt', lines({ 5: 'base' }), 'main moves nearby');
+    git(cwd, 'checkout', '-q', 'feature');
+    git(cwd, 'merge', '-q', '--no-edit', 'main');
+    const merged = git(cwd, 'rev-parse', 'HEAD');
+    expect(git(cwd, 'show', 'HEAD:shared.txt')).toBe(
+      lines({ 3: 'pr', 5: 'base' }).trim(),
+    );
+    const changed = commit(
+      cwd,
+      'shared.txt',
+      lines({ 3: 'pr again', 5: 'base' }),
+      'real change',
+    );
+
+    const id = (sha: string) => patchIdAt(cwd, 'main', sha, []);
+    expect(id(reviewed)).not.toBe('');
+    expect(id(merged)).toBe(id(reviewed));
+    expect(id(changed)).not.toBe(id(reviewed));
+  });
+
+  it('gives a mode-only change and an empty new file a non-empty id', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, 'supabase/run.sh', 'echo\n', 'base');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    git(cwd, 'update-index', '--chmod=+x', 'supabase/run.sh');
+    git(cwd, 'commit', '-q', '-m', 'mode only');
+    const modeOnly = git(cwd, 'rev-parse', 'HEAD');
+    git(cwd, 'checkout', '-q', '-b', 'empty', 'main');
+    const empty = commit(cwd, 'supabase/migrations/x.sql', '', 'empty file');
+
+    expect(patchIdAt(cwd, 'main', modeOnly, [])).not.toBe('');
+    expect(patchIdAt(cwd, 'main', empty, [])).not.toBe('');
+  });
+
   it('takes the exclusions from the base branch, not from the pull request', () => {
     const cwd = tempDir('coderabbit-gate-git-');
     git(cwd, 'init', '-q', '-b', 'main');
@@ -696,7 +771,7 @@ describe('the rerun-gate job', () => {
   // Runs the step with a gh function that lists three open pull requests on
   // the commit, gives each a failed gate run, and records every call. The
   // re-runs named in `failing` fail.
-  function rerun(failing: string[]) {
+  function rerun(failing: string[], readsStdin = false) {
     const calls = join(tempDir('coderabbit-gate-rerun-'), 'calls').replaceAll(
       '\\',
       '/',
@@ -705,7 +780,7 @@ describe('the rerun-gate job', () => {
   echo "gh $*" >> "$CALLS"
   case "$*" in
     "api repos/o/r/commits/abc/pulls "*) printf '1 h1\\n2 h2\\n3 h3\\n' ;;
-    *"head_sha=h1&"*) echo 101 ;;
+    *"head_sha=h1&"*) ${readsStdin ? 'cat > /dev/null; ' : ''}echo 101 ;;
     *"head_sha=h2&"*) echo 102 ;;
     *"head_sha=h3&"*) echo 103 ;;
     "run rerun "*)
@@ -747,5 +822,16 @@ describe('the rerun-gate job', () => {
       'gh run rerun 103 --repo o/r',
     ]);
     expect(result.exitCode).not.toBe(0);
+  });
+
+  it('keeps the pull request list when a gh call reads stdin', () => {
+    expect(rerun([], true)).toEqual({
+      exitCode: 0,
+      reruns: [
+        'gh run rerun 101 --repo o/r',
+        'gh run rerun 102 --repo o/r',
+        'gh run rerun 103 --repo o/r',
+      ],
+    });
   });
 });
