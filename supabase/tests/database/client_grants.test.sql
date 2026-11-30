@@ -6,7 +6,7 @@
 -- RLS stays the row control; these grants are the object control.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(7);
+select plan(8);
 
 select results_eq(
   $$select distinct r.rolname::text collate "default",
@@ -128,6 +128,18 @@ select is_empty(
     cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(priv)
     where has_table_privilege(r.role_name, t.rel, p.priv)$$,
   'anon, authenticated and service_role hold no privilege on refunds or refund_events');
+
+-- The cancellation records split from shipment_cancellation_operations (#648)
+-- grant nothing either.
+select is_empty(
+  $$select r.role_name, t.rel, p.priv
+    from (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
+    cross join (values ('public.shipment_carrier_cancellations'), ('public.shipment_cancellation_reviews'),
+      ('public.shipment_refund_escalations'),
+      ('public.shipment_refund_resolutions')) t(rel)
+    cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(priv)
+    where has_table_privilege(r.role_name, t.rel, p.priv)$$,
+  'anon, authenticated and service_role hold no privilege on the cancellation record tables');
 
 -- Clients read only the system_settings columns above: not the Envia
 -- reference address.

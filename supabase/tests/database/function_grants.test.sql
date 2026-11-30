@@ -8,7 +8,7 @@
 -- schema.name(argument types).
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(8);
+select plan(10);
 
 create temporary view all_functions as
 select p.oid,
@@ -111,15 +111,38 @@ select is_empty(
     where f.signature in (
         'internal.fn_append_refund_event(text, text, bigint, refund_purpose, refund_status, text, uuid, uuid, uuid, text, text, timestamp with time zone)',
         'internal.fn_guard_refund_mutation()', 'internal.fn_prevent_refund_event_mutation()',
-        'internal.fn_refuse_refund_truncate()')
+        'internal.fn_refuse_record_truncate()')
       and has_function_privilege(r.role_name, f.oid, 'EXECUTE')$$,
   'no client role and not service_role can execute the refund record functions');
 select is(
   (select count(*)::integer from all_functions where signature in (
     'internal.fn_append_refund_event(text, text, bigint, refund_purpose, refund_status, text, uuid, uuid, uuid, text, text, timestamp with time zone)',
     'internal.fn_guard_refund_mutation()', 'internal.fn_prevent_refund_event_mutation()',
-    'internal.fn_refuse_refund_truncate()')),
+    'internal.fn_refuse_record_truncate()')),
   4, 'the refund record functions exist with those signatures');
+
+-- The cancellation records (#648): no client and not service_role execute the
+-- functions that guard them; only their SECURITY DEFINER writers call them.
+select is_empty(
+  $$select r.role_name, f.signature
+    from all_functions f
+    cross join (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
+    where f.signature in (
+        'internal.fn_assert_shipment_carrier_balance(uuid)',
+        'internal.fn_guard_shipment_cancellation_review_mutation()',
+        'internal.fn_guard_shipment_late_carrier_activity_mutation()',
+        'internal.fn_prevent_shipment_refund_resolution_mutation()',
+        'internal.fn_refuse_record_change()')
+      and has_function_privilege(r.role_name, f.oid, 'EXECUTE')$$,
+  'no client role and not service_role can execute the cancellation record functions');
+select is(
+  (select count(*)::integer from all_functions where signature in (
+    'internal.fn_assert_shipment_carrier_balance(uuid)',
+    'internal.fn_guard_shipment_cancellation_review_mutation()',
+    'internal.fn_guard_shipment_late_carrier_activity_mutation()',
+    'internal.fn_prevent_shipment_refund_resolution_mutation()',
+    'internal.fn_refuse_record_change()')),
+  5, 'the cancellation record functions exist with those signatures');
 
 -- #435: dead functions nothing called; the (uuid, uuid) overload that the
 -- orders and order_items policies call stays.
