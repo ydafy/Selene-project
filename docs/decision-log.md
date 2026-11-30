@@ -412,7 +412,7 @@ If Selene does well and grows organically, we expect 20,000-60,000 registered us
 
 - A public repository with fewer than 10 stars gets no automatic reviews. Every review needs `@coderabbitai review`.
 - PR reviews are limited to 1 to 10 per developer per rolling hour, depending on star count. Every pull request here comes from the same GitHub account, so all sessions share one counter.
-- Each push, each `@coderabbitai review`, and each update-branch costs one review.
+- Every review that runs counts against that limit. Here only `@coderabbitai review` starts one: a push or an update-branch starts a review only while automatic reviews are on, and they are off under 10 stars and in `.coderabbit.yaml`.
 - A rate-limited or skipped review passes CodeRabbit's check by design, on every plan.
 
 The trial had hidden these limits: 81 pull requests opened between 2026-11-15 and 2026-11-29, 18 of them (20,465 changed lines) on 2026-11-16 alone. On #768 the required `CodeRabbit` check showed `skipping` and counted as passing, so any pull request could merge with no review at all (#769).
