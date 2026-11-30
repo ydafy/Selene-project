@@ -1,0 +1,5 @@
+COMMENT ON TABLE "public"."shipment_cancellation_reviews" IS 'One row per carrier review of a preparing-timeout cancellation operation, at most one open per operation (docs/specs/money-core.md, "Carrier cancellation, review, and late carrier activity"). A resolution is final: the triggers refuse any update of a resolved row, any DELETE and TRUNCATE. Retention: kept forever: money history.';
+
+COMMENT ON TABLE "public"."shipment_refund_escalations" IS 'When automatic recovery of a started cancellation refund gave up, once per operation, written by fn_escalate_shipment_cancellation (docs/specs/money-core.md, "Escalation and manual repayment"). The row stays as history after a resolution. Retention: kept forever: money history.';
+
+COMMENT ON TABLE "public"."shipment_refund_resolutions" IS 'An admin''s record that a failed or canceled cancellation refund, or an escalated operation without one, was repaid outside Stripe, once per operation, written by fn_resolve_shipment_cancellation_refund (docs/specs/money-core.md, "Escalation and manual repayment"). Final: the trigger refuses UPDATE and DELETE. Retention: kept forever: money history.';

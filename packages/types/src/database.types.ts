@@ -2520,6 +2520,116 @@ export type Database = {
           },
         ];
       };
+      shipment_cancellation_reviews: {
+        Row: {
+          id: string;
+          reason: string;
+          required_at: string;
+          resolution: string | null;
+          resolution_note: string | null;
+          resolved_at: string | null;
+          resolved_by: string | null;
+          shipment_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          id?: string;
+          reason: string;
+          required_at?: string;
+          resolution?: string | null;
+          resolution_note?: string | null;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          shipment_id: string;
+        };
+        Update: {
+          id?: string;
+          reason?: string;
+          required_at?: string;
+          resolution?: string | null;
+          resolution_note?: string | null;
+          resolved_at?: string | null;
+          resolved_by?: string | null;
+          shipment_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'shipment_cancellation_reviews_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['buyer_id'];
+          },
+          {
+            foreignKeyName: 'shipment_cancellation_reviews_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['seller_id'];
+          },
+          {
+            foreignKeyName: 'shipment_cancellation_reviews_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_seller_onboarding_view';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_cancellation_reviews_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_user_directory_view';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_cancellation_reviews_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_cancellation_reviews_shipment_id_fkey';
+            columns: ['shipment_id'];
+            isOneToOne: false;
+            referencedRelation: 'shipment_cancellation_operations';
+            referencedColumns: ['shipment_id'];
+          },
+        ];
+      };
+      shipment_carrier_cancellations: {
+        Row: {
+          balance_returned: boolean | null;
+          balance_returned_at: string | null;
+          outcome: string;
+          recorded_at: string;
+          shipment_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          balance_returned?: boolean | null;
+          balance_returned_at?: string | null;
+          outcome: string;
+          recorded_at?: string;
+          shipment_id: string;
+        };
+        Update: {
+          balance_returned?: boolean | null;
+          balance_returned_at?: string | null;
+          outcome?: string;
+          recorded_at?: string;
+          shipment_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'shipment_carrier_cancellations_shipment_id_fkey';
+            columns: ['shipment_id'];
+            isOneToOne: true;
+            referencedRelation: 'shipment_cancellation_operations';
+            referencedColumns: ['shipment_id'];
+          },
+        ];
+      };
       shipment_completion_events: {
         Row: {
           actor_id: string | null;
@@ -2664,6 +2774,77 @@ export type Database = {
           },
         ];
       };
+      shipment_late_carrier_activities: {
+        Row: {
+          acknowledged_at: string | null;
+          acknowledged_by: string | null;
+          acknowledged_note: string | null;
+          event_type: Database['public']['Enums']['shipment_tracking_event_type'];
+          first_activity_at: string;
+          shipment_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          acknowledged_at?: string | null;
+          acknowledged_by?: string | null;
+          acknowledged_note?: string | null;
+          event_type: Database['public']['Enums']['shipment_tracking_event_type'];
+          first_activity_at: string;
+          shipment_id: string;
+        };
+        Update: {
+          acknowledged_at?: string | null;
+          acknowledged_by?: string | null;
+          acknowledged_note?: string | null;
+          event_type?: Database['public']['Enums']['shipment_tracking_event_type'];
+          first_activity_at?: string;
+          shipment_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_acknowledged_by_fkey';
+            columns: ['acknowledged_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['buyer_id'];
+          },
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_acknowledged_by_fkey';
+            columns: ['acknowledged_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['seller_id'];
+          },
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_acknowledged_by_fkey';
+            columns: ['acknowledged_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_seller_onboarding_view';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_acknowledged_by_fkey';
+            columns: ['acknowledged_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_user_directory_view';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_acknowledged_by_fkey';
+            columns: ['acknowledged_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_late_carrier_activities_shipment_id_fkey';
+            columns: ['shipment_id'];
+            isOneToOne: true;
+            referencedRelation: 'shipment_cancellation_operations';
+            referencedColumns: ['shipment_id'];
+          },
+        ];
+      };
       shipment_payout_hold_notes: {
         Row: {
           admin_id: string;
@@ -2736,6 +2917,108 @@ export type Database = {
             isOneToOne: false;
             referencedRelation: 'shipments';
             referencedColumns: ['id'];
+          },
+        ];
+      };
+      shipment_refund_escalations: {
+        Row: {
+          escalated_at: string;
+          reason: string;
+          shipment_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          escalated_at?: string;
+          reason: string;
+          shipment_id: string;
+        };
+        Update: {
+          escalated_at?: string;
+          reason?: string;
+          shipment_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'shipment_refund_escalations_shipment_id_fkey';
+            columns: ['shipment_id'];
+            isOneToOne: true;
+            referencedRelation: 'shipment_cancellation_operations';
+            referencedColumns: ['shipment_id'];
+          },
+        ];
+      };
+      shipment_refund_resolutions: {
+        Row: {
+          reference: string;
+          refund_id: string | null;
+          resolved_at: string;
+          resolved_by: string;
+          shipment_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          reference: string;
+          refund_id?: string | null;
+          resolved_at?: string;
+          resolved_by: string;
+          shipment_id: string;
+        };
+        Update: {
+          reference?: string;
+          refund_id?: string | null;
+          resolved_at?: string;
+          resolved_by?: string;
+          shipment_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'shipment_refund_resolutions_refund_id_fkey';
+            columns: ['refund_id'];
+            isOneToOne: false;
+            referencedRelation: 'refunds';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_refund_resolutions_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['buyer_id'];
+          },
+          {
+            foreignKeyName: 'shipment_refund_resolutions_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['seller_id'];
+          },
+          {
+            foreignKeyName: 'shipment_refund_resolutions_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_seller_onboarding_view';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_refund_resolutions_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_user_directory_view';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_refund_resolutions_resolved_by_fkey';
+            columns: ['resolved_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'shipment_refund_resolutions_shipment_id_fkey';
+            columns: ['shipment_id'];
+            isOneToOne: true;
+            referencedRelation: 'shipment_cancellation_operations';
+            referencedColumns: ['shipment_id'];
           },
         ];
       };
