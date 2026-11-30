@@ -6,11 +6,20 @@
 //   bun run test:e2e:local
 //
 // Expects the seeded local database (`supabase db reset`) with no other refund problems.
-// Seeded rows are removed in afterAll, also when the test fails.
+// afterAll removes the notifications, the audit rows and the escalated shipment, also
+// when the test fails. The failed shipment's refund is money history that is never
+// deleted, so that operation, its shipment and the order stay until the next
+// `supabase db reset` (see deleteCancellationOperations).
 
 import { createClient } from '@supabase/supabase-js';
 import { expect, test } from '@playwright/test';
-import { ownerExec, ownerQuery, readLocalStack, sqlText } from './local-stack';
+import {
+  deleteCancellationOperations,
+  fixtureLeftover,
+  ownerQuery,
+  readLocalStack,
+  sqlText,
+} from './local-stack';
 
 const stack = readLocalStack();
 const db = createClient(stack.apiUrl, stack.secretKey, {
@@ -45,7 +54,8 @@ async function ok<
   return data;
 }
 
-async function cleanup() {
+// Returns the shipment ids whose cancellation history had to stay.
+async function cleanup(): Promise<string[]> {
   await ok(
     db.from('notifications').delete().eq('event_payload->>order_id', orderId),
     'notifications',
@@ -54,12 +64,20 @@ async function cleanup() {
     db.from('admin_audit_logs').delete().in('target_id', shipmentIds),
     'admin_audit_logs',
   );
-  ownerExec(
-    stack,
-    `DELETE FROM public.shipment_cancellation_operations WHERE shipment_id IN (${shipmentIds.map(sqlText).join(', ')})`,
+  const kept = deleteCancellationOperations(stack, shipmentIds);
+  await ok(
+    db
+      .from('shipments')
+      .delete()
+      .in(
+        'id',
+        shipmentIds.filter((id) => !kept.includes(id)),
+      ),
+    'shipments',
   );
-  await ok(db.from('shipments').delete().in('id', shipmentIds), 'shipments');
+  if (kept.length > 0) return kept;
   await ok(db.from('orders').delete().eq('id', orderId), 'orders');
+  return kept;
 }
 
 async function start(item: typeof failed) {
@@ -108,7 +126,8 @@ test.beforeAll(async () => {
     throw new Error('FUNCTIONS_NOT_SERVED: run `bun run functions:serve`.');
   }
 
-  await cleanup();
+  const leftover = await cleanup();
+  if (leftover.length > 0) throw fixtureLeftover(leftover);
   await ok(
     db.from('orders').insert({
       id: orderId,

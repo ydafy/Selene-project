@@ -87,6 +87,7 @@ Write to `verification-evidence/<feature>/<YYYYMMDD-HHMM>/` (gitignored, survive
 - Never start functions with `--no-verify-jwt`: it turns gateway JWT verification off for every function until `supabase stop` and `supabase start`. `bun run functions:serve` already honors each function's `verify_jwt`.
 - `supabase/config.toml` mirrors the deployed `verify_jwt` flags; a function whose auth changed needs both updated, or local calls differ from production.
 - `e2e/admin-web-local/refund-problems.local.e2e.ts` expects no other refund problems (count `2`): `supabase db reset` first.
+- Refunds refuse `DELETE`, so the local e2e specs leave their cancellation fixtures that have a refund in place. Run `supabase db reset` before every `bun run test:e2e:local`; a rerun without it stops with `E2E_FIXTURE_LEFTOVER`.
 - Bruno setup requests that change seeded rows are undone by a later request in the same run; an aborted run leaves the row changed, so run `supabase db reset`.
 - The Playwright local config uses `reuseExistingServer: false` on port 5188; a stray Vite there fails the run. Check who owns the port and kill only your own process.
 
