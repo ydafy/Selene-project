@@ -49,6 +49,8 @@ const CODERABBIT_APP = 'coderabbitai';
 // rate-limited run ends `neutral` and a skipped one `skipped`.
 const REVIEW_COMPLETED = 'Result: Success - Review completed';
 const NOT_CRITICAL = 'not a critical pull request: no CodeRabbit review needed';
+// GitHub gives a pull request from a fork a read-only token.
+const FORK_LABEL = `a pull request from a fork gets a read-only token: a maintainer adds the ${LABEL} label`;
 const NOTHING_TO_REVIEW =
   'every change is in .coderabbit.yaml path_filters: nothing for CodeRabbit to review';
 const USAGE = [
@@ -69,6 +71,7 @@ export type CheckRun = {
   head_sha: string;
   status: string;
   conclusion: string | null;
+  completed_at?: string | null;
   app: { slug: string } | null;
   output: { title: string | null; summary: string | null };
 };
@@ -92,6 +95,13 @@ export type GateState = {
   checkRuns: CheckRun[];
   // patchIdAt() of the head and of each reviewed commit still in the history.
   patchIds: Record<string, string>;
+  // When the pull request's base last changed: a new base branch, or a force
+  // push to it. A review that finished earlier saw another diff.
+  baseChangedAt?: string | null;
+  // Reviewed commits whose merge base had other .coderabbit.yaml exclusions
+  // than the base has now: their review may have skipped a path that counts
+  // now.
+  staleExcludes?: string[];
 };
 
 export type GateResult = {
@@ -99,6 +109,36 @@ export type GateResult = {
   addLabel: boolean;
   lines: string[];
 };
+
+// The commits whose completed CodeRabbit review still covers the pull
+// request, and why each other completed review does not.
+export function coveringReviews(state: GateState): {
+  reviewed: string[];
+  notes: string[];
+} {
+  const changed = state.baseChangedAt ?? null;
+  const reviewed = new Set<string>();
+  const notes = new Map<string, string>();
+  for (const run of state.checkRuns.filter(isCompletedReview)) {
+    const sha = run.head_sha;
+    if (state.staleExcludes?.includes(sha))
+      notes.set(
+        sha,
+        `CodeRabbit reviewed ${sha} under other .coderabbit.yaml exclusions than the base has now`,
+      );
+    else if (
+      changed !== null &&
+      !(run.completed_at && Date.parse(run.completed_at) > Date.parse(changed))
+    )
+      notes.set(
+        sha,
+        `CodeRabbit reviewed ${sha} before the pull request's base changed at ${changed}`,
+      );
+    else reviewed.add(sha);
+  }
+  for (const sha of reviewed) notes.delete(sha);
+  return { reviewed: [...reviewed], notes: [...notes.values()] };
+}
 
 export function decideGate(state: GateState): GateResult {
   const { headSha: head, patchIds } = state;
@@ -113,14 +153,10 @@ export function decideGate(state: GateState): GateResult {
     lines: [...lines, line],
   });
 
-  const reviewed = [
-    ...new Set(
-      state.checkRuns.filter(isCompletedReview).map((run) => run.head_sha),
-    ),
-  ];
-  if (reviewed.includes(head)) return pass(`CodeRabbit reviewed ${head}`);
   const headId = patchIds[head];
   if (headId === '') return pass(NOTHING_TO_REVIEW);
+  const { reviewed, notes } = coveringReviews(state);
+  if (reviewed.includes(head)) return pass(`CodeRabbit reviewed ${head}`);
   const same =
     headId === undefined
       ? undefined
@@ -131,6 +167,7 @@ export function decideGate(state: GateState): GateResult {
     );
 
   const latest = state.checkRuns.find((run) => run.head_sha === head);
+  lines.push(...notes);
   // A queued or running review would be counted again by a new trigger.
   lines.push(
     latest && latest.conclusion === null
@@ -204,8 +241,8 @@ function must(result: ReturnType<Exec>, what: string): string {
 // base with `base` to `sha`, without the excluded paths. A merge of the base
 // branch keeps it; any change to the pull request's diff changes it. The diff
 // has no context lines, so a base change near the pull request's own lines
-// keeps it too. An empty
-// diff gives ''. A text diff shows nothing of a binary file's content, and
+// keeps it too. Whitespace counts (`--verbatim`): an indentation change in
+// YAML is a real change. An empty diff gives ''. A text diff shows nothing of a binary file's content, and
 // older Git versions leave binary files out of the patch id, so the full blob
 // ids of every binary change are hashed together with it.
 export function patchIdAt(
@@ -236,7 +273,8 @@ export function patchIdAt(
     { cwd, env: GIT_ENV, stdout: 'pipe', stderr: 'pipe' },
   );
   if (diff.exitCode !== 0) throw new Error(`git diff failed: ${diff.stderr}`);
-  const id = spawn('git', cwd, diff.stdout)(['patch-id', '--stable']);
+  // `--verbatim` implies `--stable`.
+  const id = spawn('git', cwd, diff.stdout)(['patch-id', '--verbatim']);
   const textId = must(id, 'git patch-id').trim().split(/\s+/)[0] ?? '';
   const range = ['-z', '--no-renames', mergeBase, sha, '--', ...pathspec];
   // `--numstat` shows `-` added and deleted lines for a binary file.
@@ -358,8 +396,47 @@ function readPullRequest(
   return { headSha: head, files, labels, checkRuns: [], patchIds: {} };
 }
 
-// Adds the CodeRabbit check runs of the pull request's commits and the patch
-// ids of the head and of each reviewed commit.
+// The newest base change of the pull request: a new base branch, or a force
+// push to the base branch.
+const BASE_CHANGES = `query($owner: String!, $name: String!, $pr: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $pr) {
+      timelineItems(last: 1, itemTypes: [BASE_REF_CHANGED_EVENT, BASE_REF_FORCE_PUSHED_EVENT]) {
+        nodes {
+          ... on BaseRefChangedEvent { createdAt }
+          ... on BaseRefForcePushedEvent { createdAt }
+        }
+      }
+    }
+  }
+}`;
+
+function readBaseChange(gh: Exec, repo: string, pr: number): string | null {
+  const [owner, name] = repo.split('/');
+  const at = must(
+    gh([
+      'api',
+      'graphql',
+      '-f',
+      `query=${BASE_CHANGES}`,
+      '-f',
+      `owner=${owner}`,
+      '-f',
+      `name=${name}`,
+      '-F',
+      `pr=${pr}`,
+      '--jq',
+      '.data.repository.pullRequest.timelineItems.nodes[0].createdAt // ""',
+    ]),
+    'reading base changes',
+  ).trim();
+  return at === '' ? null : at;
+}
+
+// Adds the patch id of the head and, unless CodeRabbit has nothing to review,
+// the CodeRabbit check runs: the head's first, and the other commits' only
+// when no review covers the head. Then the patch ids of the other reviewed
+// commits. Each read is one more chance of a transient API error.
 function readReviews(
   gh: Exec,
   cwd: string,
@@ -370,6 +447,42 @@ function readReviews(
 ): void {
   const git = spawn('git', cwd);
   const head = state.headSha;
+  const excludes = reviewExcludesAt(cwd, base);
+  state.patchIds[head] = patchIdAt(cwd, base, head, excludes);
+  if (state.patchIds[head] === '') return;
+  state.baseChangedAt = readBaseChange(gh, repo, pr);
+  state.staleExcludes = [];
+  const current = JSON.stringify(excludes);
+  const isStale = (sha: string) => {
+    const mergeBase = must(
+      git(['merge-base', base, sha]),
+      'git merge-base',
+    ).trim();
+    return JSON.stringify(reviewExcludesAt(cwd, mergeBase)) !== current;
+  };
+  const readRuns = (sha: string) => {
+    const runs = must(
+      gh([
+        'api',
+        `repos/${repo}/commits/${sha}/check-runs?check_name=CodeRabbit&filter=all&per_page=100`,
+      ]),
+      `reading check runs of ${sha}`,
+    );
+    state.checkRuns.push(
+      ...(JSON.parse(runs) as { check_runs: CheckRun[] }).check_runs,
+    );
+  };
+
+  readRuns(head);
+  if (
+    state.checkRuns.some(
+      (run) => run.head_sha === head && isCompletedReview(run),
+    ) &&
+    isStale(head)
+  )
+    state.staleExcludes.push(head);
+  if (coveringReviews(state).reviewed.includes(head)) return;
+
   const commits = lines(
     must(
       gh([
@@ -382,26 +495,16 @@ function readReviews(
       'reading commits',
     ),
   ).reverse();
-  for (const sha of [head, ...commits.filter((sha) => sha !== head)]) {
-    const runs = must(
-      gh([
-        'api',
-        `repos/${repo}/commits/${sha}/check-runs?check_name=CodeRabbit&filter=all&per_page=100`,
-      ]),
-      `reading check runs of ${sha}`,
-    );
-    state.checkRuns.push(
-      ...(JSON.parse(runs) as { check_runs: CheckRun[] }).check_runs,
-    );
-  }
-  const excludes = reviewExcludesAt(cwd, base);
+  for (const sha of commits) if (sha !== head) readRuns(sha);
   const reviewed = state.checkRuns
     .filter(isCompletedReview)
     .map((run) => run.head_sha);
-  for (const sha of new Set([head, ...reviewed])) {
+  for (const sha of new Set(reviewed)) {
+    if (sha === head) continue;
     // A commit dropped by a force push is no longer in the history.
     if (git(['cat-file', '-e', `${sha}^{commit}`]).exitCode !== 0) continue;
-    state.patchIds[sha] = patchIdAt(cwd, base, sha, excludes);
+    if (isStale(sha)) state.staleExcludes.push(sha);
+    else state.patchIds[sha] = patchIdAt(cwd, base, sha, excludes);
   }
 }
 
@@ -426,7 +529,8 @@ function message(error: unknown): string {
 // The live gate: reads the pull request through `gh` and git in `cwd`, and
 // decides. A critical pull request gets the label as soon as it is known to be
 // critical, so a later read error does not delay CodeRabbit's review. A
-// labelling failure keeps the decision lines and fails with 2.
+// labelling failure keeps the decision lines; it fails with 2 only when the
+// decision does not pass, because a covering review needs no label.
 export function runLive(gh: Exec, cwd: string, opts: LiveOptions): LiveResult {
   const errors: string[] = [];
   try {
@@ -438,13 +542,15 @@ export function runLive(gh: Exec, cwd: string, opts: LiveOptions): LiveResult {
           addReviewLabel(gh, repo, pr);
         } catch (error) {
           errors.push(`labelling failed: ${message(error)}`);
+          if (message(error).includes('HTTP 403')) errors.push(FORK_LABEL);
         }
       }
       readReviews(gh, cwd, repo, pr, opts.base, state);
     }
     const result = decideGate(state);
     return {
-      exitCode: errors.length > 0 ? 2 : result.exitCode,
+      exitCode:
+        errors.length > 0 && result.exitCode !== 0 ? 2 : result.exitCode,
       lines: result.lines,
       errors,
     };

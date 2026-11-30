@@ -50,6 +50,8 @@ const WAITING = (sha: string) =>
   `waiting for a CodeRabbit review of ${sha}; comment \`@coderabbitai review\` when capacity returns`;
 const IN_PROGRESS = (sha: string) =>
   `a CodeRabbit review of ${sha} is in progress; re-run this check when it finishes`;
+const FORK_LABEL =
+  'a pull request from a fork gets a read-only token: a maintainer adds the coderabbit label';
 
 const roots: string[] = [];
 afterEach(() => {
@@ -575,6 +577,7 @@ describe('runLive', () => {
       if (call === 'api repos/o/r/labels/coderabbit') return ok('{}');
       if (call.startsWith('api -X POST repos/o/r/issues/7/labels'))
         return { ...labelPost, stdout: '' };
+      if (call.startsWith('api graphql')) return ok('');
       if (call === 'api --paginate repos/o/r/pulls/7/commits --jq .[].sha')
         return ok(`${head}\n`);
       if (call.startsWith(`api repos/o/r/commits/${head}/check-runs`))
@@ -620,6 +623,7 @@ describe('runLive', () => {
     expect(result.lines).toEqual(['label: add coderabbit', WAITING(head)]);
     expect(result.errors).toEqual([
       'labelling failed: adding the coderabbit label failed: gh: Resource not accessible by integration (HTTP 403)',
+      FORK_LABEL,
     ]);
     expect(calls.some((call) => call.includes('/check-runs'))).toBe(true);
   });
@@ -862,6 +866,251 @@ describe('the rerun-gate job', () => {
         'gh run rerun 101 --repo o/r',
         'gh run rerun 102 --repo o/r',
         'gh run rerun 103 --repo o/r',
+      ],
+    });
+  });
+});
+
+// Findings of CodeRabbit's review of #776 (odd/tasks/coderabbit-critical-gate.md, L13).
+describe('a review that no longer covers the pull request', () => {
+  const [review] = RUNS['767'];
+  const done = (sha: string, completedAt: string | null): CheckRun => ({
+    ...review,
+    head_sha: sha,
+    completed_at: completedAt,
+  });
+  const BEFORE = '2026-11-29T10:00:00Z';
+  const CHANGED = '2026-11-29T11:00:00Z';
+  const AFTER = '2026-11-29T12:00:00Z';
+  const STALE_BASE = (sha: string) =>
+    `CodeRabbit reviewed ${sha} before the pull request's base changed at ${CHANGED}`;
+
+  it('refuses a review of the head that finished before the base changed', () => {
+    expect(
+      decideGate(
+        state({
+          headSha: HEAD_767,
+          checkRuns: [done(HEAD_767, BEFORE)],
+          baseChangedAt: CHANGED,
+        }),
+      ),
+    ).toEqual({
+      exitCode: 1,
+      addLabel: false,
+      lines: [
+        STALE_BASE(HEAD_767),
+        WAITING(HEAD_767),
+        `latest CodeRabbit run on ${HEAD_767}: success (Finished)`,
+      ],
+    });
+  });
+
+  it('refuses a review without a completion time once the base changed', () => {
+    const result = decideGate(
+      state({
+        headSha: HEAD_767,
+        checkRuns: [done(HEAD_767, null)],
+        baseChangedAt: CHANGED,
+      }),
+    );
+    expect(result.exitCode).toBe(1);
+  });
+
+  it('refuses an equal patch id whose review finished before the base changed', () => {
+    const result = decideGate(
+      state({
+        headSha: MERGE_SHA,
+        checkRuns: [done(HEAD_742, BEFORE)],
+        patchIds: { [MERGE_SHA]: 'p1', [HEAD_742]: 'p1' },
+        baseChangedAt: CHANGED,
+      }),
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.lines).toEqual([STALE_BASE(HEAD_742), WAITING(MERGE_SHA)]);
+  });
+
+  it('passes a review that finished after the base changed', () => {
+    expect(
+      decideGate(
+        state({
+          headSha: HEAD_767,
+          checkRuns: [done(HEAD_767, AFTER)],
+          baseChangedAt: CHANGED,
+        }),
+      ).lines,
+    ).toEqual([`CodeRabbit reviewed ${HEAD_767}`]);
+  });
+
+  it('refuses a review made under other exclusions than the base has now', () => {
+    expect(
+      decideGate(
+        state({
+          headSha: MERGE_SHA,
+          checkRuns: RUNS['742'],
+          patchIds: { [MERGE_SHA]: 'p1', [HEAD_742]: 'p1' },
+          staleExcludes: [HEAD_742],
+        }),
+      ),
+    ).toEqual({
+      exitCode: 1,
+      addLabel: false,
+      lines: [
+        `CodeRabbit reviewed ${HEAD_742} under other .coderabbit.yaml exclusions than the base has now`,
+        WAITING(MERGE_SHA),
+      ],
+    });
+  });
+
+  it('changes the patch id on a whitespace-only change', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, 'base.txt', 'base\n', 'base');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    const reviewed = commit(cwd, 'supabase/x.yaml', 'a:\n  b: 1\n', 'yaml');
+    const indented = commit(cwd, 'supabase/x.yaml', 'a:\n    b: 1\n', 'indent');
+    expect(patchIdAt(cwd, 'main', indented, [])).not.toBe(
+      patchIdAt(cwd, 'main', reviewed, []),
+    );
+  });
+});
+
+describe('runLive reading the review history', () => {
+  const [review] = RUNS['767'];
+  const done = (
+    sha: string,
+    completedAt = '2026-11-29T10:00:00Z',
+  ): CheckRun => ({ ...review, head_sha: sha, completed_at: completedAt });
+  // Answers the gh calls of the live gate; a missing commit list or check-run
+  // entry fails like a transient API error. Records every call.
+  function liveGh(opts: {
+    labels?: string;
+    commits?: string[];
+    runs?: Record<string, CheckRun[]>;
+    baseChangedAt?: string;
+    labelPost?: { exitCode: number; stderr: string };
+  }) {
+    const calls: string[] = [];
+    const ok = (stdout: string) => ({ exitCode: 0, stdout, stderr: '' });
+    const fail = (call: string) => ({
+      exitCode: 1,
+      stdout: '',
+      stderr: `gh: HTTP 502 on ${call}`,
+    });
+    const gh: Exec = (args) => {
+      const call = args.join(' ');
+      calls.push(call);
+      if (call === 'api --paginate repos/o/r/issues/7/labels --jq .[].name')
+        return ok(opts.labels ?? 'coderabbit\n');
+      if (call === 'api repos/o/r/labels/coderabbit') return ok('{}');
+      if (call.startsWith('api -X POST repos/o/r/issues/7/labels'))
+        return {
+          stdout: '',
+          ...(opts.labelPost ?? { exitCode: 0, stderr: '' }),
+        };
+      if (call.startsWith('api graphql')) return ok(opts.baseChangedAt ?? '');
+      if (call === 'api --paginate repos/o/r/pulls/7/commits --jq .[].sha')
+        return opts.commits ? ok(opts.commits.join('\n')) : fail(call);
+      const sha = /commits\/([0-9a-f]+)\/check-runs/.exec(call)?.[1];
+      if (sha && opts.runs?.[sha])
+        return ok(JSON.stringify({ check_runs: opts.runs[sha] }));
+      return fail(call);
+    };
+    return { gh, calls };
+  }
+  const options = (head: string) => ({
+    repo: 'o/r',
+    pr: 7,
+    head,
+    base: 'main',
+    dryRun: false,
+  });
+  const config = (excludes: string[]) =>
+    excludes.length === 0
+      ? 'reviews:\n  path_filters: []\n'
+      : `reviews:\n  path_filters:\n${excludes.map((path) => `    - '!${path}'\n`).join('')}`;
+
+  it('passes an excluded-only change without reading the review history', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, '.coderabbit.yaml', config(['bun.lock']), 'config');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    const head = commit(cwd, 'bun.lock', 'lock\n', 'lockfile only');
+    const { gh, calls } = liveGh({});
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 0,
+      lines: [
+        'every change is in .coderabbit.yaml path_filters: nothing for CodeRabbit to review',
+      ],
+      errors: [],
+    });
+    expect(calls.some((call) => call.includes('/pulls/7/commits'))).toBe(false);
+  });
+
+  it('stops reading once the head has a covering review', () => {
+    const { cwd, head } = featureRepo('supabase/config.toml');
+    const { gh, calls } = liveGh({ runs: { [head]: [done(head)] } });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 0,
+      lines: [`CodeRabbit reviewed ${head}`],
+      errors: [],
+    });
+    expect(calls.some((call) => call.includes('/pulls/7/commits'))).toBe(false);
+  });
+
+  it('refuses a review of the head that finished before the base changed', () => {
+    const { cwd, head } = featureRepo('supabase/config.toml');
+    const { gh } = liveGh({
+      commits: [head],
+      runs: { [head]: [done(head)] },
+      baseChangedAt: '2026-11-29T11:00:00Z',
+    });
+    const result = runLive(gh, cwd, options(head));
+    expect(result.exitCode).toBe(1);
+    expect(result.lines).toContain(WAITING(head));
+  });
+
+  it('refuses an earlier review once the base drops an exclusion it relied on', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, '.coderabbit.yaml', config(['gen.txt']), 'config');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    commit(cwd, 'gen.txt', 'generated\n', 'generated');
+    const reviewed = commit(cwd, 'supabase/a.sql', 'select 1;\n', 'sql');
+    git(cwd, 'checkout', '-q', 'main');
+    commit(cwd, '.coderabbit.yaml', config([]), 'review everything');
+    git(cwd, 'checkout', '-q', 'feature');
+    git(cwd, 'merge', '-q', '--no-edit', 'main');
+    const head = git(cwd, 'rev-parse', 'HEAD');
+    const { gh } = liveGh({
+      commits: [reviewed, head],
+      runs: { [head]: [], [reviewed]: [done(reviewed)] },
+    });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 1,
+      lines: [
+        `CodeRabbit reviewed ${reviewed} under other .coderabbit.yaml exclusions than the base has now`,
+        WAITING(head),
+      ],
+      errors: [],
+    });
+  });
+
+  it('keeps a passing decision when a fork pull request cannot be labelled', () => {
+    const { cwd, head } = featureRepo('supabase/config.toml');
+    const { gh } = liveGh({
+      labels: '',
+      runs: { [head]: [done(head)] },
+      labelPost: {
+        exitCode: 1,
+        stderr: 'gh: Resource not accessible by integration (HTTP 403)',
+      },
+    });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 0,
+      lines: ['label: add coderabbit', `CodeRabbit reviewed ${head}`],
+      errors: [
+        'labelling failed: adding the coderabbit label failed: gh: Resource not accessible by integration (HTTP 403)',
+        FORK_LABEL,
       ],
     });
   });
