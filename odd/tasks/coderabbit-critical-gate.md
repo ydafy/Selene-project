@@ -18,6 +18,7 @@ CodeRabbit's 14-day Advanced trial ended on 2026-11-29. The repository is now on
   - A rate-limited, skipped, failed or pending CodeRabbit run does not count, even when CodeRabbit's own check is green.
   - Base-branch merges do not need a new review. That covers `gh pr update-branch`, and any later commit after which the pull request's own diff against its base is unchanged.
   - A non-critical pull request passes the check at once.
+  - A critical pull request whose changes are all in `.coderabbit.yaml` `path_filters` exclusions (read from the base branch), such as a `bun.lock`-only change, passes, because CodeRabbit has nothing to review (L11).
   - When the check fails, its message says why and what to do next ("waiting for a CodeRabbit review of <sha>; comment `@coderabbitai review` when capacity returns").
 - S5. The new check replaces `CodeRabbit` in the required checks of the `main` ruleset (id 26177300). The other required checks stay. The maintainer approves the ruleset change before it is applied (L6).
 - S6. Docs say the new rule:
@@ -59,3 +60,21 @@ T1 changes CI (high-risk item 5): its own commit, an independent verifier, and i
 - L6 (maintainer, 2026-11-29, verbatim, approving the must-haves: the critical-PR gate, automatic labelling with the label trigger, and `auto_pause_after_reviewed_commits: 1`): "okey me gusta master. [...] Me gusta todo master dale, continuemos." The critical path list of S1 was presented before this approval and accepted with it.
 - L7 (maintainer, 2026-11-29, verbatim): "latabla que mandaste me gusta hasta el piunto 'CLI local antes de abrir PRs críticos', lo pusiste como nice-to-have, pero me gustaria verlo cunado terminemos los musthave para evr si lo metemos de una o lo anotamos o lo que sea. Sobre pagar Essentials, lo mas seguro es que lo hagamos, recuerda que estamos dispuestos a invertir asi que lo hablo con mis soscios pero lo mass seguro es que lo pagemos, pero bueno, a nefocarnos en hoy."
 - L8 (decision, 2026-11-29): Paying for CodeRabbit Essentials is likely but outside this feature. The gate in S4 is still needed on a paid plan, because a rate-limited run passes CodeRabbit's check on every plan.
+- L9 (evidence, 2026-11-29): the native reviews and the independent verifier found the following.
+  - Review of `9e397b7b`: approved after one correction (`deb452c0`, the exclusions are read from the base branch).
+  - Review of `d0b311b6`: escalated. Its finding claimed the gate script was missing, but the script is in the base. Reported on gentle-ai#6231.
+  - Advisory findings were fixed in `41009d02`.
+  - The verifier passed S1-S4 and confirmed from https://docs.coderabbit.ai/pr-reviews/when-reviews-run that "A positive entry in `labels` starts a review even when `enabled` is `false`". With fewer than 10 stars that review still needs a manual `@coderabbitai review`.
+- L10 (maintainer decisions, 2026-11-29):
+  - F1 is accepted and documented: a pull request runs its own copy of the workflow and the gate script, so editing them can make the gate pass. Those paths are critical, so the native review and the maintainer see every change to them.
+  - F2: the maintainer sets CodeRabbit's **Configuration source** to **Custom: `main`** (https://docs.coderabbit.ai/configuration/branch), so a pull request cannot change the configuration of its own review.
+  - F3 is accepted. See L11.
+- L11 (decision, 2026-11-29): a change only to `path_filters` exclusions, such as `bun.lock`, needs no CodeRabbit review. `bun audit` in CI and the dependency routine already cover lockfiles.
+- L12 (evidence, 2026-11-29):
+  - Fresh native review of the whole range `415e9a3d..c459ad44` (lineage review-4029efb43cc12477): approved. Its advisory findings are left for the next session:
+    - R1-patch-id-ignores-whitespace-and-position: `git patch-id` ignores whitespace, and with `-U0` it also ignores where a hunk sits. A whitespace-only YAML change, or a moved hunk, after a review keeps the id. Consider `git patch-id --verbatim`.
+    - R3-003: no test varies only the summary or name check of `isCompletedReview`.
+    - R3-002: the jq filters of rerun-gate are not tested.
+    - R3-001 and R4-001: a gate run still in progress when CodeRabbit finishes is never re-run. The gate fails closed, so this is liveness only.
+    - R4-002: a fork PR gets a raw 403 instead of "a maintainer adds the label".
+  - F2: the CodeRabbit web app refused to change Configuration source with "Only your CodeRabbit organization admins can change the configuration source". Per https://docs.coderabbit.ai/management/roles, roles are set at initial account setup and are shown on the **Subscription** page. Next step: the maintainer checks their role there. If it is Member, ask support to restore Admin. If it is Admin, report a bug. Support is the in-app widget (profile, bottom left, **Contact Support**) or Discord for free users.
