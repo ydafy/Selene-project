@@ -45,6 +45,10 @@ jobs:
           fetch-depth: 0
       # The script imports nothing from node_modules, so no install step.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # The gate script lands with this workflow (commit 9e397b7b). A branch
+      # without it fails here with a clear message, not with a module error.
+      - name: Check that the gate script exists
+        run: test -f scripts/ci/coderabbit-gate.ts || { echo '::error::scripts/ci/coderabbit-gate.ts is missing; rebase onto main'; exit 1; }
       # Labels, commits and check runs come from the API at run time, so a re-run
       # sees the review that completed after the first run.
       - name: Check the CodeRabbit review
