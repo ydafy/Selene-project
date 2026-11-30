@@ -7,7 +7,7 @@ Item 12 of roadmap #644. Every table in `public` and `internal` states its growt
 - S1. Guard: every table in `public` and `internal` has a `Retention:` line in its `COMMENT ON TABLE`, one of `bounded`, `purged by <job>`, or `kept forever: <reason>`. A pgTAP test fails when a table lacks the line, and when a `purged by` names a job that is not in `cron.job` (or a named function, for the purges that run outside pg_cron). From #450: "A pgTAP test lists every table in `public` and `internal` with its growth class (bounded, purged by a named job, or kept forever with a reason), and it fails when a new table is missing from the list."
 - S2. `internal.webhook_deliveries`: rows in state `processed` or `failed` with `received_at` older than 90 days are deleted in batches by an hourly pg_cron job. Rows in state `received` are never purged. `shipment_tracking_events.webhook_delivery_id` becomes `ON DELETE SET NULL`, so tracking events stay.
 - S3. `public.webhook_dlq`: rows with `created_at` older than 90 days are deleted in batches, resolved or not (maintainer decision, L2).
-- S4. `public.shipment_tracking_events`: events are kept 5 years after their shipment closes, then deleted in batches (maintainer decision, L2). The job exists now even though nothing reaches 5 years before 2031.
+- S4. `public.shipment_tracking_events`: events are kept 5 years after their shipment closes, then deleted in batches (maintainer decision, L2). The job exists now even though nothing reaches 5 years before 2031. "Closes" is a new `shipments.closed_at`, which a `BEFORE INSERT OR UPDATE OF status` trigger sets when the status becomes `completed`, `cancelled` or `refunded` (L13, L14). Events are not purged while the shipment has an open dispute or an event received less than 5 years ago.
 - S5. Each purge runs as `internal.fn_purge_<table>(p_limit)`: oldest first, `LIMIT p_limit`, `FOR UPDATE SKIP LOCKED`, a partial index on the cutoff column, and a pgTAP test for what is deleted, what stays, the exact cutoff boundary, and the batch limit.
 - S6. Unchanged and documented: `push_deliveries` (30 days, `dispatch-push`), `internal.cron_http_requests` (1 day, `fn_track_cron_request`), `internal.ops_failures` (drained by `cron-watchdog`), `cron.job_run_details` (7 days). Kept forever with a reason: money, payout, dispute, audit, moderation and verification history, including the tables of #648 and #647. `system_logs` is marked as dropped by #641.
 - S7. `docs/go-live.md` section 8 lists the new jobs and their retention.
@@ -18,12 +18,12 @@ Item 12 of roadmap #644. Every table in `public` and `internal` states its growt
 | ID  | Specs  | Route  | Est. lines       | Commit   |
 | --- | ------ | ------ | ---------------- | -------- |
 | T1  | S1, S6 | inline | ~250, no types   | 2f3885af |
-| T2  | S2, S5 | worker | ~280 + ~15 types | this one |
-| T3  | S3, S5 | inline | ~200 + types     |          |
-| T4  | S4, S5 | inline | ~200 + types     |          |
-| T5  | S7     | inline | ~30              |          |
+| T2  | S2, S5 | worker | ~280 + ~15 types | d8afa8c6 |
+| T3  | S3, S5 | worker | ~200 + types     | d7031dc0 |
+| T4  | S4, S5 | inline | ~250 + ~5 types  |          |
+| T5  | S7     | inline | ~30              | this one |
 
-PR 1: T1 and T2. PR 2: T3, T4 and T5. Each SQL commit gets its native review before the next one lands on top of it.
+PR 1: T1 and T2. PR 2: T3 and T5. PR 3: T4, after #648 P13 (late carrier activity on `shipment_tracking_events`) is on `main` (L14). Each SQL commit gets its native review before the next one lands on top of it.
 
 ## Log
 
@@ -94,3 +94,13 @@ PR 1: T1 and T2. PR 2: T3, T4 and T5. Each SQL commit gets its native review bef
   - "No index on `shipment_tracking_events.webhook_delivery_id`": `shipment_tracking_events_webhook_delivery_id_idx` exists.
   - Locks from the validated FK re-add and the plain `CREATE INDEX`: both tables are small at the design target and pre-launch. `.squawk.toml` excludes the lock-duration rules for this reason.
   - SKIP LOCKED untested: it needs a second session. The pattern is the one `fn_purge_push_deliveries` already runs.
+
+- L11 (evidence, PR 1): CodeRabbit found that `addresses` is not bounded: removed addresses are soft-deleted and stay while a shipment references them. 5ce40a92 reclassifies it as kept forever. The maintainer approved PR #763 (T1, T2, the test follow-up and the fix), and it merged to main as c484884c on 2026-11-29.
+- L12 (decision, T3): the `webhook_dlq` purge filters on `created_at` alone (L2: resolved or not), so its index `webhook_dlq_created_at_idx` covers the whole column, not a partial range. The job `purge-webhook-dlq` runs hourly at minute 50 with a limit of 5000. Native review approved d7031dc0. Dismissed advisory: the migration revokes EXECUTE from PUBLIC only, while the schema file also revokes it from anon, authenticated and service_role. `db:schema:check` proves both paths reach the same grants, because pg-delta writes only what differs from the default privileges, and the pgTAP privilege assertion runs on the migrated database. T2's migration has the same shape.
+- L13 (maintainer, 2026-11-29, verbatim, on what "closes" means for S4): "la verda quiero la opcion mas limpia y profesioanl posible al nivlel proyecto, entonces que opinas? la dos comentas que es la mas limpia, si si lo es, y vale la pena esperar, epseraos y aplciamos la 2, pero, si es minusculo la diferencia, escojo la 1". On the collision with #648: "T4 después de P13".
+- L14 (decision, T4): option 2, a new nullable `shipments.closed_at`. A `BEFORE INSERT OR UPDATE OF status` trigger on `shipments` sets it when the status enters `completed`, `cancelled` or `refunded`, so no money function changes and no writer can forget it.
+  - Why: the schema has no closing timestamp for `cancelled` or `refunded`, only `completed_at`. `closed_at` is a fact others can use too (admin, reports, the CFF count). The money rules already say a completed shipment never goes back.
+  - The purge needs three conditions: `closed_at` is more than 5 years old, no event of the shipment was received in the last 5 years (late carrier activity, #648 P13), and the shipment has no dispute outside `resolved` or `rejected`.
+  - T4 waits for #648 P13. P13 rewrites `fn_record_tracking_event` and adds late carrier activity on this table, and the maintainer asked not to resolve a collision with #648 alone (L1).
+- L15 (evidence, 2026-11-29, from the #648 session): no #648 table has a foreign key to `shipment_tracking_events`. `public.shipment_late_carrier_activities` (#648 P7) copies the event data and references only `shipment_cancellation_operations(shipment_id)` and `profiles(id)`, both `ON DELETE RESTRICT`, so the purge does not touch it. P13, where `fn_record_tracking_event` writes that table, ships in #648 PR A4, several PRs from now. T4 changes neither `fn_record_tracking_event` nor any #648 table.
+- L16 (decision, PR 2 CodeRabbit): T4 has no backfill of `closed_at`. Shipments already terminal when T4 deploys keep it NULL, and the purge never matches them. Why: the root AGENTS.md says existing rows are disposable test data and forbids backfills. Before go-live no real shipment exists, so every real shipment gets `closed_at` from the trigger. Precondition for T4: it deploys before go-live. If it ever deploys after real shipments exist, it needs a migration that sets `closed_at` for terminal shipments, using `greatest(completed_at, updated_at)`, the closing rule that `purge-old-evidence` already uses (`docs/go-live.md`, section 8).
