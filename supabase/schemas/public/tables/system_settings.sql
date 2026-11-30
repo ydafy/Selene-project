@@ -51,6 +51,8 @@ CREATE TABLE "public"."system_settings" (
 ALTER TABLE "public"."system_settings"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."system_settings" IS 'Retention: bounded: configuration.';
+
 CREATE TRIGGER system_settings_set_updated_at
   BEFORE UPDATE ON public.system_settings
   FOR EACH ROW

@@ -10,7 +10,7 @@ CREATE TABLE "public"."product_verification_evidence" (
   CONSTRAINT "product_verification_evidence_verification_id_storage_path_key" UNIQUE (verification_id, storage_path)
 );
 
-COMMENT ON TABLE "public"."product_verification_evidence" IS 'One row per proof of a verification attempt (#651): its kind and its object path in bucket verification (<product_id>/<file>). A proof the seller did not change is a new row with the same path; storage objects are never overwritten. Written only by fn_submit_product_verification. Retention (#450): kept forever as verification evidence, so its foreign key is ON DELETE RESTRICT.';
+COMMENT ON TABLE "public"."product_verification_evidence" IS 'One row per proof of a verification attempt (#651): its kind and its object path in bucket verification (<product_id>/<file>). A proof the seller did not change is a new row with the same path; storage objects are never overwritten. Written only by fn_submit_product_verification. Its foreign key is ON DELETE RESTRICT. Retention: kept forever: verification evidence.';
 
 ALTER TABLE "public"."product_verification_evidence"
   ENABLE ROW LEVEL SECURITY;

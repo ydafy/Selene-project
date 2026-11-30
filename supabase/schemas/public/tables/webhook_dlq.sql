@@ -14,12 +14,17 @@ CREATE TABLE "public"."webhook_dlq" (
 ALTER TABLE "public"."webhook_dlq"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."webhook_dlq" IS 'Dead-letter queue of Stripe webhook events the handler could not process. Retention: purged by purge-webhook-dlq (rows 90 days after created_at, resolved or not).';
+
 CREATE INDEX idx_webhook_dlq_event_type ON public.webhook_dlq USING btree (event_type);
 
 CREATE INDEX idx_webhook_dlq_resolved ON public.webhook_dlq USING btree (resolved)
   WHERE (resolved = false);
 
 CREATE INDEX ix_webhook_dlq_resolved_by ON public.webhook_dlq USING btree (resolved_by);
+
+-- Not partial: every row is purgeable once it is 90 days old (#450 S3).
+CREATE INDEX webhook_dlq_created_at_idx ON public.webhook_dlq USING btree (created_at);
 
 CREATE POLICY "dlq_admin_select" ON "public"."webhook_dlq"
   FOR SELECT

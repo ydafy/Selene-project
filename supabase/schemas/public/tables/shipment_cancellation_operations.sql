@@ -177,7 +177,7 @@ COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_resolved_a
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_resolved_by" IS 'Admin profile that resolved the review. Kept together with review_resolution.';
 
-COMMENT ON TABLE "public"."shipment_cancellation_operations" IS 'One durable cancellation identity per shipment. Claim/start RPCs own the fence; fn_record_shipment_cancellation_refund records the Stripe refund. TTL never clears external_started_at.';
+COMMENT ON TABLE "public"."shipment_cancellation_operations" IS 'One durable cancellation identity per shipment. Claim/start RPCs own the fence; fn_record_shipment_cancellation_refund records the Stripe refund. TTL never clears external_started_at. Retention: kept forever: money history (CFF art. 30).';
 
 REVOKE ALL ON TABLE "public"."shipment_cancellation_operations" FROM "postgres";
 

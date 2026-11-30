@@ -22,6 +22,8 @@ CREATE TABLE "public"."reviews" (
 ALTER TABLE "public"."reviews"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."reviews" IS 'Retention: kept forever: seller reputation history.';
+
 CREATE INDEX idx_reviews_order_id ON public.reviews USING btree (order_id);
 
 CREATE INDEX idx_reviews_shipment_id ON public.reviews USING btree (shipment_id);

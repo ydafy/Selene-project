@@ -9,6 +9,8 @@ CREATE TABLE "public"."category_configurations" (
 ALTER TABLE "public"."category_configurations"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."category_configurations" IS 'Retention: bounded: configuration.';
+
 CREATE TRIGGER category_configurations_set_updated_at
   BEFORE UPDATE ON public.category_configurations
   FOR EACH ROW

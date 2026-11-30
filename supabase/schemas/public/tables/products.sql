@@ -14,6 +14,8 @@ CREATE TABLE "public"."products" (
 ALTER TABLE "public"."products"
   ENABLE ROW LEVEL SECURITY;
 
+COMMENT ON TABLE "public"."products" IS 'Retention: kept forever: orders, disputes and reviews reference sold listings.';
+
 ALTER TABLE "public"."products"
   ADD COLUMN "status" public.product_status NOT NULL DEFAULT 'pending_verification'::public.product_status;
 

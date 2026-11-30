@@ -13,7 +13,7 @@ CREATE TABLE "internal"."ops_failures" (
 ALTER TABLE "internal"."ops_failures"
   ENABLE ROW LEVEL SECURITY;
 
-COMMENT ON TABLE "internal"."ops_failures" IS 'Failures that a cron or trigger catches and continues past, or that an RPC catches and answers with a generic code, with no other record: source is the function, code a SQLSTATE or a named reason, context the ids involved (never personal data or secrets). cron-watchdog reports each row to Sentry and deletes it.';
+COMMENT ON TABLE "internal"."ops_failures" IS 'Failures that a cron or trigger catches and continues past, or that an RPC catches and answers with a generic code, with no other record: source is the function, code a SQLSTATE or a named reason, context the ids involved (never personal data or secrets). cron-watchdog reports each row to Sentry and deletes it. Retention: purged by public.fn_delete_ops_failures (cron-watchdog calls it after reporting each row).';
 
 -- odd/tasks/table-cleanup.md S6a. Written only by SECURITY DEFINER functions
 -- owned by postgres (the dispute crons, fn_notify_held_payouts, the notice

@@ -84,7 +84,7 @@ COMMENT ON COLUMN "public"."connect_payout_runs"."release_stage_version" IS 'Mon
 
 COMMENT ON COLUMN "public"."connect_payout_runs"."retry_of_run_id" IS 'Failed payout run retried by this child run. The parent remains immutable audit history.';
 
-COMMENT ON TABLE "public"."connect_payout_runs" IS 'Auditable manual Stripe Connect payout run created by an admin for a seller shipment batch.';
+COMMENT ON TABLE "public"."connect_payout_runs" IS 'Auditable manual Stripe Connect payout run created by an admin for a seller shipment batch. Retention: kept forever: payout history.';
 
 REVOKE ALL ON TABLE "public"."connect_payout_runs" FROM "postgres";
 
