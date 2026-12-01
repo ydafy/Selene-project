@@ -4131,7 +4131,9 @@ export type Database = {
           claim_token: string;
           delivery_id: string;
           event_kind: string;
+          event_payload: Json;
           expo_token: string;
+          locale: string;
           message: string;
           notification_id: string;
           platform: string;
