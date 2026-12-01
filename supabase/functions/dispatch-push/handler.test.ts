@@ -30,6 +30,8 @@ const delivery = (
   action_path: `/orders/${n}`,
   notification_id: `n-${n}`,
   event_kind: 'order_paid',
+  event_payload: {},
+  locale: 'en',
   ...overrides,
 });
 
@@ -807,5 +809,157 @@ describe('dispatch-push: purge and summary', () => {
     });
     expect((await call(h)).status).toBe(200);
     expect(h.resultCalls[0]?.[0]?.error).toBe('expo_http_401');
+  });
+});
+
+describe('dispatch-push: text from event_kind and event_payload', () => {
+  const productAvailable = (n: number, locale: string, payload: unknown) =>
+    delivery(n, {
+      event_kind: 'product.available',
+      event_payload: payload,
+      locale,
+      title: null,
+      message: null,
+    });
+  const payload = {
+    product_id: 'p-1',
+    product_name: 'RTX 3060',
+    recipient_role: 'buyer',
+  };
+  const sentText = (h: ReturnType<typeof harness>) =>
+    (sendCalls(h)[0]?.body as Json[]).map((m) => [m.to, m.title, m.body]);
+
+  it('renders a phase-1 kind in the token locale (es and en) instead of the stored text', async () => {
+    const h = harness({
+      claims: [
+        [
+          productAvailable(1, 'es', payload),
+          productAvailable(2, 'en', payload),
+          {
+            ...productAvailable(3, 'es', payload),
+            title: 'Stored',
+            message: 'Stored',
+          },
+        ],
+      ],
+    });
+    expect((await call(h)).status).toBe(200);
+    expect(sentText(h)).toEqual([
+      [
+        'ExponentPushToken[secret-1]',
+        '¡Ya puedes comprarlo!',
+        'RTX 3060 ya está disponible en Selene.',
+      ],
+      [
+        'ExponentPushToken[secret-2]',
+        'You can buy it now!',
+        'RTX 3060 is now available on Selene.',
+      ],
+      [
+        'ExponentPushToken[secret-3]',
+        '¡Ya puedes comprarlo!',
+        'RTX 3060 ya está disponible en Selene.',
+      ],
+    ]);
+    expect((sendCalls(h)[0]?.body as Json[])[0]?.data).toEqual({
+      notification_id: 'n-1',
+      action_path: '/orders/1',
+      event_kind: 'product.available',
+    });
+  });
+
+  it('uses the stored title and message for a phase-2 kind', async () => {
+    const h = harness({
+      claims: [
+        [delivery(1, { event_kind: 'shipment.refunded', locale: 'en' })],
+      ],
+    });
+    await call(h);
+    expect(sentText(h)).toEqual([
+      ['ExponentPushToken[secret-1]', 'Secret title 1', 'Secret body 1'],
+    ]);
+  });
+
+  it('falls back to the stored text when the payload is malformed', async () => {
+    const h = harness({
+      claims: [
+        [
+          {
+            ...productAvailable(1, 'es', { product_id: 'p-1' }),
+            title: 'Stored title',
+            message: null,
+          },
+        ],
+      ],
+    });
+    await call(h);
+    expect(sentText(h)).toEqual([
+      ['ExponentPushToken[secret-1]', 'Stored title', undefined],
+    ]);
+  });
+
+  it('does not send a row with no rendered and no stored text: it fails with NOTIFICATION_TEXT_MISSING', async () => {
+    const h = harness({
+      claims: [
+        [
+          productAvailable(1, 'es', { product_id: 'p-1' }),
+          productAvailable(2, 'en', payload),
+        ],
+      ],
+    });
+    const response = await call(h);
+    expect(response.status).toBe(200);
+    expect(sendCalls(h)).toHaveLength(1);
+    expect(sentText(h)).toEqual([
+      [
+        'ExponentPushToken[secret-2]',
+        'You can buy it now!',
+        'RTX 3060 is now available on Selene.',
+      ],
+    ]);
+    expect(h.resultCalls).toEqual([
+      [
+        {
+          id: 'd-1',
+          claim_token: 'c-1',
+          outcome: 'failed',
+          error: 'NOTIFICATION_TEXT_MISSING',
+        },
+        { id: 'd-2', claim_token: 'c-2', outcome: 'sent', ticket_id: 't-1000' },
+      ],
+    ]);
+    expect(await response.json()).toMatchObject({ claimed: 2, sent: 1 });
+  });
+
+  it('records a batch whose rows all lack text without calling Expo', async () => {
+    const h = harness({
+      claims: [[productAvailable(1, 'es', null)]],
+    });
+    expect((await call(h)).status).toBe(200);
+    expect(sendCalls(h)).toEqual([]);
+    expect(h.resultCalls).toEqual([
+      [
+        {
+          id: 'd-1',
+          claim_token: 'c-1',
+          outcome: 'failed',
+          error: 'NOTIFICATION_TEXT_MISSING',
+        },
+      ],
+    ]);
+  });
+
+  it('keeps a row without text failed when the Expo request fails for the others', async () => {
+    const h = harness({
+      claims: [
+        [productAvailable(1, 'es', null), productAvailable(2, 'es', payload)],
+      ],
+      sendReplies: [reply(503, {})],
+    });
+    await call(h);
+    expect(h.resultCalls[0]?.map((r) => [r.id, r.outcome, r.error])).toEqual([
+      ['d-1', 'failed', 'NOTIFICATION_TEXT_MISSING'],
+      ['d-2', 'retry', 'expo_http_503'],
+    ]);
   });
 });
