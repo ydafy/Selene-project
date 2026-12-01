@@ -1,0 +1,318 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  buildIssue,
+  type GhRunner,
+  type IssueForm,
+  loadForm,
+  main,
+} from './issue-new';
+
+const FORM: IssueForm = {
+  name: 'Sample',
+  title: '[Sample] ',
+  labels: ['sample'],
+  body: [
+    { type: 'markdown', attributes: { value: 'Guidance, not an answer.' } },
+    {
+      type: 'textarea',
+      id: 'what',
+      attributes: { label: 'What happens' },
+      validations: { required: true },
+    },
+    {
+      type: 'dropdown',
+      id: 'priority',
+      attributes: { label: 'Priority', options: ['High (one)', 'Low (two)'] },
+      validations: { required: true },
+    },
+    {
+      type: 'textarea',
+      id: 'evidence',
+      attributes: { label: 'Evidence', render: 'text' },
+    },
+    { type: 'input', id: 'found', attributes: { label: 'Found while' } },
+  ],
+};
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true });
+});
+
+function answersFile(answers: unknown): string {
+  const root = mkdtempSync(join(tmpdir(), 'issue-new-'));
+  roots.push(root);
+  const file = join(root, 'answers.json');
+  writeFileSync(file, JSON.stringify(answers));
+  return file;
+}
+
+function problemsOf(run: () => unknown): string[] {
+  try {
+    run();
+  } catch (error) {
+    return (error as { problems?: string[] }).problems ?? [String(error)];
+  }
+  throw new Error('expected the answers to be refused');
+}
+
+type Call = { args: string[]; stdin: string };
+
+function fakeGh(
+  result = { exitCode: 0, stdout: 'https://x/issues/1\n', stderr: '' },
+) {
+  const calls: Call[] = [];
+  const gh: GhRunner = (args, stdin) => {
+    calls.push({ args, stdin });
+    return result;
+  };
+  return { gh, calls };
+}
+
+function capture() {
+  const out: string[] = [];
+  const err: string[] = [];
+  return {
+    io: { out: (s: string) => out.push(s), err: (s: string) => err.push(s) },
+    out: () => out.join(''),
+    err: () => err.join(''),
+  };
+}
+
+describe('buildIssue', () => {
+  it('renders each answer field in form order, with the title prefix and labels', () => {
+    const issue = buildIssue(FORM, 'Something breaks', {
+      what: 'It breaks.\nTwice.',
+      priority: 'High (one)',
+      evidence: 'log line',
+    });
+    expect(issue.title).toBe('[Sample] Something breaks');
+    expect(issue.labels).toEqual(['sample']);
+    expect(issue.body).toBe(
+      [
+        '### What happens',
+        '',
+        'It breaks.\nTwice.',
+        '',
+        '### Priority',
+        '',
+        'High (one)',
+        '',
+        '### Evidence',
+        '',
+        '```text',
+        'log line',
+        '```',
+        '',
+        '### Found while',
+        '',
+        '_No response_',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('keeps a summary that already has the prefix', () => {
+    const issue = buildIssue(FORM, '[Sample] Already', {
+      what: 'x',
+      priority: 'Low (two)',
+    });
+    expect(issue.title).toBe('[Sample] Already');
+  });
+
+  it('fences a rendered answer with a fence longer than any it contains', () => {
+    const issue = buildIssue(FORM, 's', {
+      what: 'x',
+      priority: 'Low (two)',
+      evidence: '```\ninner\n```',
+    });
+    expect(issue.body).toContain('````text\n```\ninner\n```\n````');
+  });
+
+  it('refuses a missing or blank required answer', () => {
+    expect(problemsOf(() => buildIssue(FORM, 's', { what: '  \n' }))).toEqual([
+      '"what" (What happens) is required.',
+      '"priority" (Priority) is required. Use exactly one of:\n  High (one)\n  Low (two)',
+    ]);
+  });
+
+  it('refuses a dropdown answer that is not exactly one option', () => {
+    expect(
+      problemsOf(() => buildIssue(FORM, 's', { what: 'x', priority: 'High' })),
+    ).toEqual([
+      '"priority" (Priority) must be exactly one of:\n  High (one)\n  Low (two)',
+    ]);
+  });
+
+  it('refuses unknown field ids and non-text answers', () => {
+    expect(
+      problemsOf(() =>
+        buildIssue(FORM, 's', {
+          what: 'x',
+          priority: 'Low (two)',
+          suggestion: 'y',
+          found: 3,
+        }),
+      ),
+    ).toEqual([
+      '"found" (Found while) must be text.',
+      'Unknown field "suggestion". The form has: what, priority, evidence, found.',
+    ]);
+  });
+
+  it('refuses a blank summary', () => {
+    expect(
+      problemsOf(() =>
+        buildIssue(FORM, ' ', { what: 'x', priority: 'Low (two)' }),
+      ),
+    ).toEqual(['The title summary is required.']);
+  });
+});
+
+describe('loadForm', () => {
+  it('reads a form from .github/ISSUE_TEMPLATE', () => {
+    const form = loadForm('finding');
+    expect(form.title).toBe('[Finding] ');
+    expect(form.labels).toEqual(['finding']);
+  });
+
+  it('names the forms that exist when the name is unknown', () => {
+    expect(() => loadForm('bug')).toThrow(
+      /Unknown form "bug"\. Forms: .*finding.*idea/,
+    );
+  });
+});
+
+describe('main', () => {
+  const finding = {
+    what: 'It breaks.',
+    where: 'file.ts:1',
+    impact: 'Users see nothing.',
+    priority: 'Low (cleanup, tooling, docs)',
+    area: 'Docs',
+  };
+
+  it('creates the issue with gh and prints its URL', () => {
+    const { gh, calls } = fakeGh();
+    const c = capture();
+    const code = main(
+      ['finding', '--title', 'Docs drift', '--answers', answersFile(finding)],
+      { gh, ...c.io },
+    );
+    expect(code).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].args).toEqual([
+      'issue',
+      'create',
+      '--repo',
+      'ydafy/Selene-project',
+      '--title',
+      '[Finding] Docs drift',
+      '--label',
+      'finding',
+      '--body-file',
+      '-',
+    ]);
+    expect(calls[0].stdin).toBe(
+      buildIssue(loadForm('finding'), 'Docs drift', finding).body,
+    );
+    expect(c.out()).toBe('https://x/issues/1\n');
+    expect(c.err()).toBe('');
+  });
+
+  it('prints the issue without calling gh on --dry-run', () => {
+    const { gh, calls } = fakeGh();
+    const c = capture();
+    const code = main(
+      [
+        'finding',
+        '--title',
+        'Docs drift',
+        '--answers',
+        answersFile(finding),
+        '--dry-run',
+      ],
+      { gh, ...c.io },
+    );
+    expect(code).toBe(0);
+    expect(calls).toHaveLength(0);
+    const issue = buildIssue(loadForm('finding'), 'Docs drift', finding);
+    expect(c.out()).toBe(
+      `Title: ${issue.title}\nLabels: finding\n\n${issue.body}`,
+    );
+  });
+
+  it('refuses invalid answers before calling gh', () => {
+    const { gh, calls } = fakeGh();
+    const c = capture();
+    const code = main(
+      [
+        'finding',
+        '--title',
+        'Docs drift',
+        '--answers',
+        answersFile({ ...finding, priority: 'Low' }),
+      ],
+      { gh, ...c.io },
+    );
+    expect(code).toBe(1);
+    expect(calls).toHaveLength(0);
+    expect(c.out()).toBe('');
+    expect(c.err()).toBe(
+      'issue:new: the answers do not fit .github/ISSUE_TEMPLATE/finding.yml:\n' +
+        '- "priority" (Priority) must be exactly one of:\n' +
+        '  Critical (money, data loss, or production broken)\n' +
+        '  High (wrong behavior users will hit)\n' +
+        '  Medium (edge case or degraded experience)\n' +
+        '  Low (cleanup, tooling, docs)\n' +
+        'No issue was created.\n',
+    );
+  });
+
+  it('refuses an answers file that is not a JSON object', () => {
+    const { gh, calls } = fakeGh();
+    const c = capture();
+    const code = main(
+      ['finding', '--title', 't', '--answers', answersFile(['x'])],
+      {
+        gh,
+        ...c.io,
+      },
+    );
+    expect(code).toBe(1);
+    expect(calls).toHaveLength(0);
+    expect(c.err()).toContain('must hold a JSON object keyed by field id');
+  });
+
+  it('reports a gh failure and exits 1', () => {
+    const { gh } = fakeGh({ exitCode: 1, stdout: '', stderr: 'HTTP 502\n' });
+    const c = capture();
+    const code = main(
+      ['finding', '--title', 'Docs drift', '--answers', answersFile(finding)],
+      { gh, ...c.io },
+    );
+    expect(code).toBe(1);
+    expect(c.err()).toBe(
+      'issue:new: gh issue create failed; check the issue list before retrying.\nHTTP 502\n',
+    );
+  });
+
+  it('prints the usage and exits 2 without a form, a title, or answers', () => {
+    for (const argv of [
+      [],
+      ['finding', '--answers', 'a.json'],
+      ['finding', '--title', 't'],
+    ]) {
+      const { gh, calls } = fakeGh();
+      const c = capture();
+      expect(main(argv, { gh, ...c.io })).toBe(2);
+      expect(calls).toHaveLength(0);
+      expect(c.err()).toStartWith('Usage: bun run issue:new <form>');
+    }
+  });
+});
