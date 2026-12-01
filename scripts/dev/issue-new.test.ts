@@ -188,6 +188,60 @@ describe('loadForm', () => {
   });
 });
 
+describe('the repository forms', () => {
+  const headings = (body: string) =>
+    body.split('\n').filter((line) => line.startsWith('### '));
+
+  it('asks a Finding for an optional "Done when" after "Why it matters"', () => {
+    const issue = buildIssue(loadForm('finding'), 'Docs drift', {
+      what: 'x',
+      where: 'y',
+      impact: 'z',
+      'done-when': 'The guard test passes.',
+      priority: 'Low (cleanup, tooling, docs)',
+      area: 'Docs',
+    });
+    expect(headings(issue.body)).toEqual([
+      '### What happens',
+      '### Where',
+      '### Why it matters',
+      '### Done when',
+      '### Priority',
+      '### Area',
+      '### Evidence',
+      '### Found while',
+    ]);
+    expect(issue.body).toContain('### Done when\n\nThe guard test passes.\n');
+  });
+
+  it('renders an agent mistake with its prefix, label, and headings', () => {
+    const issue = buildIssue(loadForm('agent-mistake'), 'Freehand bodies', {
+      did: 'Wrote the body by hand.',
+      expected: 'The form headings.',
+      evidence: '#796',
+    });
+    expect(issue.title).toBe('[Agent mistake] Freehand bodies');
+    expect(issue.labels).toEqual(['agent-mistake']);
+    expect(headings(issue.body)).toEqual([
+      '### What the agent did',
+      '### What the maintainer expected',
+      '### Evidence',
+      '### Why no check caught it',
+      '### Proposed fix',
+    ]);
+  });
+
+  it('requires what the agent did, what was expected, and the evidence', () => {
+    expect(
+      problemsOf(() => buildIssue(loadForm('agent-mistake'), 's', {})),
+    ).toEqual([
+      '"did" (What the agent did) is required.',
+      '"expected" (What the maintainer expected) is required.',
+      '"evidence" (Evidence) is required.',
+    ]);
+  });
+});
+
 describe('main', () => {
   const finding = {
     what: 'It breaks.',
