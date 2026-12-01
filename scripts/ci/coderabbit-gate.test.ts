@@ -1,5 +1,5 @@
 // source-text: reads the CodeRabbit check-run fixtures saved from the GitHub API, never source code.
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import {
   mkdirSync,
   mkdtempSync,
@@ -26,6 +26,10 @@ import {
   type Exec,
   type GateState,
 } from './coderabbit-gate';
+
+// Many cases run real git commands, which take seconds on a loaded Windows
+// machine (#795); bun's 5 s default made the pre-push fail at random.
+setDefaultTimeout(30_000);
 
 const SCRIPT = join(import.meta.dir, 'coderabbit-gate.ts');
 const REPO_ROOT = join(import.meta.dir, '..', '..');

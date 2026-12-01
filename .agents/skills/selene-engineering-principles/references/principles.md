@@ -123,3 +123,15 @@ Before you mark the `## Specs` of a feature with state final, list the states an
 8. Every screen and query that lists the entity shows the new state as itself, not as a neighbor state (PR #610).
 
 Skip the questions that clearly do not apply, and do not write an answer to each one in the feature document. Record in `## Log` only the states you added or ruled out.
+
+## 13. List the ways past a control before you build it
+
+This section is ours, not adapted from pstack.
+
+A control is code whose job is to stop something: a required CI check, an RLS policy, a grant, an auth or role check, a webhook signature check, a money guard. Its specs say what it lets through and what it blocks. They rarely say how it can be skipped, so the tests, the verifier and the native review confirm the written behavior and nobody looks for a way past it. On #776 (the `coderabbit-gate` check, #769) all three passed the gate, and CodeRabbit then found six ways for a pull request to pass without a covering review in two rounds. When the verifier was finally asked to find one, it found another in its first run.
+
+Before the `## Specs` of a control are final:
+
+1. Add a spec that lists the known ways past it, each with a test that proves it is blocked. Ask at least: the input changes after the check passed; the check ran against another target than the one that merges or executes (another base, another pull request, another user or row); two readers of the same rule disagree (Git's and another tool's glob, a case-insensitive comparison); a missing field, a parse failure or an API error.
+2. Give the verifier, besides the per-`S#` verdicts, the brief to find any case where the control lets through what it should block, against the candidate and as a regression against the base.
+3. Never leave a finding that fails open as an advisory for later: fix it in the work unit, or open an issue with its priority and say so in the feature document. A way past a control that affects auth, permissions, secrets, money integrity, or data exposure is a vulnerability (`docs/findings.md`, "Report a vulnerability"): while it is unfixed, it never goes into an issue, a pull request or the feature document; tell the maintainer and draft a private Security Advisory.
