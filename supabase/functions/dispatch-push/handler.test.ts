@@ -885,7 +885,10 @@ describe('dispatch-push: text from event_kind and event_payload', () => {
       claims: [
         [
           {
-            ...productAvailable(1, 'es', { product_id: 'p-1' }),
+            ...productAvailable(1, 'es', {
+              product_id: 'p-1',
+              product_name: 5,
+            }),
             title: 'Stored title',
             message: null,
           },
@@ -902,7 +905,7 @@ describe('dispatch-push: text from event_kind and event_payload', () => {
     const h = harness({
       claims: [
         [
-          productAvailable(1, 'es', { product_id: 'p-1' }),
+          productAvailable(1, 'es', { product_id: 'p-1', product_name: 5 }),
           productAvailable(2, 'en', payload),
         ],
       ],

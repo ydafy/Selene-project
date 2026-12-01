@@ -318,6 +318,105 @@ describe('event-only product notices (#652)', () => {
   });
 });
 
+// products.name accepts blank values; the notice still renders, without the name.
+describe('event-only product notices without a product name (#652)', () => {
+  type Text = { en: string; es: string };
+  const unnamed: Array<
+    [EventKind, Record<string, unknown>, 'buyer' | 'seller', Text, Text]
+  > = [
+    [
+      'product.available',
+      {},
+      'buyer',
+      { en: 'You can buy it now!', es: '¡Ya puedes comprarlo!' },
+      {
+        en: 'A product you saved is now available on Selene.',
+        es: 'Un producto que guardaste ya está disponible en Selene.',
+      },
+    ],
+    [
+      'product.interest',
+      { milestone: 1, next_step: 'send_evidence' },
+      'seller',
+      {
+        en: 'Your product is getting interest',
+        es: 'Tu producto genera interés',
+      },
+      {
+        en: 'Someone saved your product to their favorites. Send your evidence to start selling it.',
+        es: 'Alguien guardó tu producto en favoritos. Envía tus pruebas para empezar a venderlo.',
+      },
+    ],
+    [
+      'product.interest',
+      { milestone: 5, next_step: null },
+      'seller',
+      {
+        en: '5 people are interested!',
+        es: '¡Ya son 5 personas interesadas!',
+      },
+      {
+        en: '5 people saved your product to their favorites.',
+        es: '5 personas guardaron tu producto en favoritos.',
+      },
+    ],
+    [
+      'product.rejected',
+      { note: 'Fotos borrosas' },
+      'seller',
+      { en: 'Product rejected', es: 'Producto Rechazado' },
+      {
+        en: 'Your product was rejected. Reason: Fotos borrosas',
+        es: 'Tu producto ha sido rechazado. Motivo: Fotos borrosas',
+      },
+    ],
+    [
+      'product.approved_with_note',
+      { note: 'Sin caja' },
+      'seller',
+      { en: 'Product verified', es: 'Producto Verificado' },
+      {
+        en: 'Done! Your product is now for sale. Note from the administrator: Sin caja',
+        es: '¡Listo! Tu producto ya está a la venta. Nota del administrador: Sin caja',
+      },
+    ],
+    [
+      'product.approved',
+      {},
+      'seller',
+      { en: 'Product verified', es: 'Producto Verificado' },
+      {
+        en: 'Congratulations! Your product was approved by moderation.',
+        es: '¡Felicidades! Tu producto ha sido aprobado por moderación.',
+      },
+    ],
+  ];
+  const names: Array<[string, Record<string, unknown>]> = [
+    ['missing', {}],
+    ['null', { product_name: null }],
+    ['empty', { product_name: '' }],
+    ['blank', { product_name: ' \t\n ' }],
+  ];
+
+  for (const [kind, payload, role, title, message] of unnamed) {
+    for (const [label, name] of names) {
+      test(`${kind} (${JSON.stringify(payload)}) with a ${label} name in en and es`, async () => {
+        const row = event(
+          kind,
+          { product_id: 'p-1', ...payload, ...name },
+          role,
+        );
+        for (const lng of ['en', 'es'] as const) {
+          expect(await render(lng, row)).toEqual({
+            title: title[lng],
+            message: message[lng],
+          });
+        }
+      });
+    }
+  }
+});
+
 describe('event-only shipment notices (#652)', () => {
   const shipment = { shipment_id: 's-1', order_id: 'o-1' };
 
@@ -390,8 +489,7 @@ describe('event rows that cannot be rendered (#652)', () => {
   const malformed: Array<
     [EventKind, Record<string, unknown>, 'buyer' | 'seller']
   > = [
-    ['product.available', { product_name: '  ' }, 'buyer'],
-    ['product.available', {}, 'buyer'],
+    ['product.available', { product_name: 5 }, 'buyer'],
     [
       'product.interest',
       { ...product, milestone: 0, next_step: null },

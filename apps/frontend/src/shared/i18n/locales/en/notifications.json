@@ -24,13 +24,16 @@
     "hours_other": "{{count}} hours",
     "productAvailable": {
       "title": "You can buy it now!",
-      "body": "{{productName}} is now available on Selene."
+      "body": "{{productName}} is now available on Selene.",
+      "bodyUnnamed": "A product you saved is now available on Selene."
     },
     "productInterest": {
       "title_one": "Your product is getting interest",
       "title_other": "{{count}} people are interested!",
       "lead_one": "Someone saved your {{productName}} to their favorites.",
       "lead_other": "{{count}} people saved your {{productName}} to their favorites.",
+      "leadUnnamed_one": "Someone saved your product to their favorites.",
+      "leadUnnamed_other": "{{count}} people saved your product to their favorites.",
       "nextStep": {
         "send_evidence": "Send your evidence to start selling it.",
         "in_review": "We're reviewing it; we'll let you know when we're done.",
@@ -40,15 +43,18 @@
     "productRejected": {
       "title": "Product rejected",
       "body": "Your product \"{{productName}}\" was rejected. Reason: {{note}}",
+      "bodyUnnamed": "Your product was rejected. Reason: {{note}}",
       "noteMissing": "Not specified by the administrator."
     },
     "productApprovedWithNote": {
       "title": "Product verified",
-      "body": "Done! Your product \"{{productName}}\" is now for sale. Note from the administrator: {{note}}"
+      "body": "Done! Your product \"{{productName}}\" is now for sale. Note from the administrator: {{note}}",
+      "bodyUnnamed": "Done! Your product is now for sale. Note from the administrator: {{note}}"
     },
     "productApproved": {
       "title": "Product verified",
-      "body": "Congratulations! Your product \"{{productName}}\" was approved by moderation."
+      "body": "Congratulations! Your product \"{{productName}}\" was approved by moderation.",
+      "bodyUnnamed": "Congratulations! Your product was approved by moderation."
     },
     "labelDeadline": {
       "title": "Generate the label for your sale",

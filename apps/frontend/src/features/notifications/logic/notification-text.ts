@@ -33,7 +33,14 @@ type BlockReason = keyof typeof payoutBlockedMessageKey;
 
 // Payload shapes match supabase/functions/_shared/notifications/render.ts, so the
 // inbox and the push show the same text for the same row.
-const productName = z.string().trim().min(1);
+/**
+ * The product name, or `null` when it is missing or blank (`products.name` accepts blank
+ * values); the notice then shows its `Unnamed` text instead of the stored one.
+ */
+const productName = z
+  .string()
+  .nullish()
+  .transform((name) => name?.trim() || null);
 const positiveInt = z.number().int().min(1);
 
 /**
@@ -42,6 +49,10 @@ const positiveInt = z.number().int().min(1);
  */
 const plural = (t: Translate, key: string, values: { count: number }) =>
   t(`${key}_${values.count === 1 ? 'one' : 'other'}`, values);
+
+/** The notice body, or its `Unnamed` variant when the product name is missing or blank. */
+const bodyKey = (group: string, name: string | null) =>
+  `${EVENTS}.${group}.${name === null ? 'bodyUnnamed' : 'body'}`;
 
 const hours = (t: Translate, count: number) =>
   plural(t, `${EVENTS}.hours`, { count });
@@ -67,9 +78,12 @@ const resolvers: Partial<Record<Enums<'notification_event_kind'>, Resolver>> = {
     z.object({ product_name: productName }),
     (p, t) => ({
       title: t(`${EVENTS}.productAvailable.title`),
-      message: t(`${EVENTS}.productAvailable.body`, {
-        productName: p.product_name,
-      }),
+      message:
+        p.product_name === null
+          ? t(`${EVENTS}.productAvailable.bodyUnnamed`)
+          : t(`${EVENTS}.productAvailable.body`, {
+              productName: p.product_name,
+            }),
     }),
   ),
   'product.interest': kind(
@@ -82,7 +96,13 @@ const resolvers: Partial<Record<Enums<'notification_event_kind'>, Resolver>> = {
     }),
     (p, t) => {
       const values = { count: p.milestone, productName: p.product_name };
-      const lead = plural(t, `${EVENTS}.productInterest.lead`, values);
+      const lead = plural(
+        t,
+        p.product_name === null
+          ? `${EVENTS}.productInterest.leadUnnamed`
+          : `${EVENTS}.productInterest.lead`,
+        values,
+      );
       return {
         title: plural(t, `${EVENTS}.productInterest.title`, values),
         message:
@@ -96,7 +116,7 @@ const resolvers: Partial<Record<Enums<'notification_event_kind'>, Resolver>> = {
     z.object({ product_name: productName, note: z.string().nullable() }),
     (p, t) => ({
       title: t(`${EVENTS}.productRejected.title`),
-      message: t(`${EVENTS}.productRejected.body`, {
+      message: t(bodyKey('productRejected', p.product_name), {
         productName: p.product_name,
         note: p.note?.trim() || t(`${EVENTS}.productRejected.noteMissing`),
       }),
@@ -106,7 +126,7 @@ const resolvers: Partial<Record<Enums<'notification_event_kind'>, Resolver>> = {
     z.object({ product_name: productName, note: z.string().trim().min(1) }),
     (p, t) => ({
       title: t(`${EVENTS}.productApprovedWithNote.title`),
-      message: t(`${EVENTS}.productApprovedWithNote.body`, {
+      message: t(bodyKey('productApprovedWithNote', p.product_name), {
         productName: p.product_name,
         note: p.note,
       }),
@@ -114,7 +134,7 @@ const resolvers: Partial<Record<Enums<'notification_event_kind'>, Resolver>> = {
   ),
   'product.approved': kind(z.object({ product_name: productName }), (p, t) => ({
     title: t(`${EVENTS}.productApproved.title`),
-    message: t(`${EVENTS}.productApproved.body`, {
+    message: t(bodyKey('productApproved', p.product_name), {
       productName: p.product_name,
     }),
   })),

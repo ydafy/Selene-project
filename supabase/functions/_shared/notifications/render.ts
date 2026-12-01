@@ -13,7 +13,14 @@ export type RenderedNotification = { title: string; body: string };
 
 type Strings = (typeof notificationStrings)[NotificationLocale];
 
-const productName = z.string().trim().min(1);
+/**
+ * The product name, or `null` when it is missing or blank (`products.name` accepts blank
+ * values); the notice then renders its `Unnamed` text instead of failing.
+ */
+const productName = z
+  .string()
+  .nullish()
+  .transform((name) => name?.trim() || null);
 const positiveInt = z.number().int().min(1);
 
 /** Matches the reasons fn_notify_held_payouts notifies about; the bank codes share one sentence. */
@@ -79,7 +86,10 @@ const renderers = new Map<string, Renderer>(
       z.object({ product_name: productName }),
       (p, s) => ({
         title: s.productAvailable.title,
-        body: fill(s.productAvailable.body, { productName: p.product_name }),
+        body:
+          p.product_name === null
+            ? s.productAvailable.bodyUnnamed
+            : fill(s.productAvailable.body, { productName: p.product_name }),
       }),
     ),
     'product.interest': kind(
@@ -92,9 +102,15 @@ const renderers = new Map<string, Renderer>(
       }),
       (p, s) => {
         const t = s.productInterest;
-        const values = { count: p.milestone, productName: p.product_name };
+        const values = {
+          count: p.milestone,
+          productName: p.product_name ?? '',
+        };
         const one = p.milestone === 1;
-        const lead = fill(one ? t.lead_one : t.lead_other, values);
+        const lead =
+          p.product_name === null
+            ? fill(one ? t.leadUnnamed_one : t.leadUnnamed_other, values)
+            : fill(one ? t.lead_one : t.lead_other, values);
         return {
           title: fill(one ? t.title_one : t.title_other, values),
           body:
@@ -106,27 +122,37 @@ const renderers = new Map<string, Renderer>(
       z.object({ product_name: productName, note: z.string().nullable() }),
       (p, s) => ({
         title: s.productRejected.title,
-        body: fill(s.productRejected.body, {
-          productName: p.product_name,
-          note: p.note?.trim() || s.productRejected.noteMissing,
-        }),
+        body: fill(
+          p.product_name === null
+            ? s.productRejected.bodyUnnamed
+            : s.productRejected.body,
+          {
+            productName: p.product_name ?? '',
+            note: p.note?.trim() || s.productRejected.noteMissing,
+          },
+        ),
       }),
     ),
     'product.approved_with_note': kind(
       z.object({ product_name: productName, note: z.string().trim().min(1) }),
       (p, s) => ({
         title: s.productApprovedWithNote.title,
-        body: fill(s.productApprovedWithNote.body, {
-          productName: p.product_name,
-          note: p.note,
-        }),
+        body: fill(
+          p.product_name === null
+            ? s.productApprovedWithNote.bodyUnnamed
+            : s.productApprovedWithNote.body,
+          { productName: p.product_name ?? '', note: p.note },
+        ),
       }),
     ),
     'product.approved': kind(
       z.object({ product_name: productName }),
       (p, s) => ({
         title: s.productApproved.title,
-        body: fill(s.productApproved.body, { productName: p.product_name }),
+        body:
+          p.product_name === null
+            ? s.productApproved.bodyUnnamed
+            : fill(s.productApproved.body, { productName: p.product_name }),
       }),
     ),
     'shipment.label_deadline': kind(

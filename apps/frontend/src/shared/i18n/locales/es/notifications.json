@@ -24,13 +24,16 @@
     "hours_other": "{{count}} horas",
     "productAvailable": {
       "title": "¡Ya puedes comprarlo!",
-      "body": "{{productName}} ya está disponible en Selene."
+      "body": "{{productName}} ya está disponible en Selene.",
+      "bodyUnnamed": "Un producto que guardaste ya está disponible en Selene."
     },
     "productInterest": {
       "title_one": "Tu producto genera interés",
       "title_other": "¡Ya son {{count}} personas interesadas!",
       "lead_one": "Alguien guardó tu {{productName}} en favoritos.",
       "lead_other": "{{count}} personas guardaron tu {{productName}} en favoritos.",
+      "leadUnnamed_one": "Alguien guardó tu producto en favoritos.",
+      "leadUnnamed_other": "{{count}} personas guardaron tu producto en favoritos.",
       "nextStep": {
         "send_evidence": "Envía tus pruebas para empezar a venderlo.",
         "in_review": "Lo estamos revisando; te avisaremos al terminar.",
@@ -40,15 +43,18 @@
     "productRejected": {
       "title": "Producto Rechazado",
       "body": "Tu producto \"{{productName}}\" ha sido rechazado. Motivo: {{note}}",
+      "bodyUnnamed": "Tu producto ha sido rechazado. Motivo: {{note}}",
       "noteMissing": "No especificado por el administrador."
     },
     "productApprovedWithNote": {
       "title": "Producto Verificado",
-      "body": "¡Listo! Tu producto \"{{productName}}\" ya está a la venta. Nota del administrador: {{note}}"
+      "body": "¡Listo! Tu producto \"{{productName}}\" ya está a la venta. Nota del administrador: {{note}}",
+      "bodyUnnamed": "¡Listo! Tu producto ya está a la venta. Nota del administrador: {{note}}"
     },
     "productApproved": {
       "title": "Producto Verificado",
-      "body": "¡Felicidades! Tu producto \"{{productName}}\" ha sido aprobado por moderación."
+      "body": "¡Felicidades! Tu producto \"{{productName}}\" ha sido aprobado por moderación.",
+      "bodyUnnamed": "¡Felicidades! Tu producto ha sido aprobado por moderación."
     },
     "labelDeadline": {
       "title": "Genera la guía de tu venta",

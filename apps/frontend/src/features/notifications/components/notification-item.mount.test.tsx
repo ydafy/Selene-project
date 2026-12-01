@@ -129,7 +129,8 @@ if (process.env.SELENE_NOTIFICATION_MOUNT_CHILD !== 'item') {
         ...notification,
         event_kind: kind,
         source_event_key: `${kind}:audit`,
-        event_payload: { recipient_role: 'seller' },
+        // Malformed (non-string name), so the stored message shows.
+        event_payload: { recipient_role: 'seller', product_name: 5 },
       };
       await view.rerender(
         <NotificationItem notification={typed} onPress={onPress} />,

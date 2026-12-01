@@ -181,7 +181,7 @@ describe('createPushRegistrar locale', () => {
     expect(registered).toEqual([`${TOKEN}:android:es`]);
   });
 
-  it('keeps the last registered language after a failed registration, so the next change retries', async () => {
+  it('registers again on the next change after a failed registration', async () => {
     const language = { current: 'en' };
     let fail = false;
     const registered: string[] = [];
@@ -199,6 +199,39 @@ describe('createPushRegistrar locale', () => {
     fail = false;
     await registrar.syncLocale('user-1');
     expect(registered).toEqual(['en', 'es']);
+  });
+
+  it('registers again when storing the registered language failed and the language goes back', async () => {
+    const language = { current: 'en' };
+    const registered: string[] = [];
+    const store = new Map<string, string>();
+    let failLocaleWrite = false;
+    const { registrar } = setup({
+      getLanguage: () => language.current,
+      registerToken: async (_token, _platform, locale) => {
+        registered.push(locale);
+      },
+      storage: {
+        get: async (key) => store.get(key) ?? null,
+        set: async (key, value) => {
+          if (failLocaleWrite && key === 'push:registeredLocale') {
+            throw new Error('disk full');
+          }
+          store.set(key, value);
+        },
+        remove: async (key) => {
+          store.delete(key);
+        },
+      },
+    });
+    await registrar.register('user-1');
+    language.current = 'es';
+    failLocaleWrite = true;
+    await registrar.syncLocale('user-1');
+    failLocaleWrite = false;
+    language.current = 'en';
+    await registrar.syncLocale('user-1');
+    expect(registered).toEqual(['en', 'es', 'en']);
   });
 
   it('survives a restart: the registered language is stored like the token', async () => {

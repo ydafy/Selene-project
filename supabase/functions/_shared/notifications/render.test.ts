@@ -139,6 +139,99 @@ describe('renderNotification: product kinds', () => {
   });
 });
 
+// products.name accepts blank values; the notice still renders, without the name.
+describe('renderNotification: product kinds without a product name', () => {
+  const unnamed: Array<
+    [
+      string,
+      Record<string, unknown>,
+      { en: string; es: string },
+      { en: string; es: string },
+    ]
+  > = [
+    [
+      'product.available',
+      { recipient_role: 'buyer' },
+      { en: 'You can buy it now!', es: '¡Ya puedes comprarlo!' },
+      {
+        en: 'A product you saved is now available on Selene.',
+        es: 'Un producto que guardaste ya está disponible en Selene.',
+      },
+    ],
+    [
+      'product.interest',
+      { milestone: 1, next_step: 'send_evidence' },
+      {
+        en: 'Your product is getting interest',
+        es: 'Tu producto genera interés',
+      },
+      {
+        en: 'Someone saved your product to their favorites. Send your evidence to start selling it.',
+        es: 'Alguien guardó tu producto en favoritos. Envía tus pruebas para empezar a venderlo.',
+      },
+    ],
+    [
+      'product.interest',
+      { milestone: 5, next_step: null },
+      {
+        en: '5 people are interested!',
+        es: '¡Ya son 5 personas interesadas!',
+      },
+      {
+        en: '5 people saved your product to their favorites.',
+        es: '5 personas guardaron tu producto en favoritos.',
+      },
+    ],
+    [
+      'product.rejected',
+      { note: 'Fotos borrosas' },
+      { en: 'Product rejected', es: 'Producto Rechazado' },
+      {
+        en: 'Your product was rejected. Reason: Fotos borrosas',
+        es: 'Tu producto ha sido rechazado. Motivo: Fotos borrosas',
+      },
+    ],
+    [
+      'product.approved_with_note',
+      { note: 'Sin caja' },
+      { en: 'Product verified', es: 'Producto Verificado' },
+      {
+        en: 'Done! Your product is now for sale. Note from the administrator: Sin caja',
+        es: '¡Listo! Tu producto ya está a la venta. Nota del administrador: Sin caja',
+      },
+    ],
+    [
+      'product.approved',
+      {},
+      { en: 'Product verified', es: 'Producto Verificado' },
+      {
+        en: 'Congratulations! Your product was approved by moderation.',
+        es: '¡Felicidades! Tu producto ha sido aprobado por moderación.',
+      },
+    ],
+  ];
+  const names: Array<[string, Record<string, unknown>]> = [
+    ['missing', {}],
+    ['null', { product_name: null }],
+    ['empty', { product_name: '' }],
+    ['blank', { product_name: ' \t\n ' }],
+  ];
+
+  for (const [kind, payload, title, body] of unnamed) {
+    for (const [label, name] of names) {
+      it(`${kind} (${JSON.stringify(payload)}) with a ${label} name in en and es`, () => {
+        const full = { ...product, ...payload, ...name };
+        for (const locale of ['en', 'es'] as const) {
+          expect(renderNotification(kind, full, locale)).toEqual({
+            title: title[locale],
+            body: body[locale],
+          });
+        }
+      });
+    }
+  }
+});
+
 describe('renderNotification: shipment kinds', () => {
   const shipment = {
     shipment_id: 's-1',
@@ -291,10 +384,9 @@ describe('renderNotification: no rendering', () => {
   });
 
   it('returns null for a malformed payload', () => {
-    expect(renderNotification('product.available', {}, 'es')).toBeNull();
     expect(renderNotification('product.available', null, 'es')).toBeNull();
     expect(
-      renderNotification('product.available', { product_name: '' }, 'es'),
+      renderNotification('product.available', { product_name: 5 }, 'es'),
     ).toBeNull();
     expect(
       renderNotification(

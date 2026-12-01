@@ -6,6 +6,8 @@
  * `_one`/`_other` suffixes, so the app catalogue can be compared with these strings key by key.
  * The Spanish text is exactly what the SQL writers stored before they became event-only;
  * `payoutBlocked` equals `apps/frontend/src/shared/i18n/locales/{en,es}/notifications.json`.
+ * The `Unnamed` variants render a notice whose `product_name` is missing or blank
+ * (`products.name` accepts blank values).
  */
 
 export type NotificationLocale = 'en' | 'es';
@@ -17,6 +19,7 @@ export const notificationStrings = {
     productAvailable: {
       title: 'You can buy it now!',
       body: '{{productName}} is now available on Selene.',
+      bodyUnnamed: 'A product you saved is now available on Selene.',
     },
     productInterest: {
       title_one: 'Your product is getting interest',
@@ -24,6 +27,9 @@ export const notificationStrings = {
       lead_one: 'Someone saved your {{productName}} to their favorites.',
       lead_other:
         '{{count}} people saved your {{productName}} to their favorites.',
+      leadUnnamed_one: 'Someone saved your product to their favorites.',
+      leadUnnamed_other:
+        '{{count}} people saved your product to their favorites.',
       nextStep: {
         send_evidence: 'Send your evidence to start selling it.',
         in_review: "We're reviewing it; we'll let you know when we're done.",
@@ -33,15 +39,19 @@ export const notificationStrings = {
     productRejected: {
       title: 'Product rejected',
       body: 'Your product "{{productName}}" was rejected. Reason: {{note}}',
+      bodyUnnamed: 'Your product was rejected. Reason: {{note}}',
       noteMissing: 'Not specified by the administrator.',
     },
     productApprovedWithNote: {
       title: 'Product verified',
       body: 'Done! Your product "{{productName}}" is now for sale. Note from the administrator: {{note}}',
+      bodyUnnamed:
+        'Done! Your product is now for sale. Note from the administrator: {{note}}',
     },
     productApproved: {
       title: 'Product verified',
       body: 'Congratulations! Your product "{{productName}}" was approved by moderation.',
+      bodyUnnamed: 'Congratulations! Your product was approved by moderation.',
     },
     labelDeadline: {
       title: 'Generate the label for your sale',
@@ -76,6 +86,7 @@ export const notificationStrings = {
     productAvailable: {
       title: '¡Ya puedes comprarlo!',
       body: '{{productName}} ya está disponible en Selene.',
+      bodyUnnamed: 'Un producto que guardaste ya está disponible en Selene.',
     },
     productInterest: {
       title_one: 'Tu producto genera interés',
@@ -83,6 +94,9 @@ export const notificationStrings = {
       lead_one: 'Alguien guardó tu {{productName}} en favoritos.',
       lead_other:
         '{{count}} personas guardaron tu {{productName}} en favoritos.',
+      leadUnnamed_one: 'Alguien guardó tu producto en favoritos.',
+      leadUnnamed_other:
+        '{{count}} personas guardaron tu producto en favoritos.',
       nextStep: {
         send_evidence: 'Envía tus pruebas para empezar a venderlo.',
         in_review: 'Lo estamos revisando; te avisaremos al terminar.',
@@ -92,15 +106,19 @@ export const notificationStrings = {
     productRejected: {
       title: 'Producto Rechazado',
       body: 'Tu producto "{{productName}}" ha sido rechazado. Motivo: {{note}}',
+      bodyUnnamed: 'Tu producto ha sido rechazado. Motivo: {{note}}',
       noteMissing: 'No especificado por el administrador.',
     },
     productApprovedWithNote: {
       title: 'Producto Verificado',
       body: '¡Listo! Tu producto "{{productName}}" ya está a la venta. Nota del administrador: {{note}}',
+      bodyUnnamed:
+        '¡Listo! Tu producto ya está a la venta. Nota del administrador: {{note}}',
     },
     productApproved: {
       title: 'Producto Verificado',
       body: '¡Felicidades! Tu producto "{{productName}}" ha sido aprobado por moderación.',
+      bodyUnnamed: '¡Felicidades! Tu producto ha sido aprobado por moderación.',
     },
     labelDeadline: {
       title: 'Genera la guía de tu venta',

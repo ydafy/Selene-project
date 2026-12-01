@@ -196,6 +196,9 @@ export const createPushRegistrar = (deps: PushRegistrarDeps) => {
       await store(() => deps.storage.set(REGISTERED_KEY, token));
       registerUnanswered = true;
       const locale = toPushLocale(deps.getLanguage());
+      // Cleared first and stored only after the call succeeds: a failed call
+      // or a failed write leaves no marker, so the next syncLocale registers.
+      await store(() => deps.storage.remove(LOCALE_KEY));
       await limit(() => deps.registerToken(token, platform, locale));
       registerUnanswered = false;
       await store(() => deps.storage.set(LOCALE_KEY, locale));
