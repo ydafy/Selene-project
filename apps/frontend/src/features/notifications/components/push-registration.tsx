@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 
+import i18n from '@/shared/i18n';
 import { useAuthContext } from '@/shared/lib/auth/auth-provider';
 import { pushRegistrar } from '../lib/push-registration';
 import { createOnlineTransition } from '../logic/push-registration.logic';
@@ -24,7 +25,13 @@ export const PushRegistration = () => {
     const unsubscribeNetwork = NetInfo.addEventListener((state) => {
       if (backOnline(state)) void pushRegistrar.register(userId);
     });
+    // Push text is rendered in the registered locale (#652).
+    const onLanguageChanged = () => {
+      void pushRegistrar.syncLocale(userId);
+    };
+    i18n.on('languageChanged', onLanguageChanged);
     return () => {
+      i18n.off('languageChanged', onLanguageChanged);
       unsubscribeNetwork();
       appState.remove();
     };

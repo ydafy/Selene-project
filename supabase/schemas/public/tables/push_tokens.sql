@@ -7,6 +7,8 @@ CREATE TABLE "public"."push_tokens" (
   "updated_at"      timestamp with time zone NOT NULL DEFAULT now(),
   "disabled_at"     timestamp with time zone,
   "disabled_reason" text,
+  "locale"          text                     NOT NULL DEFAULT 'en'::text,
+  CONSTRAINT "push_tokens_locale_check" CHECK ((locale = ANY (ARRAY['en'::text, 'es'::text]))),
   CONSTRAINT "push_tokens_pkey" PRIMARY KEY (id),
   CONSTRAINT "push_tokens_platform_check" CHECK ((platform = ANY (ARRAY['ios'::text, 'android'::text]))),
   CONSTRAINT "push_tokens_token_key" UNIQUE (token),

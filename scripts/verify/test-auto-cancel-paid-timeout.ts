@@ -320,12 +320,11 @@ async function run() {
         );
         assert.equal(notice.user_id, ids.seller);
         assert.equal(notice.type, 'warning');
-        assert.equal(notice.title, 'Genera la guía de tu venta');
+        // The notice stores only the event; the app renders the text (#652).
+        assert.equal(notice.title, null);
+        assert.equal(notice.message, null);
         // fresh is 2 minutes from its deadline: the hours left round up to 1.
-        assert.equal(
-          notice.message,
-          'Si no generas la guía en 1 hora, cancelaremos la venta y reembolsaremos al comprador.',
-        );
+        assert.equal(notice.event_payload.hours_left, 1);
         assert.equal(
           notice.action_path,
           `/profile/orders/${ids.order}?shipment_id=${shipments.fresh.id}`,

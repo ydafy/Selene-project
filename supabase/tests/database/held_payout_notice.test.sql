@@ -87,10 +87,8 @@ select is(internal.fn_notify_held_payouts(), 6,
 select is(pg_temp.keys(111), pg_temp.key(111, 0), 'a shipment blocked on day 0 gets the stage 0 notice');
 select is((pg_temp.notice(111, 0)).user_id, pg_temp.mu(11), 'the notice goes to the seller');
 select is((pg_temp.notice(111, 0)).type, 'warning', 'the notice is a warning');
-select is((pg_temp.notice(111, 0)).title, 'No podemos enviarte el pago de una venta', 'the first notice title');
-select is((pg_temp.notice(111, 0)).message,
-  'Stripe rechazó tu cuenta de cobro. Revisa tu configuración de pagos para recibir $12,345.67 MXN.',
-  'the first notice says why in plain Spanish and the amount held');
+select is((pg_temp.notice(111, 0)).title, null, 'the notice stores no title: the app and push render it from the event');
+select is((pg_temp.notice(111, 0)).message, null, 'the notice stores no message: the app and push render it from the event');
 select is((pg_temp.notice(111, 0)).action_path, '/sell/onboarding', 'the notice opens the onboarding screen');
 select is((pg_temp.notice(111, 0)).event_payload,
   jsonb_build_object('order_id', pg_temp.mu(211), 'shipment_id', pg_temp.mu(111), 'amount_cents', 1234567,
@@ -104,25 +102,24 @@ select is(
 
 select is(pg_temp.keys(112), pg_temp.key(112, 7),
   'a shipment first found blocked on day 10 gets only the stage 7 notice');
-select is((pg_temp.notice(112, 7)).title, 'No podemos enviarte el pago de una venta',
-  'a late first notice still uses the first title');
+select is((pg_temp.notice(112, 7)).title, null, 'a late first notice stores no title');
 select is((pg_temp.notice(112, 7)).event_payload ->> 'is_reminder', 'false',
   'a late first notice is not a reminder');
-select is((pg_temp.notice(112, 7)).message,
-  'Stripe necesita más datos de tu cuenta de cobro. Revisa tu configuración de pagos para recibir $900.00 MXN.',
-  'pending onboarding has its own sentence');
-select is((pg_temp.notice(113, 0)).message,
-  'Stripe pausó los pagos a tu cuenta. Revisa tu configuración de pagos para recibir $900.00 MXN.',
-  'disabled payouts have their own sentence');
-select is((pg_temp.notice(114, 0)).message,
-  'Tu cuenta bancaria tiene un problema. Revisa tu configuración de pagos para recibir $900.00 MXN.',
-  'an errored bank account is a bank problem');
-select is((pg_temp.notice(115, 0)).message,
-  'Tu cuenta bancaria tiene un problema. Revisa tu configuración de pagos para recibir $900.00 MXN.',
-  'a bank account that failed verification is a bank problem');
-select is((pg_temp.notice(116, 0)).message,
-  'Tu cuenta bancaria tiene un problema. Revisa tu configuración de pagos para recibir $900.00 MXN.',
-  'a deactivated tokenized bank account is a bank problem');
+select is((pg_temp.notice(112, 7)).event_payload - 'order_id' - 'shipment_id',
+  jsonb_build_object('amount_cents', 90000, 'currency', 'mxn', 'recipient_role', 'seller',
+    'block_reason', 'onboarding_pending', 'reminder_stage', 7, 'is_reminder', false),
+  'pending onboarding: the payload carries its reason, the amount and the stage');
+select is((pg_temp.notice(113, 0)).event_payload ->> 'block_reason', 'payouts_disabled',
+  'disabled payouts: the payload carries the gate''s reason code');
+select is((pg_temp.notice(114, 0)).event_payload ->> 'block_reason', 'errored',
+  'an errored bank account: the payload carries the gate''s reason code');
+select is((pg_temp.notice(115, 0)).event_payload ->> 'block_reason', 'verification_failed',
+  'a bank account that failed verification: the payload carries the gate''s reason code');
+select is((select count(*)::integer from public.notifications
+   where event_kind = 'shipment.payout_blocked' and source_event_key = any (array[
+     pg_temp.key(111, 0), pg_temp.key(112, 7), pg_temp.key(113, 0), pg_temp.key(114, 0), pg_temp.key(115, 0), pg_temp.key(116, 0)])
+     and (title is not null or message is not null)),
+  0, 'no payout_blocked notice stores a title or a message');
 select is((pg_temp.notice(116, 0)).event_payload ->> 'block_reason', 'tokenized_account_number_deactivated',
   'the payload keeps the gate''s reason code');
 
@@ -144,7 +141,8 @@ select pg_temp.complete(111, '3 days 1 hour');
 select is(internal.fn_notify_held_payouts(), 1, 'on day 3 the shipment gets its reminder');
 select is(pg_temp.keys(111), pg_temp.key(111, 0) || ',' || pg_temp.key(111, 3),
   'the day 3 reminder is added next to the first notice');
-select is((pg_temp.notice(111, 3)).title, 'Tu pago sigue retenido', 'the reminder title');
+select is(row((pg_temp.notice(111, 3)).title, (pg_temp.notice(111, 3)).message)::text, '(,)',
+  'the reminder stores no title and no message');
 select is(((pg_temp.notice(111, 3)).event_payload ->> 'reminder_stage')::integer, 3, 'the reminder is stage 3');
 select is((pg_temp.notice(111, 3)).event_payload ->> 'is_reminder', 'true', 'the reminder is marked as one');
 

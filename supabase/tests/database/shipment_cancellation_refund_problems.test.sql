@@ -263,14 +263,14 @@ select is(
 
 -- 5. Notice kinds and push policy ---------------------------------------------------
 select is(
-  (select string_agg(event_kind || ':' || recipient_role || ':' || channel, ' ' order by event_kind)
+  (select string_agg(event_kind || ':' || recipient_role || ':' || channel, ' ' order by event_kind::text)
    from public.push_event_policy where event_kind in ('shipment.refunded', 'shipment.refund_failed')),
   'shipment.refund_failed:buyer:orders shipment.refunded:buyer:orders',
   'push policy: both refund notices are pushed to the buyer on the orders channel');
 select throws_ok(
   format($$insert into public.notifications (user_id, event_kind, source_event_key, event_payload, type, title, message)
     values (%L, 'shipment.unknown', 'shipment.unknown:1', '{}', 'info', 't', 'm')$$, pg_temp.mu(65002)),
-  '23514', null, 'catalogue: a notice kind outside the catalogue is rejected');
+  '22P02', null, 'kinds: a notice kind outside notification_event_kind is rejected');
 
 select * from finish();
 rollback;

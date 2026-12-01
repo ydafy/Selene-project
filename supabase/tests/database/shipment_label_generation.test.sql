@@ -307,12 +307,12 @@ select is((select jsonb_build_object('user', user_id = pg_temp.mu(11001), 'paylo
   from public.notifications n join public.shipments s on s.id = pg_temp.mu(11401)
   where n.source_event_key = 'shipment.label_deadline:' || pg_temp.mu(11401)),
   jsonb_build_object('user', true, 'payload', jsonb_build_object('shipment_id', pg_temp.mu(11401), 'order_id', pg_temp.mu(11501),
-    'recipient_role', 'seller'), 'deadline', true, 'type', 'warning', 'title', 'Genera la guía de tu venta',
-    'message', 'Si no generas la guía en 12 horas, cancelaremos la venta y reembolsaremos al comprador.',
+    'recipient_role', 'seller', 'hours_left', 12), 'deadline', true, 'type', 'warning', 'title', null,
+    'message', null,
     'path', '/profile/orders/' || pg_temp.mu(11501) || '?shipment_id=' || pg_temp.mu(11401)),
   'deadline: the seller notice names the shipment, its deadline and the hours left');
-select is((select message from public.notifications where source_event_key = 'shipment.label_deadline:' || pg_temp.mu(11402)),
-  'Si no generas la guía en 1 hora, cancelaremos la venta y reembolsaremos al comprador.', 'deadline: under one hour reads 1 hora');
+select is((select event_payload -> 'hours_left' from public.notifications where source_event_key = 'shipment.label_deadline:' || pg_temp.mu(11402)),
+  '1'::jsonb, 'deadline: under one hour stores 1 hour left');
 select is(pg_temp.notify_at(pg_temp.deadline_shipments()), 0, 'deadline: a second run writes nothing');
 select is((select count(*) from public.notifications where source_event_key like 'shipment.label_deadline:%'
   and source_event_key in (select 'shipment.label_deadline:' || pg_temp.mu(n) from generate_series(11401, 11410) n)), 3::bigint,

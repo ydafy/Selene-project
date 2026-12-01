@@ -44,15 +44,19 @@ tests {
     });
   });
 
-  test("S4: the in_transit notice is an info with the in-transit copy", function () {
+  test("S4: the in_transit notice is an info event with no stored text", function () {
     const row = res.getBody().find((r) => r.event_kind === "shipment.in_transit");
-    expect(row.event_payload.shipment_id).to.equal(bru.getVar("msTrackShipmentId"));
+    expect(row.event_payload).to.deep.equal({
+      order_id: bru.getVar("msOrderId"),
+      shipment_id: bru.getVar("msTrackShipmentId"),
+      recipient_role: "buyer",
+    });
     expect(row.type).to.equal("info");
-    expect(row.title).to.equal("Tu envío va en camino");
-    expect(row.message).to.equal("La paquetería ya lleva un envío de tu pedido. Puedes seguirlo desde tu pedido.");
+    expect(row.title).to.equal(null);
+    expect(row.message).to.equal(null);
   });
 
-  test("S4: both delivered notices are a success with the delivered copy, one per shipment", function () {
+  test("S4: both delivered notices are a success event with the report window, one per shipment", function () {
     const rows = res.getBody().filter((r) => r.event_kind === "shipment.delivered");
     expect(rows).to.have.length(2);
     expect(rows.map((r) => r.event_payload.shipment_id).sort()).to.deep.equal(
@@ -60,8 +64,9 @@ tests {
     );
     rows.forEach((r) => {
       expect(r.type).to.equal("success");
-      expect(r.title).to.equal("Tu envío fue entregado");
-      expect(r.message).to.equal("Revisa tus productos. Tienes 48 horas desde la entrega para reportar un problema.");
+      expect(r.title).to.equal(null);
+      expect(r.message).to.equal(null);
+      expect(r.event_payload.report_window_hours).to.equal(48);
     });
   });
 }
