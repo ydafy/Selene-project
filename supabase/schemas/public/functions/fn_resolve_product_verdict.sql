@@ -20,7 +20,7 @@ DECLARE
   v_seller_id UUID;
   v_product_name TEXT;
   v_audit_id UUID;
-  v_event_kind TEXT;
+  v_event_kind public.notification_event_kind;
   v_notif_title TEXT;
   v_notif_msg TEXT;
   v_notif_type TEXT;

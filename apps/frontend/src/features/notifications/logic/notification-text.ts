@@ -71,7 +71,7 @@ export function getNotificationText(
   const resolver = identity ? resolvers[identity.kind] : undefined;
   return (
     resolver?.(notification.event_payload, t, formatAmount) ?? {
-      title: notification.title,
+      title: notification.title ?? '',
       message: notification.message,
     }
   );

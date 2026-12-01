@@ -427,7 +427,7 @@ select is(
   'PRODUCT_REJECT|' || (select id from pg_temp.first_attempt)::text,
   'the rejection audit row names the attempt');
 select is(
-  (select string_agg(n.event_kind, ',') from public.notifications n
+  (select string_agg(n.event_kind::text, ',') from public.notifications n
    where n.user_id = pg_temp.mu(79001) and n.event_payload->>'product_id' = pg_temp.mu(79101)::text),
   'product.rejected', 'the seller gets the rejection notice');
 
@@ -509,7 +509,7 @@ select is(
    where a.target_id = pg_temp.mu(79101) and a.action_type = 'PRODUCT_APPROVE'),
   (select id from pg_temp.second_attempt)::text, 'the approval audit row names the attempt');
 select is(
-  (select string_agg(n.event_kind, ',' order by n.event_kind) from public.notifications n
+  (select string_agg(n.event_kind::text, ',' order by n.event_kind::text) from public.notifications n
    where n.user_id = pg_temp.mu(79001) and n.event_payload->>'product_id' = pg_temp.mu(79101)::text),
   'product.approved_with_note,product.rejected', 'the seller gets the approval notice');
 select is(pg_temp.attempts(79101), 'rejected,approved', 'both decisions are kept');

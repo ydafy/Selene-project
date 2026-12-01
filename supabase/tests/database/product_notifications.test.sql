@@ -47,7 +47,7 @@ $$;
 
 create function pg_temp.notes(p_kind text, p_product integer) returns bigint language sql as $$
   select count(*) from public.notifications
-  where event_kind = p_kind and event_payload ->> 'product_id' = pg_temp.mu(p_product)::text
+  where event_kind::text = p_kind and event_payload ->> 'product_id' = pg_temp.mu(p_product)::text
 $$;
 
 create function pg_temp.note(p_key text, p_user integer) returns jsonb language sql as $$

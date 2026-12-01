@@ -29,7 +29,7 @@ BEGIN
     type, title, message, action_path
   ) VALUES (
     v_buyer_id,
-    p_event_kind,
+    p_event_kind::public.notification_event_kind,
     p_event_kind || ':' || p_shipment_id::text,
     jsonb_build_object('order_id', v_order_id, 'shipment_id', p_shipment_id,
                        'recipient_role', 'buyer'),

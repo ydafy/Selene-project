@@ -34,6 +34,7 @@ export const pushRegistrar = createPushRegistrar({
     const { error } = await supabase.rpc('fn_register_push_token', {
       p_token: token,
       p_platform: platform,
+      p_locale: i18n.language === 'es' ? 'es' : 'en',
     });
     if (error) throw error;
   },

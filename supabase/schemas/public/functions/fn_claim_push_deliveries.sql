@@ -70,7 +70,7 @@ BEGIN
     RETURNING d.id, d.claim_token, d.channel, d.notification_id, d.push_token_id, d.user_id, due.skip_reason
   )
   SELECT upd.id, upd.claim_token, t.token, t.platform, upd.channel,
-         n.title, n.message, n.action_path, upd.notification_id, n.event_kind
+         n.title, n.message, n.action_path, upd.notification_id, n.event_kind::text
   FROM upd
   JOIN public.notifications n ON n.id = upd.notification_id
   JOIN public.push_tokens t ON t.id = upd.push_token_id

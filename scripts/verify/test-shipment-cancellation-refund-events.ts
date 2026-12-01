@@ -708,14 +708,11 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     },
   ],
   [
-    'V8 the notification catalogue is the one the declarative schema defines and includes shipment.refund_failed',
+    'V8 the notification_event_kind enum is the one the declarative schema defines and includes shipment.refund_failed',
     async (tx) => {
       const [row] =
-        await tx`SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
-        WHERE conname = 'notifications_event_kind_catalogue_chk'`;
-      const kinds = [...(row.def as string).matchAll(/'([a-z_.]+)'::text/g)]
-        .map((m) => m[1])
-        .sort();
+        await tx`SELECT enum_range(NULL::public.notification_event_kind)::text[] AS kinds`;
+      const kinds = [...(row.kinds as string[])].sort();
       assert.deepEqual(kinds, latestCatalogueKinds().sort());
       assert.ok(kinds.includes('shipment.refund_failed'));
       await rejects(
@@ -724,7 +721,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
           sp,
         ) => sp`INSERT INTO public.notifications (user_id, event_kind, source_event_key, event_payload, type, title, message)
           VALUES (${ids.buyer}, 'shipment.unknown', 'shipment.unknown:1', '{}'::jsonb, 'info', 't', 'm')`,
-        'notifications_event_kind_catalogue_chk',
+        'notification_event_kind',
       );
     },
   ],
@@ -753,11 +750,8 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
   ],
 ];
 
-// The catalogue grows with every notification kind: read it from the newest migration (not
-// archive/) that adds the constraint, so this case does not need an edit per new kind.
-// The declarative schema is the source of truth for the catalogue. Reading the
-// newest migration broke twice (#20, #349) because each generator writes the
-// constraint in another shape.
+// The declarative schema is the source of truth for the event kinds: the enum
+// public.notification_event_kind is the one list of notification kinds (#652).
 function latestCatalogueKinds(): string[] {
   const file = join(
     import.meta.dir,
@@ -766,17 +760,17 @@ function latestCatalogueKinds(): string[] {
     'supabase',
     'schemas',
     'public',
-    'tables',
-    'notifications.sql',
+    'types',
+    'notification_event_kind.sql',
   );
   const definition =
-    /CONSTRAINT "notifications_event_kind_catalogue_chk"([\s\S]*?)CONSTRAINT "/;
+    /CREATE TYPE "public"\."notification_event_kind" AS ENUM \(([\s\S]*?)\);/;
   const match = definition.exec(readFileSync(file, 'utf8'));
   if (!match)
     throw new Error(
-      'supabase/schemas/public/tables/notifications.sql does not define notifications_event_kind_catalogue_chk',
+      'supabase/schemas/public/types/notification_event_kind.sql does not define the notification_event_kind enum',
     );
-  return [...match[1].matchAll(/'([a-z_.]+)'::text/g)].map((kind) => kind[1]);
+  return [...match[1].matchAll(/'([a-z_.]+)'/g)].map((kind) => kind[1]);
 }
 
 async function run() {

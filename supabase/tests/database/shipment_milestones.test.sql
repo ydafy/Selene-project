@@ -42,7 +42,7 @@ $$;
 -- user|kind|key|payload|type|title|message|link.
 create function pg_temp.notices(p_ship integer) returns text language sql as $$
   select coalesce(string_agg(concat_ws('|', user_id, event_kind, source_event_key, event_payload::text, type, title,
-    message, action_path), E'\n' order by event_kind), '')
+    message, action_path), E'\n' order by event_kind::text), '')
   from public.notifications
   where event_kind in ('shipment.in_transit', 'shipment.delivered')
     and event_payload ->> 'shipment_id' = pg_temp.mu(p_ship)::text
@@ -110,8 +110,8 @@ select is((select count(*) from public.notifications
 
 -- 4. Push policy ---------------------------------------------------------------------------------
 select results_eq(
-  $$select event_kind, recipient_role, channel from public.push_event_policy
-    where event_kind in ('shipment.in_transit', 'shipment.delivered') order by event_kind$$,
+  $$select event_kind::text, recipient_role, channel from public.push_event_policy
+    where event_kind in ('shipment.in_transit', 'shipment.delivered') order by event_kind::text$$,
   $$values ('shipment.delivered', 'buyer', 'orders'), ('shipment.in_transit', 'buyer', 'orders')$$,
   'push: both milestone kinds are pushed to the buyer only, on the orders channel');
 

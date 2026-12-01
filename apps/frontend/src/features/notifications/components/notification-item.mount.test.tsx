@@ -124,7 +124,7 @@ if (process.env.SELENE_NOTIFICATION_MOUNT_CHILD !== 'item') {
       'product.rejected',
       'product.approved',
       'dispute.verdict',
-    ]) {
+    ] as const) {
       const typed = {
         ...notification,
         event_kind: kind,

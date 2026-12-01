@@ -19,7 +19,7 @@ $$;
 create function pg_temp.typed(p_n integer, p_user integer, p_kind text, p_payload jsonb) returns uuid language sql as $$
   insert into public.notifications (id, user_id, type, title, message, action_path, event_kind, source_event_key, event_payload)
   values (pg_temp.mu(p_n), pg_temp.mu(p_user), 'info', 'Title ' || p_n, 'Message ' || p_n, '/p/' || p_n,
-    p_kind, 't13-' || p_n, p_payload)
+    p_kind::public.notification_event_kind, 't13-' || p_n, p_payload)
   returning id
 $$;
 -- The deliveries of notification mu(p_n): 'token:channel' sorted.
@@ -59,7 +59,7 @@ delete from public.push_deliveries;
 
 -- 1. push_event_policy ------------------------------------------------------
 select is(
-  (select string_agg(event_kind || '/' || recipient_role || '/' || channel, ',' order by event_kind, recipient_role)
+  (select string_agg(event_kind || '/' || recipient_role || '/' || channel, ',' order by event_kind::text, recipient_role)
    from public.push_event_policy),
   'dispute.opened/seller/orders,dispute.verdict/buyer/orders,dispute.verdict/seller/orders,'
   || 'order.payment_confirmed/seller/orders,product.approved/seller/orders,'

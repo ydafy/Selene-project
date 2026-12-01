@@ -48,7 +48,7 @@ insert into expected_grants values
   ('authenticated', 'public.fn_get_shipment_cancellation_summary(uuid)'),
   ('authenticated', 'public.fn_lock_product(uuid, uuid)'),
   ('authenticated', 'public.fn_product_seller_payment_readiness(uuid[])'),
-  ('authenticated', 'public.fn_register_push_token(text, text)'),
+  ('authenticated', 'public.fn_register_push_token(text, text, text)'),
   ('authenticated', 'public.fn_resolve_product_verdict(uuid, uuid, text, text, text)'),
   ('authenticated', 'public.fn_seller_submit_return_evidence(uuid, text[], text)'),
   ('authenticated', 'public.fn_submit_product_verification(uuid, text[], text[], integer)'),
