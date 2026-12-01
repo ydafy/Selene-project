@@ -5,11 +5,13 @@
 -- product.interest: the seller hears at 1, 5, 10 and 25 favorites while the
 -- listing cannot be bought yet (fn_notify_product_interest,
 -- trg_product_interest_on_favorite).
+-- Both notices are event-only (#652): title and message are NULL and the
+-- payload carries every value the app and push render.
 -- fn_product_seller_payment_readiness: whether a live verified listing's seller
 -- can be paid.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(44);
+select plan(46);
 \ir ../fixtures/money.psql
 
 -- A seller whose Connect state is set directly; each one breaks one rule.
@@ -80,6 +82,16 @@ select pg_temp.seller(7606, 'acct_t6_6', 'complete', 'active');
 select pg_temp.seller(7607, 'acct_t6_7', 'rejected', 'active');
 select pg_temp.money_user(n) from generate_series(7611, 7640) as n;
 
+-- Push tokens for buyer 7611 and seller 7601: their notices must still fan out.
+insert into public.push_tokens (user_id, token, platform)
+values (pg_temp.mu(7611), 'ExponentPushToken[t2-7611]', 'ios'),
+  (pg_temp.mu(7601), 'ExponentPushToken[t2-7601]', 'ios');
+create function pg_temp.pushes(p_key text, p_user integer) returns bigint language sql as $$
+  select count(*) from public.push_deliveries d
+  join public.notifications n on n.id = d.notification_id
+  where n.source_event_key = p_key and n.user_id = pg_temp.mu(p_user)
+$$;
+
 -- product.available: the verify trigger
 
 select pg_temp.listing(7701, 7601, 'pending_verification');
@@ -91,11 +103,14 @@ select is(pg_temp.notes('product.available', 7701), 2::bigint,
 select is((select count(*) from public.notifications where event_kind = 'product.available' and user_id = pg_temp.mu(7601)),
   0::bigint, 'the seller never gets product.available, even with a favorite on the listing');
 select is(pg_temp.note('product.available:' || pg_temp.mu(7701), 7611),
-  jsonb_build_object('title', '¡Ya puedes comprarlo!', 'message', 'Test GPU ya está disponible en Selene.',
+  jsonb_build_object('title', null, 'message', null,
     'type', 'success', 'read', false, 'action_path', '/product/' || pg_temp.mu(7701),
-    'payload', jsonb_build_object('product_id', pg_temp.mu(7701), 'recipient_role', 'buyer'),
+    'payload', jsonb_build_object('product_id', pg_temp.mu(7701), 'product_name', 'Test GPU',
+      'recipient_role', 'buyer'),
     'kind', 'product.available'),
-  'the buyer notice has the copy, link, type and payload');
+  'the buyer notice is event-only: no text, with the link, type and payload');
+select is(pg_temp.pushes('product.available:' || pg_temp.mu(7701), 7611), 1::bigint,
+  'the event-only buyer notice still enqueues a push delivery');
 
 update public.products set status = 'in_review' where id = pg_temp.mu(7701);
 select lives_ok($$ update public.products set status = 'verified' where id = pg_temp.mu(7701) $$,
@@ -158,22 +173,24 @@ select is(pg_temp.notes('product.available', 7717), 0::bigint,
 select pg_temp.listing(7721, 7601, 'pending_verification');
 select pg_temp.fav(7611, 7721);
 select is(pg_temp.note('product.interest:' || pg_temp.mu(7721) || ':1', 7601),
-  jsonb_build_object('title', 'Tu producto genera interés',
-    'message', 'Alguien guardó tu Test GPU en favoritos. Envía tus pruebas para empezar a venderlo.',
+  jsonb_build_object('title', null, 'message', null,
     'type', 'info', 'read', false, 'action_path', '/verify/' || pg_temp.mu(7721),
-    'payload', jsonb_build_object('product_id', pg_temp.mu(7721), 'recipient_role', 'seller', 'milestone', 1),
+    'payload', jsonb_build_object('product_id', pg_temp.mu(7721), 'product_name', 'Test GPU',
+      'recipient_role', 'seller', 'milestone', 1, 'next_step', 'send_evidence'),
     'kind', 'product.interest'),
-  'the first favorite of a pending_verification listing sends the seller the milestone 1 notice');
+  'the first favorite of a pending_verification listing sends the seller the event-only milestone 1 notice');
+select is(pg_temp.pushes('product.interest:' || pg_temp.mu(7721) || ':1', 7601), 1::bigint,
+  'the event-only seller notice still enqueues a push delivery');
 
 select pg_temp.fav(7601, 7721), pg_temp.fav(7612, 7721), pg_temp.fav(7613, 7721), pg_temp.fav(7614, 7721);
 select is(pg_temp.milestones(7721), '1', 'four buyers plus the seller''s own favorite do not reach milestone 5');
 
 select pg_temp.fav(7615, 7721);
 select is(pg_temp.note('product.interest:' || pg_temp.mu(7721) || ':5', 7601),
-  jsonb_build_object('title', '¡Ya son 5 personas interesadas!',
-    'message', '5 personas guardaron tu Test GPU en favoritos. Envía tus pruebas para empezar a venderlo.',
+  jsonb_build_object('title', null, 'message', null,
     'type', 'info', 'read', false, 'action_path', '/verify/' || pg_temp.mu(7721),
-    'payload', jsonb_build_object('product_id', pg_temp.mu(7721), 'recipient_role', 'seller', 'milestone', 5),
+    'payload', jsonb_build_object('product_id', pg_temp.mu(7721), 'product_name', 'Test GPU',
+      'recipient_role', 'seller', 'milestone', 5, 'next_step', 'send_evidence'),
     'kind', 'product.interest'),
   'the fifth buyer sends the milestone 5 notice');
 
@@ -189,22 +206,22 @@ insert into public.favorites (user_id, product_id)
 select pg_temp.mu(n), pg_temp.mu(7722) from generate_series(7623, 7636) as n;
 select is(pg_temp.milestones(7722), '10,25', 'reaching 26 favorites adds milestone 25');
 select is(pg_temp.note('product.interest:' || pg_temp.mu(7722) || ':10', 7601),
-  jsonb_build_object('title', '¡Ya son 10 personas interesadas!',
-    'message', '10 personas guardaron tu Test GPU en favoritos. Lo estamos revisando; te avisaremos al terminar.',
+  jsonb_build_object('title', null, 'message', null,
     'type', 'info', 'read', false, 'action_path', '/profile/listings',
-    'payload', jsonb_build_object('product_id', pg_temp.mu(7722), 'recipient_role', 'seller', 'milestone', 10),
+    'payload', jsonb_build_object('product_id', pg_temp.mu(7722), 'product_name', 'Test GPU',
+      'recipient_role', 'seller', 'milestone', 10, 'next_step', 'in_review'),
     'kind', 'product.interest'),
-  'an in_review listing links to the seller''s listings');
+  'an in_review listing links to the seller''s listings with next_step in_review');
 
 select pg_temp.listing(7723, 7602, 'verified');
 select pg_temp.fav(7611, 7723);
 select is(pg_temp.note('product.interest:' || pg_temp.mu(7723) || ':1', 7602),
-  jsonb_build_object('title', 'Tu producto genera interés',
-    'message', 'Alguien guardó tu Test GPU en favoritos. Activa tus pagos para poder venderlo.',
+  jsonb_build_object('title', null, 'message', null,
     'type', 'info', 'read', false, 'action_path', '/sell/onboarding',
-    'payload', jsonb_build_object('product_id', pg_temp.mu(7723), 'recipient_role', 'seller', 'milestone', 1),
+    'payload', jsonb_build_object('product_id', pg_temp.mu(7723), 'product_name', 'Test GPU',
+      'recipient_role', 'seller', 'milestone', 1, 'next_step', 'activate_payments'),
     'kind', 'product.interest'),
-  'a verified listing of a seller without a Stripe account links to onboarding');
+  'a verified listing of a seller without a Stripe account links to onboarding with next_step activate_payments');
 
 select pg_temp.listing(7724, 7607, 'verified');
 select pg_temp.listing(7725, 7604, 'verified');

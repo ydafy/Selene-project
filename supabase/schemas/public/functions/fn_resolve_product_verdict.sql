@@ -21,8 +21,7 @@ DECLARE
   v_product_name TEXT;
   v_audit_id UUID;
   v_event_kind public.notification_event_kind;
-  v_notif_title TEXT;
-  v_notif_msg TEXT;
+  v_payload JSONB;
   v_notif_type TEXT;
   v_action_path TEXT;
 BEGIN
@@ -129,24 +128,27 @@ BEGIN
   )
   RETURNING id INTO v_audit_id;
 
-  -- 8. Resolver textos dinámicos de la Notificación para el vendedor
+  -- 8. Event-only seller notice (#652): the app and push render the text from
+  -- event_kind and event_payload; the payload freezes the name and the note.
+  v_payload := jsonb_build_object(
+    'product_id', p_product_id,
+    'product_name', v_product_name,
+    'recipient_role', 'seller'
+  );
   IF p_verdict = 'REJECT' THEN
-    v_notif_title := 'Producto Rechazado';
     v_event_kind := 'product.rejected';
     v_notif_type := 'error';
-    v_notif_msg := 'Tu producto "' || v_product_name || '" ha sido rechazado. Motivo: ' || COALESCE(trim(p_public_note), 'No especificado por el administrador.');
+    v_payload := v_payload || jsonb_build_object('note', NULLIF(trim(p_public_note), ''));
     v_action_path := '/verify/' || p_product_id::text;
   ELSE
-    v_notif_title := 'Producto Verificado';
     v_action_path := '/product/' || p_product_id::text;
     IF p_public_note IS NOT NULL AND trim(p_public_note) <> '' THEN
       v_event_kind := 'product.approved_with_note';
       v_notif_type := 'warning';
-      v_notif_msg := '¡Listo! Tu producto "' || v_product_name || '" ya está a la venta. Nota del administrador: ' || trim(p_public_note);
+      v_payload := v_payload || jsonb_build_object('note', trim(p_public_note));
     ELSE
       v_event_kind := 'product.approved';
       v_notif_type := 'success';
-      v_notif_msg := '¡Felicidades! Tu producto "' || v_product_name || '" ha sido aprobado por moderación.';
     END IF;
   END IF;
 
@@ -158,9 +160,9 @@ BEGIN
     v_seller_id,
     v_event_kind,
     v_event_kind || ':' || p_product_id::text || ':' || v_audit_id::text,
-    jsonb_build_object('product_id', p_product_id, 'recipient_role', 'seller'),
-    v_notif_title,
-    v_notif_msg,
+    v_payload,
+    NULL,
+    NULL,
     v_notif_type,
     false,
     v_action_path

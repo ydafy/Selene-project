@@ -15,9 +15,9 @@ BEGIN
     f.user_id,
     'product.available',
     'product.available:' || p.id::text,
-    jsonb_build_object('product_id', p.id, 'recipient_role', 'buyer'),
-    '¡Ya puedes comprarlo!',
-    p.name || ' ya está disponible en Selene.',
+    jsonb_build_object('product_id', p.id, 'product_name', p.name, 'recipient_role', 'buyer'),
+    NULL,
+    NULL,
     'success',
     false,
     '/product/' || p.id::text
