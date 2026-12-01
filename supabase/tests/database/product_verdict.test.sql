@@ -11,9 +11,11 @@
 -- another verdict on it is refused. A refusal changes nothing. The notice is
 -- event-only (#652): title and message are NULL, the payload carries the
 -- product name and the public note, and it still enqueues a push delivery.
+-- A public note is trimmed of all whitespace at both ends (spaces, tabs,
+-- newlines), like JavaScript trim(), so a whitespace-only note counts as none.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(53);
+select plan(59);
 
 \ir ../fixtures/money.psql
 
@@ -145,6 +147,8 @@ select pg_temp.listing(5130, 'in_review', 5101, interval '1 minute');
 select pg_temp.listing(5131, 'in_review', 5101, interval '1 minute');
 select pg_temp.listing(5132, 'pending_verification', 5101, interval '1 minute');
 select pg_temp.listing(5133, 'in_review', null, null, false);
+select pg_temp.listing(5135, 'in_review', 5101, interval '1 minute');
+select pg_temp.listing(5136, 'in_review', 5101, interval '1 minute');
 -- 5134: a rejected first attempt pg_temp.mu(7134) and a newer open attempt
 -- pg_temp.mu(6134) locked by admin 5101.
 select pg_temp.listing(5134, 'in_review', 5101, interval '1 minute');
@@ -221,6 +225,9 @@ select throws_ok(
 select throws_ok(
   format($$select public.fn_resolve_product_verdict(%L, %L, 'REJECT', '   ', 'Private note')$$, pg_temp.mu(5132), pg_temp.mu(6132)),
   'P0001', 'REJECTION_NOTE_REQUIRED', 'REJECT with a blank public note is refused');
+select throws_ok(
+  format($$select public.fn_resolve_product_verdict(%L, %L, 'REJECT', E'\t\n \r\n\t', 'Private note')$$, pg_temp.mu(5132), pg_temp.mu(6132)),
+  'P0001', 'REJECTION_NOTE_REQUIRED', 'REJECT with a public note of only tabs and newlines is refused');
 reset role;
 select ok(pg_temp.unchanged(5132), 'a refused rejection without a note writes nothing');
 
@@ -354,11 +361,29 @@ select is(pg_temp.notice_row(5131),
     || pg_temp.mu(5131)::text || '|read:false|' || pg_temp.payload(5131, 'Serial number missing') || '|key_ok:true',
   'REJECT sends the seller an event-only product.rejected notice with the trimmed reason, pointing at the verification screen');
 
+-- Whitespace beyond spaces: tabs and newlines are trimmed like spaces ----------
+set local role authenticated;
+select is(public.fn_resolve_product_verdict(pg_temp.mu(5135), pg_temp.mu(6135), 'APPROVE', E'\t\n \r\n\t'), true,
+  'APPROVE with a public note of only tabs and newlines returns true');
+select is(public.fn_resolve_product_verdict(pg_temp.mu(5136), pg_temp.mu(6136), 'APPROVE', E'\n\tCheck the fan\t\r\n'), true,
+  'APPROVE with a public note wrapped in tabs and newlines returns true');
+reset role;
+select is(pg_temp.notice_row(5135),
+  pg_temp.mu(5102)::text || '|product.approved|success|<null>|<null>|/product/'
+    || pg_temp.mu(5135)::text || '|read:false|' || pg_temp.payload(5135, null, false) || '|key_ok:true',
+  'APPROVE with a tab and newline note sends product.approved without a note key');
+select is(pg_temp.attempt(5135), 'approved|' || pg_temp.mu(5101)::text || '|true|-|-',
+  'APPROVE with a tab and newline note stores no public note on the attempt');
+select is(pg_temp.notice_row(5136),
+  pg_temp.mu(5102)::text || '|product.approved_with_note|warning|<null>|<null>|/product/'
+    || pg_temp.mu(5136)::text || '|read:false|' || pg_temp.payload(5136, 'Check the fan') || '|key_ok:true',
+  'APPROVE with a note wrapped in tabs and newlines sends product.approved_with_note with the trimmed note');
+
 -- Push fan-out still runs for event-only notices --------------------------------
 select is(
   (select count(*) from public.notifications n where n.user_id = pg_temp.mu(5102)
      and n.event_kind in ('product.approved', 'product.approved_with_note', 'product.rejected')),
-  6::bigint, 'six verdict notices reached the seller');
+  8::bigint, 'eight verdict notices reached the seller');
 select is(
   (select count(*) from public.notifications n where n.user_id = pg_temp.mu(5102)
      and n.event_kind in ('product.approved', 'product.approved_with_note', 'product.rejected')

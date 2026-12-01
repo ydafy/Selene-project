@@ -24,6 +24,9 @@ DECLARE
   v_payload JSONB;
   v_notif_type TEXT;
   v_action_path TEXT;
+  -- The public note without whitespace at both ends (spaces, tabs, newlines),
+  -- like JavaScript trim() in the notice renderers: '' when the note is blank.
+  v_public_note TEXT := regexp_replace(p_public_note, '^[[:space:]]+|[[:space:]]+$', '', 'g');
 BEGIN
   -- 1. Extraer ID del Administrador desde la sesión segura del JWT
   v_auth_user_id := (current_setting('request.jwt.claims', true)::json->>'sub')::UUID;
@@ -81,7 +84,7 @@ BEGIN
     RAISE EXCEPTION 'INVALID_VERDICT_VALUE';
   END IF;
 
-  IF p_verdict = 'REJECT' AND COALESCE(trim(p_public_note), '') = '' THEN
+  IF p_verdict = 'REJECT' AND COALESCE(v_public_note, '') = '' THEN
     RAISE EXCEPTION 'REJECTION_NOTE_REQUIRED';
   END IF;
 
@@ -99,7 +102,7 @@ BEGIN
                    ELSE 'approved'::public.product_verification_decision END,
       decided_by = v_auth_user_id,
       decided_at = now(),
-      public_note = NULLIF(trim(p_public_note), ''),
+      public_note = NULLIF(v_public_note, ''),
       private_note_id = v_private_note_id,
       locked_by = NULL,
       locked_at = NULL
@@ -121,7 +124,7 @@ BEGIN
     jsonb_build_object(
       'product_name', v_product_name,
       'seller_id', v_seller_id,
-      'admin_note', trim(p_public_note),
+      'admin_note', v_public_note,
       'verdict', p_verdict,
       'verification_id', v_verification_id
     )
@@ -138,14 +141,14 @@ BEGIN
   IF p_verdict = 'REJECT' THEN
     v_event_kind := 'product.rejected';
     v_notif_type := 'error';
-    v_payload := v_payload || jsonb_build_object('note', NULLIF(trim(p_public_note), ''));
+    v_payload := v_payload || jsonb_build_object('note', NULLIF(v_public_note, ''));
     v_action_path := '/verify/' || p_product_id::text;
   ELSE
     v_action_path := '/product/' || p_product_id::text;
-    IF p_public_note IS NOT NULL AND trim(p_public_note) <> '' THEN
+    IF v_public_note <> '' THEN
       v_event_kind := 'product.approved_with_note';
       v_notif_type := 'warning';
-      v_payload := v_payload || jsonb_build_object('note', trim(p_public_note));
+      v_payload := v_payload || jsonb_build_object('note', v_public_note);
     ELSE
       v_event_kind := 'product.approved';
       v_notif_type := 'success';
