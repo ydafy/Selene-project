@@ -18,14 +18,59 @@
     "return": "Return update",
     "shipment": "Shipment update"
   },
-  "payoutBlocked": {
-    "title": "We can't send you the payment for a sale",
-    "reminderTitle": "Your payment is still on hold",
-    "messages": {
-      "onboardingRejected": "Stripe rejected your payout account. Check your payment setup to receive {{amount}}.",
-      "onboardingPending": "Stripe needs more details about your payout account. Check your payment setup to receive {{amount}}.",
-      "payoutsDisabled": "Stripe paused payouts to your account. Check your payment setup to receive {{amount}}.",
-      "bankAccount": "There is a problem with your bank account. Check your payment setup to receive {{amount}}."
+  "fallbackTitle": "New notification",
+  "events": {
+    "hours_one": "{{count}} hour",
+    "hours_other": "{{count}} hours",
+    "productAvailable": {
+      "title": "You can buy it now!",
+      "body": "{{productName}} is now available on Selene."
+    },
+    "productInterest": {
+      "title_one": "Your product is getting interest",
+      "title_other": "{{count}} people are interested!",
+      "lead_one": "Someone saved your {{productName}} to their favorites.",
+      "lead_other": "{{count}} people saved your {{productName}} to their favorites.",
+      "nextStep": {
+        "send_evidence": "Send your evidence to start selling it.",
+        "in_review": "We're reviewing it; we'll let you know when we're done.",
+        "activate_payments": "Activate your payments to be able to sell it."
+      }
+    },
+    "productRejected": {
+      "title": "Product rejected",
+      "body": "Your product \"{{productName}}\" was rejected. Reason: {{note}}",
+      "noteMissing": "Not specified by the administrator."
+    },
+    "productApprovedWithNote": {
+      "title": "Product verified",
+      "body": "Done! Your product \"{{productName}}\" is now for sale. Note from the administrator: {{note}}"
+    },
+    "productApproved": {
+      "title": "Product verified",
+      "body": "Congratulations! Your product \"{{productName}}\" was approved by moderation."
+    },
+    "labelDeadline": {
+      "title": "Generate the label for your sale",
+      "body": "If you don't generate the label within {{hours}}, we'll cancel the sale and refund the buyer."
+    },
+    "inTransit": {
+      "title": "Your shipment is on its way",
+      "body": "The carrier has picked up a shipment from your order. You can track it from your order."
+    },
+    "delivered": {
+      "title": "Your shipment was delivered",
+      "body": "Check your products. You have {{hours}} from delivery to report a problem."
+    },
+    "payoutBlocked": {
+      "title": "We can't send you the payment for a sale",
+      "reminderTitle": "Your payment is still on hold",
+      "messages": {
+        "onboardingRejected": "Stripe rejected your payout account. Check your payment setup to receive {{amount}}.",
+        "onboardingPending": "Stripe needs more details about your payout account. Check your payment setup to receive {{amount}}.",
+        "payoutsDisabled": "Stripe paused payouts to your account. Check your payment setup to receive {{amount}}.",
+        "bankAccount": "There is a problem with your bank account. Check your payment setup to receive {{amount}}."
+      }
     }
   },
   "markAll": "Mark all as read",

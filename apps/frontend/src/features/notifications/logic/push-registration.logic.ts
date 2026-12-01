@@ -1,4 +1,10 @@
 export type PushPlatform = 'ios' | 'android';
+/** The languages push text is rendered in (`push_tokens.locale`). */
+export type PushLocale = 'en' | 'es';
+
+/** `es` for any Spanish language tag (`es`, `es-MX`), `en` for everything else. */
+export const toPushLocale = (language: string): PushLocale =>
+  /^es(?:[-_]|$)/i.test(language) ? 'es' : 'en';
 
 /** Small key-value store that survives an app restart. */
 type PushStorage = {
@@ -10,12 +16,18 @@ type PushStorage = {
 export type PushRegistrarDeps = {
   platform: string;
   getProjectId: () => string | undefined;
+  /** The app language; push text is rendered in it (#652). */
+  getLanguage: () => string;
   /** Android only. Must finish before any token is requested. */
   createChannels: () => Promise<void>;
   /** Reads the current permission; never prompts (the pre-prompt is T10). */
   hasPermission: () => Promise<boolean>;
   getExpoPushToken: (projectId: string) => Promise<string>;
-  registerToken: (token: string, platform: PushPlatform) => Promise<void>;
+  registerToken: (
+    token: string,
+    platform: PushPlatform,
+    locale: PushLocale,
+  ) => Promise<void>;
   unregisterToken: (token: string) => Promise<void>;
   storage: PushStorage;
   /**
@@ -30,6 +42,7 @@ export type PushRegistrarDeps = {
 const STEP_TIMEOUT_MS = 15000;
 const REGISTERED_KEY = 'push:registeredToken';
 const PENDING_KEY = 'push:pendingUnregister';
+const LOCALE_KEY = 'push:registeredLocale';
 
 const isPushPlatform = (platform: string): platform is PushPlatform =>
   platform === 'ios' || platform === 'android';
@@ -182,8 +195,10 @@ export const createPushRegistrar = (deps: PushRegistrarDeps) => {
       lastToken = token;
       await store(() => deps.storage.set(REGISTERED_KEY, token));
       registerUnanswered = true;
-      await limit(() => deps.registerToken(token, platform));
+      const locale = toPushLocale(deps.getLanguage());
+      await limit(() => deps.registerToken(token, platform, locale));
       registerUnanswered = false;
+      await store(() => deps.storage.set(LOCALE_KEY, locale));
       // The token now belongs to this account; a pending unregister of it
       // would remove that registration. Only while the session is this one.
       const stillSignedIn =
@@ -229,9 +244,20 @@ export const createPushRegistrar = (deps: PushRegistrarDeps) => {
         await store(() => deps.storage.remove(PENDING_KEY));
       }
       await store(() => deps.storage.remove(REGISTERED_KEY));
+      await store(() => deps.storage.remove(LOCALE_KEY));
     } catch (error) {
       deps.warn('[push] Unregister failed:', error);
     }
+  };
+
+  /**
+   * Registers again when the app language differs from the one last
+   * registered, so push text follows the language the app shows.
+   */
+  const syncLocale = async (userId: string | undefined): Promise<void> => {
+    const registered = await readStored(LOCALE_KEY);
+    if (registered === toPushLocale(deps.getLanguage())) return;
+    await register(userId);
   };
 
   /** The sign-out ended (success or failure); a continuing session registers again. */
@@ -239,5 +265,5 @@ export const createPushRegistrar = (deps: PushRegistrarDeps) => {
     signedOutUserId = undefined;
   };
 
-  return { register, unregister, signOutFinished };
+  return { register, unregister, signOutFinished, syncLocale };
 };

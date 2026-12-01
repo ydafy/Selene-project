@@ -25,16 +25,17 @@ const createChannels = async (): Promise<void> => {
 export const pushRegistrar = createPushRegistrar({
   platform: Platform.OS,
   getProjectId,
+  getLanguage: () => i18n.language,
   createChannels,
   hasPermission: async () =>
     (await Notifications.getPermissionsAsync()).granted,
   getExpoPushToken: async (projectId) =>
     (await Notifications.getExpoPushTokenAsync({ projectId })).data,
-  registerToken: async (token, platform) => {
+  registerToken: async (token, platform, locale) => {
     const { error } = await supabase.rpc('fn_register_push_token', {
       p_token: token,
       p_platform: platform,
-      p_locale: i18n.language === 'es' ? 'es' : 'en',
+      p_locale: locale,
     });
     if (error) throw error;
   },

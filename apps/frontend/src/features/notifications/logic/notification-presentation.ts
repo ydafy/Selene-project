@@ -1,4 +1,4 @@
-import type { Notification } from '@selene/types';
+import type { Enums, Notification } from '@selene/types';
 import type { MaterialDesignIconsIconName } from '@react-native-vector-icons/material-design-icons';
 
 type Presentation = {
@@ -16,6 +16,18 @@ type Presentation = {
     | 'shipment';
 };
 
+type CatalogueEntry = Partial<
+  Record<
+    'buyer' | 'seller',
+    readonly [
+      MaterialDesignIconsIconName,
+      Presentation['accent'],
+      Presentation['state'],
+    ]
+  >
+>;
+
+// Keyed by the database enum (#652): a new event kind without presentation fails typecheck.
 const catalogue = {
   'order.payment_confirmed': {
     buyer: ['cart-check', 'success', 'purchase'],
@@ -64,7 +76,7 @@ const catalogue = {
     seller: ['clock-alert-outline', 'primary', 'shipment'],
   },
   'shipment.payout_blocked': { seller: ['cash-lock', 'primary', 'sale'] },
-} as const;
+} as const satisfies Record<Enums<'notification_event_kind'>, CatalogueEntry>;
 
 // Only catalogue kind/role pairs with a stable source key qualify as typed events.
 export function getVerifiedEventIdentity(
@@ -101,16 +113,7 @@ export function getNotificationPresentation(
 ): Presentation {
   const identity = getVerifiedEventIdentity(notification);
   if (identity) {
-    const entry = catalogue[identity.kind] as Partial<
-      Record<
-        'buyer' | 'seller',
-        readonly [
-          MaterialDesignIconsIconName,
-          Presentation['accent'],
-          Presentation['state'],
-        ]
-      >
-    >;
+    const entry: CatalogueEntry = catalogue[identity.kind];
     const match = entry[identity.role]!;
     return { icon: match[0], accent: match[1], state: match[2] };
   }
