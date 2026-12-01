@@ -36,8 +36,9 @@ CodeRabbit's 14-day Advanced trial ended on 2026-11-29. The repository is now on
 | T2  | S6    | inline | ~60        |        |
 | T3  | S5    | parent | 0 (API)    |        |
 | T4  | S7    | parent | 0          |        |
+| T5  | S4    | worker | ~250       |        |
 
-T1 changes CI (high-risk item 5): its own commit, an independent verifier, and its native review before T2 lands on top of it. T3 runs after the pull request merges, because the ruleset must not require a check that `main` does not run yet.
+T1 and T5 change CI (high-risk item 5): each gets its own commit, an independent verifier, and its native review before T2 lands on top of it. T3 runs after the pull request merges, because the ruleset must not require a check that `main` does not run yet.
 
 ## Log
 
@@ -86,3 +87,10 @@ T1 changes CI (high-risk item 5): its own commit, an independent verifier, and i
   - Answered, not changed: identical edits moved to another place keep the patch id because of `-U0`, chosen so base edits near the pull request's lines need no new review (`gate.ts:230`). The auto-merge step depends on T3, which runs right after this pull request merges (`docs/worktrees.md:97`).
   - Follow-up issue: a gate run still running when CodeRabbit finishes is never re-run (workflow line 95, L12 R3-001 and R4-001). It fails closed.
   - Commits `709ee02b` and `ca76872b`. Native reviews approved both (lineages review-db21d25cf4c1a85e and review-416f14405eb0d863); the second applies three advisory findings of the first and the verifier's A1 (a review that started before a base change and finished after it). The independent verifier passed V1-V6 on `709ee02b`.
+- L15 (CodeRabbit's second review of #776, on `b9f76ef6`, 2026-12-01): the gate passed and CI was green, with 9 inline comments and 1 outside the diff. The maintainer chose, verbatim: "Una vuelta más y mergear" (fix what fails open and the quick ones, one native review, one more `@coderabbitai review`; what comes back and does not fail open goes to issues, then merge). T5 covers the gate changes:
+  - G1 (fail open, `gate.ts:159` and `gate.ts:509`): the base can take in part of a reviewed commit's history after the review, for example a merge into `main` of a pull request that shares commits with this one. The merge base then moves forward, and the recomputed diff can include a change the review never saw (a revert inside the pull request). A completed review of commit X that started at time S no longer counts when `git merge-base <T> X` differs from `git merge-base <base> X`, where T is the newest first-parent commit of the base committed before S (`git rev-list -1 --first-parent --before=<S> <base>`). With no such T, or no start time, the review does not count. A retarget or force push stays covered by `baseChangedAt`.
+  - G2 (fail open, `gate.ts:469`): two pull requests can share a head commit with different bases, and the check runs of that commit hold both reviews. A completed review counts only when its summary links this pull request (`/pull/<number>?` or `/pull/<number>)` in the CodeRabbit link of the summary). A summary without that link does not count. The check run's `pull_requests` field does not tell them apart, because GitHub lists every pull request with that head.
+  - G3 (fail safe, `gate.ts:463`): a dropped exclusion makes a review stale only when it matches a path in the reviewed commit's diff against its merge base, matched by Git itself (`git diff --name-only <merge base> <sha> -- ':(glob)<pattern>'`).
+  - G4 (fail safe, `gate.ts:395`): the labels are read only for a critical pull request; a non-critical pull request makes no API call.
+  - G5 (fail safe, `gate.ts:500`): older commits are read newest first, and the reading stops as soon as one of them has a review that covers the head's patch id.
+  - Answered, not changed: more than 100 CodeRabbit check runs on one commit (outside the diff, `gate.ts:469`) does not happen and fails closed. Docs (`docs/worktrees.md:87`, an excluded-only change and fork pull requests) and the backlog in L12 (`odd/tasks`, line 79) are fixed inline.
