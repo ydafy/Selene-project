@@ -32,13 +32,15 @@ BEGIN
     p_event_kind::public.notification_event_kind,
     p_event_kind || ':' || p_shipment_id::text,
     jsonb_build_object('order_id', v_order_id, 'shipment_id', p_shipment_id,
-                       'recipient_role', 'buyer'),
+                       'recipient_role', 'buyer')
+      -- The buyer's report window: fn_open_shipment_dispute refuses a dispute
+      -- 48 hours after delivery (a constant there, not a system setting).
+      || CASE WHEN p_event_kind = 'shipment.delivered'
+              THEN jsonb_build_object('report_window_hours', 48)
+              ELSE '{}'::jsonb END,
     CASE WHEN p_event_kind = 'shipment.in_transit' THEN 'info' ELSE 'success' END,
-    CASE WHEN p_event_kind = 'shipment.in_transit' THEN 'Tu envío va en camino'
-         ELSE 'Tu envío fue entregado' END,
-    CASE WHEN p_event_kind = 'shipment.in_transit'
-         THEN 'La paquetería ya lleva un envío de tu pedido. Puedes seguirlo desde tu pedido.'
-         ELSE 'Revisa tus productos. Tienes 48 horas desde la entrega para reportar un problema.' END,
+    NULL,
+    NULL,
     '/profile/orders/' || v_order_id::text
       || COALESCE('?shipment_id=' || p_shipment_id::text, '')
   )

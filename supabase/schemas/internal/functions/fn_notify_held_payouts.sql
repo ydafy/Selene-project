@@ -98,15 +98,8 @@ BEGIN
           'is_reminder', v_is_reminder
         ),
         'warning',
-        CASE WHEN v_is_reminder THEN 'Tu pago sigue retenido' ELSE 'No podemos enviarte el pago de una venta' END,
-        CASE v_row.block_reason
-          WHEN 'onboarding_rejected' THEN 'Stripe rechazó tu cuenta de cobro.'
-          WHEN 'onboarding_pending' THEN 'Stripe necesita más datos de tu cuenta de cobro.'
-          WHEN 'payouts_disabled' THEN 'Stripe pausó los pagos a tu cuenta.'
-          ELSE 'Tu cuenta bancaria tiene un problema.'
-        END
-          || ' Revisa tu configuración de pagos para recibir $'
-          || to_char(v_row.release_amount_cents / 100.0, 'FM999,999,990.00') || ' MXN.',
+        NULL,
+        NULL,
         '/sell/onboarding'
       )
       ON CONFLICT (source_event_key, user_id) WHERE source_event_key IS NOT NULL DO NOTHING;
