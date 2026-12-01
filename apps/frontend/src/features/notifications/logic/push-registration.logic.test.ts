@@ -234,6 +234,42 @@ describe('createPushRegistrar locale', () => {
     expect(registered).toEqual(['en', 'es', 'en']);
   });
 
+  it('registers again when both removing and storing the registered language failed', async () => {
+    const language = { current: 'en' };
+    const registered: string[] = [];
+    const store = new Map<string, string>();
+    let failLocaleStorage = false;
+    const { registrar } = setup({
+      getLanguage: () => language.current,
+      registerToken: async (_token, _platform, locale) => {
+        registered.push(locale);
+      },
+      storage: {
+        get: async (key) => store.get(key) ?? null,
+        set: async (key, value) => {
+          if (failLocaleStorage && key === 'push:registeredLocale') {
+            throw new Error('disk full');
+          }
+          store.set(key, value);
+        },
+        remove: async (key) => {
+          if (failLocaleStorage && key === 'push:registeredLocale') {
+            throw new Error('disk full');
+          }
+          store.delete(key);
+        },
+      },
+    });
+    await registrar.register('user-1');
+    language.current = 'es';
+    failLocaleStorage = true;
+    await registrar.syncLocale('user-1');
+    failLocaleStorage = false;
+    language.current = 'en';
+    await registrar.syncLocale('user-1');
+    expect(registered).toEqual(['en', 'es', 'en']);
+  });
+
   it('survives a restart: the registered language is stored like the token', async () => {
     const language = { current: 'en' };
     const first = localeSetup(language);

@@ -126,12 +126,21 @@ export const createPushRegistrar = (deps: PushRegistrarDeps) => {
 
   // Storage trouble must never stop the token calls themselves.
   const store = async (work: () => Promise<unknown>): Promise<void> => {
+    await storeOk(work);
+  };
+  // Like store, and says whether the write went through.
+  const storeOk = async (work: () => Promise<unknown>): Promise<boolean> => {
     try {
       await limit(work);
+      return true;
     } catch (error) {
       deps.warn('[push] Storage failed:', error);
+      return false;
     }
   };
+  // False after a failed write of the locale marker: the stored value may be
+  // stale, so syncLocale must not trust it to skip a registration.
+  let localeMarkerTrusted = true;
 
   const readStored = async (key: string): Promise<string | null> => {
     try {
@@ -198,10 +207,16 @@ export const createPushRegistrar = (deps: PushRegistrarDeps) => {
       const locale = toPushLocale(deps.getLanguage());
       // Cleared first and stored only after the call succeeds: a failed call
       // or a failed write leaves no marker, so the next syncLocale registers.
-      await store(() => deps.storage.remove(LOCALE_KEY));
+      // When storage itself fails, the marker may be stale: syncLocale then
+      // registers whatever it reads, until a write succeeds.
+      localeMarkerTrusted = await storeOk(() =>
+        deps.storage.remove(LOCALE_KEY),
+      );
       await limit(() => deps.registerToken(token, platform, locale));
       registerUnanswered = false;
-      await store(() => deps.storage.set(LOCALE_KEY, locale));
+      localeMarkerTrusted = await storeOk(() =>
+        deps.storage.set(LOCALE_KEY, locale),
+      );
       // The token now belongs to this account; a pending unregister of it
       // would remove that registration. Only while the session is this one.
       const stillSignedIn =
@@ -262,7 +277,12 @@ export const createPushRegistrar = (deps: PushRegistrarDeps) => {
     // stores its locale only when it succeeds. runStep never rejects.
     await inFlight;
     const registered = await readStored(LOCALE_KEY);
-    if (registered === toPushLocale(deps.getLanguage())) return;
+    if (
+      localeMarkerTrusted &&
+      registered === toPushLocale(deps.getLanguage())
+    ) {
+      return;
+    }
     await register(userId);
   };
 
