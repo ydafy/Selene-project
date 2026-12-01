@@ -17,61 +17,11 @@ A finding is a bug or gap that is not part of the task. Open a GitHub issue with
 
 1. Search open and closed issues for a duplicate.
 2. Search for the open roadmap that owns it, as "Link an issue to its roadmap" below says.
-3. Open the issue with the "Finding" form (`.github/ISSUE_TEMPLATE/finding.yml`), using the `gentle-ai-issue-creation` skill.
-4. Write it so the maintainer understands it without the code open.
-5. Keep the form's `### Priority` and `### Area` headings with the exact option text. `.github/workflows/issue-labels.yml` sets the `priority:*` and `area:*` labels from them, so change a priority by editing the body, not the label.
+3. Open the issue with `bun run issue:new finding`, as "Open an issue" below says.
+4. Write it so the maintainer understands it without the code open, and fill "Done when" with the check or behavior that proves the fix.
+5. Pick the priority and area options of the form. `.github/workflows/issue-labels.yml` sets the `priority:*` and `area:*` labels from the `### Priority` and `### Area` headings of the body, so change a priority by editing the body, not the label.
 6. Decide whether it blocks the launch ("Go-live" below).
 7. Cite the issue number in the feature's `## Log`.
-
-If you open the issue from the command line, write the body to a file and pass the `finding` label:
-
-```bash
-gh issue create -R ydafy/Selene-project --label finding --title "[Finding] <short summary>" --body-file <file>
-```
-
-The body file uses the headings of `.github/ISSUE_TEMPLATE/finding.yml`. Under `### Priority` and `### Area`, keep exactly one line of the options below and delete the others:
-
-```markdown
-### What happens
-
-<The problem in plain words, as the user or the system sees it.>
-
-### Where
-
-<Screen, Edge Function, table, file and line.>
-
-### Why it matters
-
-<Who is affected and what breaks or could break.>
-
-### Priority
-
-Critical (money, data loss, or production broken)
-High (wrong behavior users will hit)
-Medium (edge case or degraded experience)
-Low (cleanup, tooling, docs)
-
-### Area
-
-Payments and payouts
-Orders and shipments
-Mobile app
-Admin web
-Edge Functions
-Database
-Dependencies and tooling
-Docs
-
-### Evidence
-
-<Logs, command output, query results, or steps to reproduce. Never paste secrets or personal data.>
-
-### Found while
-
-<Feature or branch in progress, e.g. odd/tasks/<feature>.md.>
-```
-
-If a heading is missing or has anything other than exactly one option line under it, the labeler leaves that label group unchanged and comments once on the issue with the valid options. Fix the body, and the labeler runs again on the edit.
 
 ## Go-live
 
@@ -93,7 +43,7 @@ An idea is a feature, tool, or process worth doing later, in the short, medium, 
 
 1. Search open and closed issues for a duplicate.
 2. Search for the open roadmap that owns it, as "Link an issue to its roadmap" below says.
-3. Open the issue with the "Idea" form (`.github/ISSUE_TEMPLATE/idea.yml`).
+3. Open the issue with `bun run issue:new idea`, as "Open an issue" below says.
 4. Fill "When to revisit".
 5. Tell the maintainer the issue number.
 6. Cite the issue number in the feature's `## Log`.
@@ -101,6 +51,37 @@ An idea is a feature, tool, or process worth doing later, in the short, medium, 
 An idea blocks the launch only when it fixes something that meets the "Go-live" rule; decide it the same way.
 
 Do not keep backlog lists in `odd/tasks/`.
+
+## Open an issue
+
+Open Findings, Ideas, and agent mistakes with `bun run issue:new`, never with `gh issue create` and a body written by hand. Hand-written bodies drifted from the forms, and the labeler could not label them (#797).
+
+1. Read the form in `.github/ISSUE_TEMPLATE/<form>.yml`: `finding`, `idea`, or `agent-mistake`.
+2. Write the answers to a JSON file outside the repository, keyed by each field's `id`. A dropdown answer is one option, copied exactly. Leave out an optional field you have nothing for.
+
+   ```json
+   {
+     "what": "The problem in plain words.",
+     "where": "supabase/schemas/public/functions/fn_example.sql:12",
+     "impact": "Who is affected and what breaks.",
+     "done-when": "The check that proves the fix.",
+     "priority": "Medium (edge case or degraded experience)",
+     "area": "Database",
+     "found-while": "odd/tasks/<feature>.md"
+   }
+   ```
+
+3. Check it with `--dry-run`, which prints the title, labels, and body without creating anything:
+
+   ```bash
+   bun run issue:new finding --title "<short summary>" --answers <file> --dry-run
+   ```
+
+4. Run the same command without `--dry-run`. It prints the new issue's URL.
+
+The command adds the form's title prefix (`[Finding] `) and labels, and writes one `### <label>` heading per field, in form order. Before calling `gh`, it refuses a missing required answer, a field the form does not have, and a dropdown answer that is not exactly one option, and it lists the valid options. If `gh` fails, check the issue list before you run it again, so you do not open the issue twice.
+
+If a Finding's body later loses a `### Priority` or `### Area` answer (an edit by hand), the labeler leaves that label group unchanged and comments once on the issue with the valid options. Fix the body, and the labeler runs again on the edit.
 
 ## Link an issue to its roadmap
 
@@ -129,7 +110,7 @@ Never attach a Finding or an Idea as a sub-issue of the roadmap. It is not a roa
 An agent mistake is something the maintainer corrected that no check, test, or type catches. Record it without asking first. The record is how `selene-engineering-principles` ("Encode repeated mistakes in structure") knows that a mistake happened twice. Record only mistakes the maintainer corrected, not what you noticed and fixed yourself.
 
 1. Search the open issues for the same mistake: `gh issue list --label agent-mistake --search <topic>`.
-2. If none matches, open an issue with the `agent-mistake` label. Write what the agent did, what the maintainer expected, and the evidence: a commit, a feature's `## Log` entry, or the session date.
+2. If none matches, open one with `bun run issue:new agent-mistake`, as "Open an issue" below says: what the agent did, what the maintainer expected, and the evidence (a commit, a feature's `## Log` entry, or the session date).
 3. If one matches, the mistake happened twice. Comment on that issue with the new evidence. Then propose a fix to the maintainer at the highest level that works: architecture, types, a guard or lint, a behavior test, and a rule in `AGENTS.md` or a skill only last.
 4. The PR that adds the fix says `Closes #N`.
 
