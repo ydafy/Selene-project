@@ -6,16 +6,26 @@ language: en-US
 reviews:
   profile: chill
   auto_review:
-    enabled: true
+    # CodeRabbit reviews only pull requests labeled `coderabbit`, whatever the
+    # plan or star count. The coderabbit-gate workflow adds the label to every
+    # pull request that changes a critical path (scripts/ci/coderabbit-gate.ts).
+    enabled: false
+    labels:
+      - coderabbit
+    # Only the first reviewed commit is reviewed on its own. After a fix, comment
+    # `@coderabbitai review` once.
+    auto_pause_after_reviewed_commits: 1
     drafts: false
     # Stacked PRs target the branch below them, not main; review every base branch.
     base_branches:
       - '.*'
-  # CodeRabbit is a required check on main: a review that errors must block the merge
-  # instead of ending neutral. Rate-limited reviews still pass; rerun with
-  # `@coderabbitai review`.
+  # A review that errors fails CodeRabbit's own check instead of ending neutral.
+  # A rate-limited or skipped review still passes that check, so the required
+  # check is coderabbit-gate, which waits for a completed review.
   fail_commit_status: true
   # Generated files, lockfiles, and HTML mockups: reviewing them is noise.
+  # coderabbit-gate reads the `!` entries too: changes only to these paths need
+  # no new review.
   path_filters:
     - '!packages/types/src/database.types.ts'
     - '!bun.lock'

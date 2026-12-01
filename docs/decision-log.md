@@ -405,3 +405,28 @@ If Selene does well and grows organically, we expect 20,000-60,000 registered us
 **Decision (maintainer, 2026-11-27):** All four crons move to Sunday at the same UTC times: the primaries at 14:17 and 14:47, the backups at 20:23 and 20:53. The backup check (`scripts/ci/scheduled-backup.ts`) is unchanged.
 
 **Consequence:** With the delays seen so far, the report arrives by Sunday night or early Monday, before the routine. The routine checks for a scheduled run since Sunday and starts a missing one by hand.
+
+## 2026-11-29: CodeRabbit Reviews Only Critical Pull Requests
+
+**Context:** CodeRabbit was set up on 2026-11-15 (#595) inside a 14-day Advanced trial that nobody had noticed. The trial ended on 2026-11-29. The repository then fell to CodeRabbit's free open-source plan (https://docs.coderabbit.ai/management/plans and `/management/rate-limits`, read on 2026-11-29):
+
+- A public repository with fewer than 10 stars gets no automatic reviews. Every review needs `@coderabbitai review`.
+- PR reviews are limited to 1 to 10 per developer per rolling hour, depending on star count. Every pull request here comes from the same GitHub account, so all sessions share one counter.
+- Every review that runs counts against that limit. Here only `@coderabbitai review` starts one: a push or an update-branch starts a review only while automatic reviews are on, and they are off under 10 stars and in `.coderabbit.yaml`.
+- A rate-limited or skipped review passes CodeRabbit's check by design, on every plan.
+
+The trial had hidden these limits: 81 pull requests opened between 2026-11-15 and 2026-11-29, 18 of them (20,465 changed lines) on 2026-11-16 alone. On #768 the required `CodeRabbit` check showed `skipping` and counted as passing, so any pull request could merge with no review at all (#769).
+
+The repository is public because CodeRabbit's free plan reviews public repositories only. On a private repository it writes summaries, and reviews need a paid plan. GitHub Actions minutes are also free for public repositories.
+
+**Decision (maintainer, 2026-11-29):**
+
+- CodeRabbit reviews only critical pull requests: those that change a path listed in `CRITICAL_PATHS` in `scripts/ci/coderabbit-gate.ts`. That covers all of `supabase/`, every `AGENTS.md`, Selene's own skills, `docs/go-live.md`, `docs/findings.md`, `docs/conventions.md`, `.github/`, `.coderabbit.yaml`, the Git hooks, `package.json` files, `bun.lock`, `bunfig.toml`, `scripts/ci/` and `scripts/guards/`. A Markdown file that agents or the maintainer follow is as critical as money code.
+- `.coderabbit.yaml` turns automatic reviews off and reviews a pull request only when it has the label `coderabbit`. It sets `auto_pause_after_reviewed_commits: 1`, so after the first review a fix needs one `@coderabbitai review`.
+- The workflow `coderabbit-gate` adds the label to every critical pull request. Its check `coderabbit-gate` replaces `CodeRabbit` in the required checks of `main`. It fails a critical pull request until a completed CodeRabbit review covers its current changes. A base-branch merge such as `gh pr update-branch` needs no new review, because the gate compares the pull request's own diff. A non-critical pull request passes at once.
+- CI and the native review still check every pull request. CodeRabbit adds a second reviewer where a mistake costs the most.
+- CodeRabbit should read its configuration from `main` (**Configuration source**: Custom, `main`), so a pull request cannot change which files its own review covers. On 2026-11-29 the CodeRabbit web app refused the change: "Only your CodeRabbit organization admins can change the configuration source". The maintainer owns the account, so their role on the **Subscription** page is the first thing to check. Until the change is made, the source stays **Auto**. A pull request's own `.coderabbit.yaml` then applies to its review, which is the same known limit as the one below.
+- A change only to `path_filters` exclusions, such as a `bun.lock`-only pull request, passes the gate with no CodeRabbit review. `bun audit` and the dependency routine cover lockfiles.
+- Known limit: a pull request runs its own copy of the workflow and the gate script, so a pull request that edits them can make the check pass. Both paths are critical, so the native review and the maintainer see every change to them. Closing this needs a workflow that runs from `main` and posts the result, which costs more than the risk for a repository where only the maintainer and the maintainer's agents open pull requests.
+
+**Consequence:** This supersedes the CodeRabbit parts of "2026-11-15: CodeRabbit Reviews Every Pull Request Before It Merges" and "2026-11-17: Merge With Auto-Merge After CodeRabbit Reports". The rule to read every review body before merging still holds, as does "2026-11-17: Unresolved Review Threads Block the Merge". When several sessions finish critical pull requests at once, they wait for capacity; `@coderabbitai rate limit` shows when the next review is available. A paid plan (Essentials, USD 24 per developer per month, billed yearly) raises the limit but keeps the gate, because a rate-limited review still passes CodeRabbit's own check.
