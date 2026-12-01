@@ -142,7 +142,7 @@ export function coveringReviews(state: GateState): {
     if (!linksPullRequest(run, state.pr))
       notes.set(
         sha,
-        `CodeRabbit's review on ${sha} is for another pull request`,
+        `CodeRabbit's review on ${sha} does not link this pull request`,
       );
     else if (state.absorbedReviews?.includes(run.id))
       notes.set(
@@ -489,30 +489,51 @@ function readReviews(
     return found.exitCode === 0 ? found.stdout.trim() : null;
   };
   // An exclusion the base added since only narrows what needs a review, and a
-  // dropped one matters only when it matches a path the commit changed.
+  // dropped one matters only when it may match a path the commit changed.
+  // CodeRabbit's glob dialect is not Git's, so a pattern counts as matching
+  // when any reading matches: Git's glob, Bun's (with braces), Bun's on the
+  // file name alone for a pattern without a folder, or extglob groups Git
+  // cannot read at all.
   const isStale = (sha: string) => {
     const mergeBase = must(
       git(['merge-base', base, sha]),
       'git merge-base',
     ).trim();
-    return reviewExcludesAt(cwd, mergeBase)
-      .filter((path) => !excludes.includes(path))
-      .some(
-        (path) =>
-          must(
-            git([
-              'diff',
-              '-z',
-              '--name-only',
-              '--no-renames',
-              mergeBase,
-              sha,
-              '--',
-              `:(glob)${path}`,
-            ]),
-            'git diff --name-only',
-          ) !== '',
+    const dropped = reviewExcludesAt(cwd, mergeBase).filter(
+      (path) => !excludes.includes(path),
+    );
+    if (dropped.length === 0) return false;
+    const changed = must(
+      git(['diff', '-z', '--name-only', '--no-renames', mergeBase, sha]),
+      'git diff --name-only',
+    )
+      .split('\0')
+      .filter(Boolean);
+    return dropped.some((pattern) => {
+      if (/[()]/.test(pattern)) return true;
+      const glob = new Bun.Glob(pattern);
+      const byName = !pattern.includes('/');
+      return (
+        changed.some(
+          (path) =>
+            glob.match(path) ||
+            (byName && glob.match(path.slice(path.lastIndexOf('/') + 1))),
+        ) ||
+        must(
+          git([
+            'diff',
+            '-z',
+            '--name-only',
+            '--no-renames',
+            mergeBase,
+            sha,
+            '--',
+            `:(glob)${pattern}`,
+          ]),
+          'git diff --name-only',
+        ) !== ''
       );
+    });
   };
   // The review read the diff against the merge base the base had when it
   // started: that of T, the newest first-parent commit of the base committed

@@ -16,6 +16,7 @@ import {
   changedFiles,
   decideGate,
   isCriticalPath,
+  linksPullRequest,
   isCompletedReview,
   patchIdAt,
   reviewExcludes,
@@ -1365,7 +1366,7 @@ describe('runLive reading the review history', () => {
     expect(runLive(gh, cwd, options(head))).toEqual({
       exitCode: 1,
       lines: [
-        `CodeRabbit's review on ${head} is for another pull request`,
+        `CodeRabbit's review on ${head} does not link this pull request`,
         WAITING(head),
         `latest CodeRabbit run on ${head}: success (Finished)`,
       ],
@@ -1423,6 +1424,52 @@ describe('runLive reading the review history', () => {
     });
   });
 
+  // Git's glob has no brace expansion, CodeRabbit's has: the gate reads the
+  // pattern with braces too.
+  // CodeRabbit may match a pattern without a folder by file name anywhere.
+  it('refuses a review when a dropped file-name pattern matches a nested path', () => {
+    const { cwd, reviewed, head } = droppedExclusion('*.txt', 'gen/a.txt');
+    const { gh } = liveGh({
+      commits: [reviewed, head],
+      runs: { [head]: [], [reviewed]: [done(reviewed)] },
+    });
+    expect(runLive(gh, cwd, options(head)).lines).toEqual([
+      `CodeRabbit reviewed ${reviewed} under .coderabbit.yaml exclusions the base has since dropped`,
+      WAITING(head),
+    ]);
+  });
+
+  it('keeps reading older commits when the newer review does not cover the head (G5)', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, 'base.txt', 'base\n', 'base');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    const first = commit(cwd, 'supabase/a.sql', 'select 1;\n', 'first');
+    const second = commit(cwd, 'supabase/a.sql', 'select 2;\n', 'second');
+    git(cwd, 'checkout', '-q', 'feature');
+    const { gh, calls } = liveGh({
+      commits: [first, second],
+      runs: { [second]: [linked(done(second), 8)], [first]: [] },
+    });
+    expect(runLive(gh, cwd, options(second)).exitCode).toBe(1);
+    expect(calls.some((call) => call.includes(`commits/${first}/`))).toBe(true);
+  });
+
+  it('refuses a review when a dropped brace pattern matches a path it changed', () => {
+    const { cwd, reviewed, head } = droppedExclusion(
+      'gen/*.{txt,md}',
+      'gen/a.txt',
+    );
+    const { gh } = liveGh({
+      commits: [reviewed, head],
+      runs: { [head]: [], [reviewed]: [done(reviewed)] },
+    });
+    expect(runLive(gh, cwd, options(head)).lines).toEqual([
+      `CodeRabbit reviewed ${reviewed} under .coderabbit.yaml exclusions the base has since dropped`,
+      WAITING(head),
+    ]);
+  });
+
   it('stops reading older commits once one covers the head (G5)', () => {
     const cwd = tempDir('coderabbit-gate-git-');
     git(cwd, 'init', '-q', '-b', 'main');
@@ -1454,8 +1501,24 @@ describe('runLive reading the review history', () => {
 });
 
 describe('a review for this pull request (G2)', () => {
+  // The link shape of a real completed CodeRabbit run on #776.
+  it('reads the pull request from the real CodeRabbit link', () => {
+    const [review] = RUNS['767'];
+    const real = (n: number): CheckRun => ({
+      ...review,
+      output: {
+        ...review.output,
+        summary: `Result: Success - Review completed\nCodeRabbit Review: [Open CodeRabbit Review](https://app.coderabbit.ai/change-stack/ydafy/Selene-project/pull/${n}?scope=abc)`,
+      },
+    });
+    expect(linksPullRequest(real(776), 776)).toBe(true);
+    expect(linksPullRequest(real(776), 77)).toBe(false);
+    expect(linksPullRequest(real(776), 7760)).toBe(false);
+    expect(linksPullRequest(real(1776), 776)).toBe(false);
+  });
+
   const [review] = RUNS['767'];
-  const OTHER = `CodeRabbit's review on ${HEAD_767} is for another pull request`;
+  const OTHER = `CodeRabbit's review on ${HEAD_767} does not link this pull request`;
   const decide = (runs: CheckRun[]) =>
     decideGate(state({ headSha: HEAD_767, checkRuns: runs }));
 
