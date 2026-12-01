@@ -9,6 +9,7 @@ import { join } from 'node:path';
 const ROOT = join(import.meta.dir, '..', '..');
 const FORMS_DIR = '.github/ISSUE_TEMPLATE';
 const REPO = 'ydafy/Selene-project';
+const DUPLICATE_LIMIT = 5;
 
 const USAGE = `Usage: bun run issue:new <form> --title <summary> --answers <file.json> [--dry-run]
   <form>     A form name in ${FORMS_DIR}, e.g. finding, idea, agent-mistake.
@@ -192,6 +193,50 @@ function readAnswers(file: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+// Lists open and closed issues whose titles have the summary's words. It only
+// warns: GitHub search is fuzzy, so it never blocks a new issue.
+function possibleDuplicates(gh: GhRunner, summary: string): string {
+  const words = summary.trim().replace(/^\[[^\]]*\]\s*/, '');
+  const result = gh(
+    [
+      'issue',
+      'list',
+      '--repo',
+      REPO,
+      '--state',
+      'all',
+      '--search',
+      `${words} in:title`,
+      '--limit',
+      String(DUPLICATE_LIMIT),
+      '--json',
+      'number,state,title',
+    ],
+    '',
+  );
+  let found: { number: number; state: string; title: string }[];
+  try {
+    if (result.exitCode !== 0) throw new Error(result.stderr);
+    found = JSON.parse(result.stdout);
+  } catch (error) {
+    const reason =
+      (error instanceof Error ? error.message : String(error))
+        .split('\n')[0]
+        .trim() || `gh exit ${result.exitCode}`;
+    return `Possible duplicates: could not search (${reason}). Search by hand before creating it.\n`;
+  }
+  if (found.length === 0) return 'Possible duplicates: none found.\n';
+  return (
+    'Possible duplicates (open and closed issues with the title words):\n' +
+    found
+      .map(
+        (issue) =>
+          `  #${issue.number} (${issue.state.toLowerCase()}) ${issue.title}\n`,
+      )
+      .join('')
+  );
+}
+
 export function main(argv: string[], io: Io): number {
   const args = parseArgs(argv);
   if (!args) {
@@ -222,6 +267,7 @@ export function main(argv: string[], io: Io): number {
     io.out(
       `Title: ${issue.title}\nLabels: ${issue.labels.join(', ')}\n\n${issue.body}`,
     );
+    io.out(`\n${possibleDuplicates(io.gh, args.title)}`);
     return 0;
   }
 

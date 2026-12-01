@@ -279,8 +279,7 @@ describe('main', () => {
     expect(c.err()).toBe('');
   });
 
-  it('prints the issue without calling gh on --dry-run', () => {
-    const { gh, calls } = fakeGh();
+  const dryRun = (gh: GhRunner) => {
     const c = capture();
     const code = main(
       [
@@ -293,11 +292,76 @@ describe('main', () => {
       ],
       { gh, ...c.io },
     );
-    expect(code).toBe(0);
-    expect(calls).toHaveLength(0);
     const issue = buildIssue(loadForm('finding'), 'Docs drift', finding);
-    expect(c.out()).toBe(
-      `Title: ${issue.title}\nLabels: finding\n\n${issue.body}`,
+    return {
+      code,
+      out: c.out(),
+      err: c.err(),
+      preview: `Title: ${issue.title}\nLabels: finding\n\n${issue.body}`,
+    };
+  };
+
+  it('prints the issue and possible duplicates on --dry-run, without creating it', () => {
+    const { gh, calls } = fakeGh({
+      exitCode: 0,
+      stdout: JSON.stringify([
+        {
+          number: 796,
+          state: 'OPEN',
+          title: '[Finding] Docs drift in findings',
+        },
+        { number: 12, state: 'CLOSED', title: '[Idea] Docs drift check' },
+      ]),
+      stderr: '',
+    });
+    const result = dryRun(gh);
+    expect(result.code).toBe(0);
+    expect(calls).toEqual([
+      {
+        args: [
+          'issue',
+          'list',
+          '--repo',
+          'ydafy/Selene-project',
+          '--state',
+          'all',
+          '--search',
+          'Docs drift in:title',
+          '--limit',
+          '5',
+          '--json',
+          'number,state,title',
+        ],
+        stdin: '',
+      },
+    ]);
+    expect(result.out).toBe(
+      `${result.preview}\nPossible duplicates (open and closed issues with the title words):\n` +
+        '  #796 (open) [Finding] Docs drift in findings\n' +
+        '  #12 (closed) [Idea] Docs drift check\n',
+    );
+    expect(result.err).toBe('');
+  });
+
+  it('says so when no issue has the title words', () => {
+    const { gh } = fakeGh({ exitCode: 0, stdout: '[]\n', stderr: '' });
+    const result = dryRun(gh);
+    expect(result.code).toBe(0);
+    expect(result.out).toBe(
+      `${result.preview}\nPossible duplicates: none found.\n`,
+    );
+  });
+
+  it('still prints the preview when the duplicate search fails', () => {
+    const { gh } = fakeGh({
+      exitCode: 1,
+      stdout: '',
+      stderr: 'HTTP 502\nmore\n',
+    });
+    const result = dryRun(gh);
+    expect(result.code).toBe(0);
+    expect(result.out).toBe(
+      `${result.preview}\nPossible duplicates: could not search (HTTP 502). Search by hand before creating it.\n`,
     );
   });
 

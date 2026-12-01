@@ -15,7 +15,7 @@ gh api repos/ydafy/Selene-project/security-advisories
 
 A finding is a bug or gap that is not part of the task. Open a GitHub issue without asking first.
 
-1. Search open and closed issues for a duplicate.
+1. Search open and closed issues for a duplicate (`--dry-run` in "Open an issue" lists the closest ones).
 2. Search for the open roadmap that owns it, as "Link an issue to its roadmap" below says.
 3. Open the issue with `bun run issue:new finding`, as "Open an issue" below says.
 4. Write it so the maintainer understands it without the code open, and fill "Done when" with the check or behavior that proves the fix.
@@ -41,7 +41,7 @@ When it blocks, set the milestone (`gh issue edit <N> --milestone Go-live`) and 
 
 An idea is a feature, tool, or process worth doing later, in the short, medium, or long term. It is not a defect. Record it when it comes up, whether you found it in the work or discussed it with the maintainer, so no session loses it.
 
-1. Search open and closed issues for a duplicate.
+1. Search open and closed issues for a duplicate (`--dry-run` in "Open an issue" lists the closest ones).
 2. Search for the open roadmap that owns it, as "Link an issue to its roadmap" below says.
 3. Open the issue with `bun run issue:new idea`, as "Open an issue" below says.
 4. Fill "When to revisit".
@@ -71,7 +71,7 @@ Open Findings, Ideas, and agent mistakes with `bun run issue:new`, never with `g
    }
    ```
 
-3. Check it with `--dry-run`, which prints the title, labels, and body without creating anything:
+3. Check it with `--dry-run`. It prints the title, labels, and body without creating anything, then lists up to five open and closed issues whose titles have the summary's words. If one of them already covers it, comment there instead of opening a new one. The list only warns, because GitHub search is fuzzy: also search with other words when the summary is unusual.
 
    ```bash
    bun run issue:new finding --title "<short summary>" --answers <file> --dry-run
