@@ -7,7 +7,7 @@
 -- call writes nothing (docs/specs/money-core.md, "Escalation and manual repayment").
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(35);
+select plan(37);
 \ir ../fixtures/money.psql
 
 -- Users: 70001 seller, 70002 buyer, 70003 and 70004 admins.
@@ -227,6 +227,17 @@ select throws_ok($$select pg_temp.resolve(70107, 70003, 'SPEI-70107')$$, 'P0001'
 select is(pg_temp.state(70105) || ' ' || pg_temp.state(70107) || ' ' || pg_temp.totals(),
   (select v from pg_temp.before where n = 70105) || ' - - - - - paid ' || (select v from pg_temp.totals_before),
   'resolve: the refused calls wrote neither copy and no audit');
+
+-- 8. No escalation once a refund is recorded ------------------------------------------
+-- A recovery caller can read an operation without a refund, then escalate after a webhook
+-- recorded one. The design keeps no escalation row once the refund is recorded
+-- (docs/specs/money-core.md, the walkthrough's step 3), and escalated: false sends no alert.
+select is(pg_temp.escalate(70105, 'refund_not_found')->>'escalated' || ' ' || pg_temp.old_escalation(70105)
+    || ' ' || pg_temp.new_escalation(70105),
+  'false - -', 'escalate: an operation with a recorded refund is not escalated');
+select is(pg_temp.escalate(70103, 'refund_ambiguous')->>'escalated' || ' ' || pg_temp.old_escalation(70103)
+    || ' ' || pg_temp.new_escalation(70103),
+  'false - -', 'escalate: a resolved operation is not escalated');
 
 select * from finish();
 rollback;

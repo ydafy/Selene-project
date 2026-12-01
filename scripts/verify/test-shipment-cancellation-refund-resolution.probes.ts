@@ -322,8 +322,12 @@ const cases: Array<
     'P7 the resolution leaves the B2.2.1 escalation markers untouched (clearing them is B2.4)',
     async (tx) => {
       await start(tx);
+      // Escalation happens before the refund is recorded: once one is recorded there is
+      // nothing to escalate (docs/specs/money-core.md, the walkthrough's step 3).
+      const [{ e }] =
+        await tx`SELECT public.fn_escalate_shipment_cancellation(${ids.shipment}::uuid, 'refund_not_found') AS e`;
+      assert.deepEqual(e, { escalated: true });
       await apply(tx, 're_p7', 'failed');
-      await tx`SELECT public.fn_escalate_shipment_cancellation(${ids.shipment}::uuid, 'refund_not_found')`;
       const before = await op(tx);
       assert.ok(before.recovery_escalated_at instanceof Date);
       await resolve(tx);

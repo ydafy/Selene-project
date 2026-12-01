@@ -29,7 +29,11 @@ BEGIN
 
   -- Once per operation: a repeat keeps the first reason and time. Until the
   -- operation columns are dropped (#648), both copies get the same reason and time.
-  IF v_operation.recovery_escalated_at IS NULL THEN
+  -- A refund recorded since the caller read the operation means there is
+  -- nothing to escalate: no row, and escalated: false sends no alert. (A
+  -- resolution without a refund exists only on an escalated operation.)
+  IF v_operation.recovery_escalated_at IS NULL
+    AND v_operation.refund_id IS NULL AND v_operation.refund_status IS NULL THEN
     v_now := clock_timestamp();
     UPDATE public.shipment_cancellation_operations
       SET recovery_escalated_at = v_now,
