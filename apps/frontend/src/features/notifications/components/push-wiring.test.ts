@@ -16,6 +16,19 @@ test('the network listener registers only on the transition back online', () => 
   expect(source).not.toContain('isNetworkReachable');
 });
 
+test('a language change registers the token again with the new locale', () => {
+  const source = read(
+    'features/notifications/components/push-registration.tsx',
+  );
+  expect(source).toMatch(
+    /const onLanguageChanged = \(\) => \{\s*void pushRegistrar\.syncLocale\(userId\);\s*\};\s*i18n\.on\('languageChanged', onLanguageChanged\);/,
+  );
+  expect(source).toContain("i18n.off('languageChanged', onLanguageChanged);");
+  expect(read('features/notifications/lib/push-registration.ts')).toContain(
+    'getLanguage: () => i18n.language,',
+  );
+});
+
 test('the tap handler is mounted inside SystemGuard, next to the navigator', () => {
   expect(read('app/_layout.tsx')).toMatch(
     /<SystemGuard>\s*<PushTapHandler \/>\s*\{STRIPE_KEY \?/,

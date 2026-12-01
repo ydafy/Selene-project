@@ -124,12 +124,13 @@ if (process.env.SELENE_NOTIFICATION_MOUNT_CHILD !== 'item') {
       'product.rejected',
       'product.approved',
       'dispute.verdict',
-    ]) {
+    ] as const) {
       const typed = {
         ...notification,
         event_kind: kind,
         source_event_key: `${kind}:audit`,
-        event_payload: { recipient_role: 'seller' },
+        // Malformed (non-string name), so the stored message shows.
+        event_payload: { recipient_role: 'seller', product_name: 5 },
       };
       await view.rerender(
         <NotificationItem notification={typed} onPress={onPress} />,
@@ -179,16 +180,18 @@ if (process.env.SELENE_NOTIFICATION_MOUNT_CHILD !== 'item') {
       view.container
         .queryAll((node) => node.type === 'Text')
         .map((node) => node.props.children);
-    expect(texts()).toContain('notifications:payoutBlocked.reminderTitle');
     expect(texts()).toContain(
-      'notifications:payoutBlocked.messages.payoutsDisabled:{"amount":"$1234.50"}',
+      'notifications:events.payoutBlocked.reminderTitle',
+    );
+    expect(texts()).toContain(
+      'notifications:events.payoutBlocked.messages.payoutsDisabled:{"amount":"$1234.50"}',
     );
     expect(texts()).not.toContain(notification.title);
     const button = view.container.queryAll(
       (node) => node.type === 'Pressable',
     )[0];
     expect(button.props.accessibilityLabel).toContain(
-      'notifications:payoutBlocked.reminderTitle',
+      'notifications:events.payoutBlocked.reminderTitle',
     );
     await fireEvent.press(button);
     expect(onPress).toHaveBeenCalledWith(blocked);

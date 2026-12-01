@@ -28,7 +28,7 @@ const row = (
 
 const typed = (id: string, created: string, kind: string, role: string) =>
   row(id, created, {
-    event_kind: kind,
+    event_kind: kind as Notification['event_kind'],
     source_event_key: `${kind}:aggregate:revision`,
     event_payload: { recipient_role: role },
   });

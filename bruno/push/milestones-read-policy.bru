@@ -19,8 +19,8 @@ tests {
   test("S4: both milestone kinds push to the buyer on the orders channel", function () {
     expect(res.getStatus()).to.equal(200);
     expect(res.getBody()).to.deep.equal([
-      { event_kind: "shipment.delivered", recipient_role: "buyer", channel: "orders" },
       { event_kind: "shipment.in_transit", recipient_role: "buyer", channel: "orders" },
+      { event_kind: "shipment.delivered", recipient_role: "buyer", channel: "orders" },
     ]);
   });
 }

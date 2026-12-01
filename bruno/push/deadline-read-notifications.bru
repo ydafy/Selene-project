@@ -29,16 +29,17 @@ tests {
     expect(rows[0].user_id).to.equal(bru.getVar("dlSellerId"));
   });
 
-  test("the notice carries the kind, copy, path and payload", function () {
+  test("the notice carries the kind, path and payload, and no stored text", function () {
     const row = res.getBody()[0];
     expect(row.event_kind).to.equal("shipment.label_deadline");
     expect(row.type).to.equal("warning");
-    expect(row.title).to.equal("Genera la guía de tu venta");
-    expect(row.message).to.equal("Si no generas la guía en 8 horas, cancelaremos la venta y reembolsaremos al comprador.");
+    expect(row.title).to.equal(null);
+    expect(row.message).to.equal(null);
     expect(row.action_path).to.equal("/profile/orders/" + bru.getVar("dlOrderId") + "?shipment_id=" + bru.getVar("dlShipmentId"));
     expect(row.event_payload.shipment_id).to.equal(bru.getVar("dlShipmentId"));
     expect(row.event_payload.order_id).to.equal(bru.getVar("dlOrderId"));
     expect(row.event_payload.recipient_role).to.equal("seller");
     expect(row.event_payload.deadline_at).to.be.a("string");
+    expect(row.event_payload.hours_left).to.equal(8);
   });
 }

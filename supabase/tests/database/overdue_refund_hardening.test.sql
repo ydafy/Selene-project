@@ -47,7 +47,7 @@ returns jsonb language sql as $$
 $$;
 create function pg_temp.notices(p_shipment integer, p_kind text) returns bigint language sql as $$
   select count(*) from public.notifications
-  where event_kind = p_kind and event_payload ->> 'shipment_id' = pg_temp.mu(p_shipment)::text
+  where event_kind::text = p_kind and event_payload ->> 'shipment_id' = pg_temp.mu(p_shipment)::text
 $$;
 -- Every row the lease or a refused resolution may touch: shipments, operations
 -- (lease included), orders and their losses, notices and audit rows.

@@ -73,7 +73,7 @@ $$;
 
 create function pg_temp.notices(p_n integer, p_kind text) returns bigint language sql as $$
   select count(*) from public.notifications
-  where event_kind = p_kind and event_payload->>'shipment_id' = pg_temp.mu(p_n)::text
+  where event_kind::text = p_kind and event_payload->>'shipment_id' = pg_temp.mu(p_n)::text
 $$;
 
 -- 1. Grants and security mode ------------------------------------------------------

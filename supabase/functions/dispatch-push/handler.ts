@@ -8,6 +8,9 @@
  *      then records the tickets with `fn_record_push_results`.
  *   2. Receipts: checks the receipts that are due and records them; a dead token is disabled.
  *   3. Purge: deletes old finished rows.
+ * The text comes from `renderNotification(event_kind, event_payload, locale)` (#652); a kind it
+ * does not render, or a malformed payload, uses the stored title and message. A row with neither
+ * is not sent and fails with NOTIFICATION_TEXT_MISSING.
  * Authenticated by the `x-cron-secret` header, like cron-watchdog. Nothing sensitive (tokens,
  * titles, bodies, provider text) is logged or stored; failures are short machine codes.
  *
@@ -24,6 +27,7 @@ import {
   reportCronSecretMismatch,
   type CronMismatchReporter,
 } from '../_shared/auth/cron-auth.ts';
+import { renderNotification } from '../_shared/notifications/render.ts';
 import { getPushReceipts, sendPushMessages, type ExpoMessage } from './expo.ts';
 
 /** Rows per Expo request (the API limit). */
@@ -36,6 +40,8 @@ export const PURGE_LIMIT = 5000;
 /** Matches the claim's max age (6 hours): Expo drops a message the device could not take by then. */
 const TTL_SECONDS = 6 * 60 * 60;
 const FUNCTION_NAME = 'dispatch-push';
+/** Recorded on a delivery whose notification has no text to send. */
+const TEXT_MISSING = 'NOTIFICATION_TEXT_MISSING';
 /** Ticket and request errors that mean the Expo credentials or configuration are wrong. */
 const CREDENTIAL_CODES = new Set([
   'InvalidCredentials',
@@ -54,11 +60,13 @@ export type ClaimedDelivery = {
   expo_token: string;
   platform: string;
   channel: string;
-  title: string;
+  title: string | null;
   message: string | null;
   action_path: string | null;
   notification_id: string;
   event_kind: string;
+  event_payload: unknown;
+  locale: string;
 };
 
 type PushResult = {
@@ -118,10 +126,23 @@ function readCounts<K extends string>(
   ) as Record<K, number>;
 }
 
-const toMessage = (row: ClaimedDelivery): ExpoMessage => ({
+type PushText = { title: string; body: string | null };
+
+/** The rendered text, else the stored text, else `null` (nothing to send). */
+function pushText(row: ClaimedDelivery): PushText | null {
+  const rendered = renderNotification(
+    row.event_kind,
+    row.event_payload,
+    row.locale,
+  );
+  if (rendered) return rendered;
+  return row.title ? { title: row.title, body: row.message } : null;
+}
+
+const toMessage = (row: ClaimedDelivery, text: PushText): ExpoMessage => ({
   to: row.expo_token,
-  title: row.title,
-  ...(row.message === null ? {} : { body: row.message }),
+  title: text.title,
+  ...(text.body === null ? {} : { body: text.body }),
   data: {
     notification_id: row.notification_id,
     action_path: row.action_path,
@@ -163,26 +184,52 @@ export function createDispatchPushHandler(deps: DispatchPushDeps) {
       if (rows.length === 0) break;
       totals.claimed += rows.length;
 
-      const sent = await sendPushMessages(
-        deps.fetch,
-        accessToken,
-        rows.map(toMessage),
+      const texts = rows.map(pushText);
+      const sendable = rows.flatMap((row, index) => {
+        const text = texts[index];
+        return text ? [{ row, text }] : [];
+      });
+      const missingResults = rows.flatMap((row, index): PushResult[] =>
+        texts[index]
+          ? []
+          : [
+              {
+                id: row.delivery_id,
+                claim_token: row.claim_token,
+                outcome: 'failed',
+                error: TEXT_MISSING,
+              },
+            ],
       );
-      let results: PushResult[];
+      if (missingResults.length > 0) {
+        deps.log('WARN', 'Push rows without text were not sent', {
+          rows: missingResults.length,
+        });
+      }
+
+      const sent =
+        sendable.length === 0
+          ? ({ ok: true, data: [] } as const)
+          : await sendPushMessages(
+              deps.fetch,
+              accessToken,
+              sendable.map(({ row, text }) => toMessage(row, text)),
+            );
+      let sentResults: PushResult[];
       if (!sent.ok) {
         deps.log('WARN', 'Expo send request failed', {
           code: sent.code,
-          rows: rows.length,
+          rows: sendable.length,
         });
         noteCode(sent.code, credentialCodes);
-        results = rows.map((row) => ({
+        sentResults = sendable.map(({ row }) => ({
           id: row.delivery_id,
           claim_token: row.claim_token,
           outcome: 'retry',
           error: sent.code,
         }));
       } else {
-        results = rows.map((row, index): PushResult => {
+        sentResults = sendable.map(({ row }, index): PushResult => {
           const ticket = sent.data[index]!;
           const base = { id: row.delivery_id, claim_token: row.claim_token };
           if (ticket.ok)
@@ -202,6 +249,11 @@ export function createDispatchPushHandler(deps: DispatchPushDeps) {
           return { ...base, outcome: 'retry', error: ticket.code };
         });
       }
+      // In claim order, so each batch records the rows as they were claimed.
+      const order = new Map(rows.map((row, index) => [row.delivery_id, index]));
+      const results = [...missingResults, ...sentResults].sort(
+        (a, b) => order.get(a.id)! - order.get(b.id)!,
+      );
 
       try {
         const recorded = await deps.recordResults(results);

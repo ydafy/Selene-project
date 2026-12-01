@@ -974,13 +974,14 @@ export type Database = {
           action_path: string | null;
           created_at: string;
           deleted_at: string | null;
-          event_kind: string | null;
+          event_kind:
+            Database['public']['Enums']['notification_event_kind'] | null;
           event_payload: NonNullable<Json>;
           id: string;
           message: string | null;
           read: boolean;
           source_event_key: string | null;
-          title: string;
+          title: string | null;
           type: string;
           user_id: string;
         };
@@ -989,13 +990,14 @@ export type Database = {
           action_path?: string | null;
           created_at?: string;
           deleted_at?: string | null;
-          event_kind?: string | null;
+          event_kind?:
+            Database['public']['Enums']['notification_event_kind'] | null;
           event_payload?: NonNullable<Json>;
           id?: string;
           message?: string | null;
           read?: boolean;
           source_event_key?: string | null;
-          title: string;
+          title?: string | null;
           type: string;
           user_id: string;
         };
@@ -1003,13 +1005,14 @@ export type Database = {
           action_path?: string | null;
           created_at?: string;
           deleted_at?: string | null;
-          event_kind?: string | null;
+          event_kind?:
+            Database['public']['Enums']['notification_event_kind'] | null;
           event_payload?: NonNullable<Json>;
           id?: string;
           message?: string | null;
           read?: boolean;
           source_event_key?: string | null;
-          title?: string;
+          title?: string | null;
           type?: string;
           user_id?: string;
         };
@@ -1869,18 +1872,18 @@ export type Database = {
       push_event_policy: {
         Row: {
           channel: string;
-          event_kind: string;
+          event_kind: Database['public']['Enums']['notification_event_kind'];
           recipient_role: string;
         };
         ComputedFields: never;
         Insert: {
           channel: string;
-          event_kind: string;
+          event_kind: Database['public']['Enums']['notification_event_kind'];
           recipient_role: string;
         };
         Update: {
           channel?: string;
-          event_kind?: string;
+          event_kind?: Database['public']['Enums']['notification_event_kind'];
           recipient_role?: string;
         };
         Relationships: [];
@@ -1891,6 +1894,7 @@ export type Database = {
           disabled_at: string | null;
           disabled_reason: string | null;
           id: string;
+          locale: string;
           platform: string;
           token: string;
           updated_at: string;
@@ -1902,6 +1906,7 @@ export type Database = {
           disabled_at?: string | null;
           disabled_reason?: string | null;
           id?: string;
+          locale?: string;
           platform: string;
           token: string;
           updated_at?: string;
@@ -1912,6 +1917,7 @@ export type Database = {
           disabled_at?: string | null;
           disabled_reason?: string | null;
           id?: string;
+          locale?: string;
           platform?: string;
           token?: string;
           updated_at?: string;
@@ -4125,7 +4131,9 @@ export type Database = {
           claim_token: string;
           delivery_id: string;
           event_kind: string;
+          event_payload: Json;
           expo_token: string;
+          locale: string;
           message: string;
           notification_id: string;
           platform: string;
@@ -4741,7 +4749,7 @@ export type Database = {
         Returns: Json;
       };
       fn_register_push_token: {
-        Args: { p_platform: string; p_token: string };
+        Args: { p_locale: string; p_platform: string; p_token: string };
         Returns: undefined;
       };
       fn_release_cron_lease: {
@@ -4963,6 +4971,25 @@ export type Database = {
         | 'rejected'
         | 'return_shipped'
         | 'return_delivered';
+      notification_event_kind:
+        | 'order.payment_confirmed'
+        | 'shipment.cancelled'
+        | 'shipment.refund_failed'
+        | 'dispute.opened'
+        | 'dispute.verdict'
+        | 'product.approved'
+        | 'product.approved_with_note'
+        | 'product.rejected'
+        | 'return.seller_evidence_submitted'
+        | 'return.delivered'
+        | 'product.available'
+        | 'product.interest'
+        | 'shipment.in_transit'
+        | 'shipment.delivered'
+        | 'shipment.funds_released'
+        | 'shipment.refunded'
+        | 'shipment.label_deadline'
+        | 'shipment.payout_blocked';
       order_status:
         | 'pending'
         | 'paid'
@@ -5151,6 +5178,26 @@ export const Constants = {
         'rejected',
         'return_shipped',
         'return_delivered',
+      ],
+      notification_event_kind: [
+        'order.payment_confirmed',
+        'shipment.cancelled',
+        'shipment.refund_failed',
+        'dispute.opened',
+        'dispute.verdict',
+        'product.approved',
+        'product.approved_with_note',
+        'product.rejected',
+        'return.seller_evidence_submitted',
+        'return.delivered',
+        'product.available',
+        'product.interest',
+        'shipment.in_transit',
+        'shipment.delivered',
+        'shipment.funds_released',
+        'shipment.refunded',
+        'shipment.label_deadline',
+        'shipment.payout_blocked',
       ],
       order_status: [
         'pending',

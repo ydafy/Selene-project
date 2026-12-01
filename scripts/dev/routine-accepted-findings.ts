@@ -78,7 +78,7 @@ export const ACCEPTED_REMOTE_FINDINGS: AcceptedAdvisorLint[] = [
       fn('authenticated', 'fn_current_account_is_active_'),
       fn(
         'authenticated',
-        'fn_register_push_token_p_token text, p_platform text',
+        'fn_register_push_token_p_token text, p_platform text, p_locale text',
       ),
       fn(
         'authenticated',

@@ -30,6 +30,8 @@ tests {
     expect(ours[0].title).to.equal("Nueva venta confirmada");
     expect(ours[0].message).to.equal("Bruno push outbox fixture");
     expect(ours[0].event_kind).to.equal("order.payment_confirmed");
+    expect(ours[0].event_payload).to.deep.equal({ recipient_role: "seller" });
+    expect(ours[0].locale).to.equal("es");
     expect(ours[0].notification_id).to.equal(bru.getVar("pushSellerNotificationId"));
     expect(ours[0].claim_token).to.be.a("string");
     bru.setVar("pushClaimToken", ours[0].claim_token);
