@@ -39,6 +39,27 @@ const RUNS: Record<string, CheckRun[]> = JSON.parse(
   ),
 );
 
+// A check run whose summary goes on past its first line, with the CodeRabbit
+// link to pull request `pr`, as a real review's summary does.
+function linked(run: CheckRun, pr = 7, end = '?utm_source=github'): CheckRun {
+  const [first] = (run.output.summary ?? '').split('\n');
+  return {
+    ...run,
+    output: {
+      ...run.output,
+      summary: `${first}\n\n[Review details](https://app.coderabbit.ai/github/o/r/pull/${pr}${end})`,
+    },
+  };
+}
+
+// The fixture runs as pull request 7 would see them.
+const RUNS7: Record<string, CheckRun[]> = Object.fromEntries(
+  Object.entries(RUNS).map(([pr, runs]) => [
+    pr,
+    runs.map((run) => linked(run)),
+  ]),
+);
+
 // Heads of the fixture pull requests.
 const HEAD_767 = 'a1feb7709d80d1ab121b288e421f49763465b773';
 const HEAD_768 = '6ddab645fbc531196b4a80b5acb1c73d47279c00';
@@ -67,6 +88,7 @@ function tempDir(prefix: string): string {
 
 function state(overrides: Partial<GateState>): GateState {
   return {
+    pr: 7,
     headSha: HEAD_742,
     files: ['supabase/config.toml'],
     labels: ['coderabbit'],
@@ -106,13 +128,27 @@ function trackedFiles(paths: string[]): string[] {
   return run.stdout.toString().split('\n').filter(Boolean).sort();
 }
 
-function git(cwd: string, ...args: string[]) {
+// Every scratch commit has this date unless a test gives another, so
+// `git rev-list --before` answers the same on every run.
+const COMMIT_DATE = '2026-11-29T09:00:00Z';
+
+// Runs git with the commit dates set to `date`; nothing else from GIT_*.
+function gitAt(date: string, cwd: string, ...args: string[]) {
   const run = Bun.spawnSync(
     ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
-    { cwd, env: CLEAN_ENV, stdout: 'pipe', stderr: 'pipe' },
+    {
+      cwd,
+      env: { ...CLEAN_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
   );
   if (run.exitCode !== 0) throw new Error(run.stderr.toString());
   return run.stdout.toString().trim();
+}
+
+function git(cwd: string, ...args: string[]) {
+  return gitAt(COMMIT_DATE, cwd, ...args);
 }
 
 function commit(
@@ -120,11 +156,12 @@ function commit(
   file: string,
   content: string | Uint8Array,
   message: string,
+  date = COMMIT_DATE,
 ) {
   mkdirSync(dirname(join(cwd, file)), { recursive: true });
   writeFileSync(join(cwd, file), content);
-  git(cwd, 'add', '-A');
-  git(cwd, 'commit', '-q', '-m', message);
+  gitAt(date, cwd, 'add', '-A');
+  gitAt(date, cwd, 'commit', '-q', '-m', message);
   return git(cwd, 'rev-parse', 'HEAD');
 }
 
@@ -243,7 +280,7 @@ describe('decideGate', () => {
 
   it('requests the label on a critical pull request without it', () => {
     const result = decideGate(
-      state({ headSha: HEAD_767, labels: [], checkRuns: RUNS['767'] }),
+      state({ headSha: HEAD_767, labels: [], checkRuns: RUNS7['767'] }),
     );
     expect(result.addLabel).toBe(true);
     expect(result.exitCode).toBe(0);
@@ -254,7 +291,7 @@ describe('decideGate', () => {
       decideGate(
         state({
           headSha: MERGE_SHA,
-          checkRuns: RUNS['742'],
+          checkRuns: RUNS7['742'],
           patchIds: { [MERGE_SHA]: 'p1', [HEAD_742]: 'p1' },
         }),
       ),
@@ -284,7 +321,7 @@ describe('a CodeRabbit run still in progress', () => {
                 conclusion: null,
                 output: { title: null, summary: null },
               },
-              ...RUNS['742'],
+              ...RUNS7['742'],
             ],
             patchIds: { [MERGE_SHA]: 'p2', [HEAD_742]: 'p1' },
           }),
@@ -356,7 +393,7 @@ describe('coderabbit-gate CLI', () => {
 
   it('passes a review of the head commit with no findings (#767)', () => {
     expect(
-      runCli(state({ headSha: HEAD_767, checkRuns: RUNS['767'] })),
+      runCli(state({ headSha: HEAD_767, checkRuns: RUNS7['767'] })),
     ).toEqual({
       exitCode: 0,
       stdout: `CodeRabbit reviewed ${HEAD_767}\n`,
@@ -369,7 +406,7 @@ describe('coderabbit-gate CLI', () => {
       runCli(
         state({
           headSha: MERGE_SHA,
-          checkRuns: RUNS['742'],
+          checkRuns: RUNS7['742'],
           patchIds: { [MERGE_SHA]: 'p1', [HEAD_742]: 'p1' },
         }),
       ),
@@ -385,7 +422,7 @@ describe('coderabbit-gate CLI', () => {
       runCli(
         state({
           headSha: MERGE_SHA,
-          checkRuns: RUNS['742'],
+          checkRuns: RUNS7['742'],
           patchIds: { [MERGE_SHA]: 'p2', [HEAD_742]: 'p1' },
         }),
       ),
@@ -646,9 +683,8 @@ describe('runLive', () => {
       lines: ['not a critical pull request: no CodeRabbit review needed'],
       errors: [],
     });
-    expect(calls).toEqual([
-      'api --paginate repos/o/r/issues/7/labels --jq .[].name',
-    ]);
+    // G4: not even the labels are read.
+    expect(calls).toEqual([]);
   });
 });
 
@@ -873,7 +909,7 @@ describe('the rerun-gate job', () => {
 
 // Findings of CodeRabbit's review of #776 (odd/tasks/coderabbit-critical-gate.md, L13).
 describe('a review that no longer covers the pull request', () => {
-  const [review] = RUNS['767'];
+  const [review] = RUNS7['767'];
   const done = (sha: string, startedAt: string | null): CheckRun => ({
     ...review,
     head_sha: sha,
@@ -972,7 +1008,7 @@ describe('a review that no longer covers the pull request', () => {
       decideGate(
         state({
           headSha: MERGE_SHA,
-          checkRuns: RUNS['742'],
+          checkRuns: RUNS7['742'],
           patchIds: { [MERGE_SHA]: 'p1', [HEAD_742]: 'p1' },
           staleExcludes: [HEAD_742],
         }),
@@ -1001,7 +1037,7 @@ describe('a review that no longer covers the pull request', () => {
 });
 
 describe('runLive reading the review history', () => {
-  const [review] = RUNS['767'];
+  const [review] = RUNS7['767'];
   const done = (sha: string, startedAt = '2026-11-29T10:00:00Z'): CheckRun => ({
     ...review,
     head_sha: sha,
@@ -1200,5 +1236,287 @@ describe('runLive reading the review history', () => {
         FORK_LABEL,
       ],
     });
+  });
+
+  // Findings of CodeRabbit's second review of #776 (L15).
+  describe('when the base takes in part of the reviewed history (G1)', () => {
+    const REVIEWED_AT = '2026-11-29T10:00:00Z';
+    const LATER = '2026-11-29T11:00:00Z';
+    const ABSORBED = (sha: string) =>
+      `CodeRabbit reviewed ${sha} before the base took in part of its history`;
+    // main: base. feature: A changes supabase/x.toml; B reverts it and adds
+    // supabase/y.sql. The review of B saw only y.sql.
+    function sharedHistory() {
+      const cwd = tempDir('coderabbit-gate-git-');
+      git(cwd, 'init', '-q', '-b', 'main');
+      commit(cwd, 'supabase/x.toml', 'mode = 1\n', 'base');
+      git(cwd, 'checkout', '-q', '-b', 'feature');
+      const a = commit(cwd, 'supabase/x.toml', 'mode = 2\n', 'A: set');
+      writeFileSync(join(cwd, 'supabase', 'x.toml'), 'mode = 1\n');
+      const b = commit(cwd, 'supabase/y.sql', 'select 1;\n', 'B: revert, add');
+      return { cwd, a, b };
+    }
+    // Another pull request with commit A merges into main after the review.
+    function mergeIntoMain(cwd: string, sha: string) {
+      git(cwd, 'checkout', '-q', 'main');
+      gitAt(LATER, cwd, 'merge', '-q', '--no-ff', '--no-edit', sha);
+      git(cwd, 'checkout', '-q', 'feature');
+    }
+    function mergeMain(cwd: string) {
+      gitAt(LATER, cwd, 'merge', '-q', '--no-edit', 'main');
+      return git(cwd, 'rev-parse', 'HEAD');
+    }
+
+    it('refuses a review of the head once the base merged part of its history', () => {
+      const { cwd, a, b } = sharedHistory();
+      mergeIntoMain(cwd, a);
+      // The pull request's diff now holds the revert the review never saw.
+      expect(changedFiles(cwd, 'main', b)).toEqual([
+        'supabase/x.toml',
+        'supabase/y.sql',
+      ]);
+      const { gh } = liveGh({
+        commits: [a, b],
+        runs: { [b]: [done(b, REVIEWED_AT)], [a]: [] },
+      });
+      expect(runLive(gh, cwd, options(b))).toEqual({
+        exitCode: 1,
+        lines: [
+          ABSORBED(b),
+          WAITING(b),
+          `latest CodeRabbit run on ${b}: success (Finished)`,
+        ],
+        errors: [],
+      });
+    });
+
+    it('refuses an earlier review with the same patch id once the base merged part of its history', () => {
+      const { cwd, a, b } = sharedHistory();
+      mergeIntoMain(cwd, a);
+      const head = mergeMain(cwd);
+      expect(patchIdAt(cwd, 'main', head, [])).toBe(
+        patchIdAt(cwd, 'main', b, []),
+      );
+      const { gh } = liveGh({
+        commits: [a, b, head],
+        runs: { [head]: [], [b]: [done(b, REVIEWED_AT)], [a]: [] },
+      });
+      expect(runLive(gh, cwd, options(head))).toEqual({
+        exitCode: 1,
+        lines: [ABSORBED(b), WAITING(head)],
+        errors: [],
+      });
+    });
+
+    it('keeps the review when the base only gains an unrelated commit', () => {
+      const { cwd, a, b } = sharedHistory();
+      git(cwd, 'checkout', '-q', 'main');
+      commit(cwd, 'other.txt', 'other\n', 'unrelated', LATER);
+      git(cwd, 'checkout', '-q', 'feature');
+      const atHead = liveGh({ runs: { [b]: [done(b, REVIEWED_AT)] } });
+      expect(runLive(atHead.gh, cwd, options(b))).toEqual({
+        exitCode: 0,
+        lines: [`CodeRabbit reviewed ${b}`],
+        errors: [],
+      });
+      const head = mergeMain(cwd);
+      const merged = liveGh({
+        commits: [a, b, head],
+        runs: { [head]: [], [b]: [done(b, REVIEWED_AT)], [a]: [] },
+      });
+      expect(runLive(merged.gh, cwd, options(head))).toEqual({
+        exitCode: 0,
+        lines: [
+          `CodeRabbit reviewed ${b}, and the pull request's changes are the same at ${head}`,
+        ],
+        errors: [],
+      });
+    });
+
+    it('refuses a review with no start time', () => {
+      const { cwd, head } = featureRepo('supabase/config.toml');
+      const { gh } = liveGh({
+        commits: [head],
+        runs: { [head]: [{ ...done(head), started_at: null }] },
+      });
+      const result = runLive(gh, cwd, options(head));
+      expect(result.exitCode).toBe(1);
+      expect(result.lines.slice(0, 2)).toEqual([ABSORBED(head), WAITING(head)]);
+    });
+
+    it('refuses a review that started before the base had any commit', () => {
+      const { cwd, head } = featureRepo('supabase/config.toml');
+      const { gh } = liveGh({
+        commits: [head],
+        runs: { [head]: [done(head, '2026-11-28T00:00:00Z')] },
+      });
+      const result = runLive(gh, cwd, options(head));
+      expect(result.exitCode).toBe(1);
+      expect(result.lines.slice(0, 2)).toEqual([ABSORBED(head), WAITING(head)]);
+    });
+  });
+
+  it('refuses a review of the head made for another pull request (G2)', () => {
+    const { cwd, head } = featureRepo('supabase/config.toml');
+    const { gh } = liveGh({
+      commits: [head],
+      runs: { [head]: [linked(done(head), 8)] },
+    });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 1,
+      lines: [
+        `CodeRabbit's review on ${head} is for another pull request`,
+        WAITING(head),
+        `latest CodeRabbit run on ${head}: success (Finished)`,
+      ],
+      errors: [],
+    });
+  });
+
+  // A pull request whose base dropped an exclusion: `reviewed` changed only
+  // supabase/a.sql, after `before` changed `extra` (or nothing).
+  function droppedExclusion(exclude: string, extra?: string) {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, '.coderabbit.yaml', config([exclude]), 'config');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    if (extra) commit(cwd, extra, 'generated\n', 'generated');
+    const reviewed = commit(cwd, 'supabase/a.sql', 'select 1;\n', 'sql');
+    git(cwd, 'checkout', '-q', 'main');
+    commit(cwd, '.coderabbit.yaml', config([]), 'review everything');
+    git(cwd, 'checkout', '-q', 'feature');
+    git(cwd, 'merge', '-q', '--no-edit', 'main');
+    return { cwd, reviewed, head: git(cwd, 'rev-parse', 'HEAD') };
+  }
+
+  it('keeps a review when the dropped exclusion matches nothing it changed (G3)', () => {
+    const { cwd, reviewed, head } = droppedExclusion('gen.txt');
+    const { gh } = liveGh({
+      commits: [reviewed, head],
+      runs: { [head]: [], [reviewed]: [done(reviewed)] },
+    });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 0,
+      lines: [
+        `CodeRabbit reviewed ${reviewed}, and the pull request's changes are the same at ${head}`,
+      ],
+      errors: [],
+    });
+  });
+
+  it('refuses a review when a dropped glob exclusion matches a path it changed (G3)', () => {
+    const { cwd, reviewed, head } = droppedExclusion(
+      'gen/**',
+      'gen/deep/x.txt',
+    );
+    const { gh } = liveGh({
+      commits: [reviewed, head],
+      runs: { [head]: [], [reviewed]: [done(reviewed)] },
+    });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 1,
+      lines: [
+        `CodeRabbit reviewed ${reviewed} under .coderabbit.yaml exclusions the base has since dropped`,
+        WAITING(head),
+      ],
+      errors: [],
+    });
+  });
+
+  it('stops reading older commits once one covers the head (G5)', () => {
+    const cwd = tempDir('coderabbit-gate-git-');
+    git(cwd, 'init', '-q', '-b', 'main');
+    commit(cwd, 'base.txt', 'base\n', 'base');
+    git(cwd, 'checkout', '-q', '-b', 'feature');
+    const first = commit(cwd, 'supabase/a.sql', 'select 1;\n', 'first');
+    const second = commit(cwd, 'supabase/a.sql', 'select 2;\n', 'second');
+    git(cwd, 'checkout', '-q', 'main');
+    commit(cwd, 'other.txt', 'other\n', 'main moves');
+    git(cwd, 'checkout', '-q', 'feature');
+    git(cwd, 'merge', '-q', '--no-edit', 'main');
+    const head = git(cwd, 'rev-parse', 'HEAD');
+    // No answer for `first`: reading it would fail like an API error.
+    const { gh, calls } = liveGh({
+      commits: [first, second, head],
+      runs: { [head]: [], [second]: [done(second)] },
+    });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 0,
+      lines: [
+        `CodeRabbit reviewed ${second}, and the pull request's changes are the same at ${head}`,
+      ],
+      errors: [],
+    });
+    expect(calls.some((call) => call.includes(`commits/${first}/`))).toBe(
+      false,
+    );
+  });
+});
+
+describe('a review for this pull request (G2)', () => {
+  const [review] = RUNS['767'];
+  const OTHER = `CodeRabbit's review on ${HEAD_767} is for another pull request`;
+  const decide = (runs: CheckRun[]) =>
+    decideGate(state({ headSha: HEAD_767, checkRuns: runs }));
+
+  it('counts a summary that links this pull request with a query or a closing parenthesis', () => {
+    for (const end of ['?utm_source=github', ''])
+      expect(decide([linked(review, 7, end)]).lines).toEqual([
+        `CodeRabbit reviewed ${HEAD_767}`,
+      ]);
+  });
+
+  it('refuses a summary that links another pull request', () => {
+    for (const pr of [8, 70, 17])
+      expect(decide([linked(review, pr)])).toEqual({
+        exitCode: 1,
+        addLabel: false,
+        lines: [
+          OTHER,
+          WAITING(HEAD_767),
+          `latest CodeRabbit run on ${HEAD_767}: success (Finished)`,
+        ],
+      });
+  });
+
+  it('refuses a summary without the link', () => {
+    expect(decide([review]).lines[0]).toBe(OTHER);
+  });
+
+  it('refuses every review when the pull request number is unknown', () => {
+    expect(
+      decideGate(
+        state({
+          pr: undefined,
+          headSha: HEAD_767,
+          checkRuns: [linked(review)],
+        }),
+      ).exitCode,
+    ).toBe(1);
+  });
+
+  it('counts the review for this pull request next to one for another', () => {
+    expect(
+      decide([linked(review, 8), { ...linked(review), id: 2 }]).lines,
+    ).toEqual([`CodeRabbit reviewed ${HEAD_767}`]);
+  });
+});
+
+describe('a review the base took history from (G1)', () => {
+  it('refuses the review it names, with the reason', () => {
+    const [review] = RUNS7['767'];
+    expect(
+      decideGate(
+        state({
+          headSha: HEAD_767,
+          checkRuns: [review],
+          absorbedReviews: [review.id],
+        }),
+      ).lines,
+    ).toEqual([
+      `CodeRabbit reviewed ${HEAD_767} before the base took in part of its history`,
+      WAITING(HEAD_767),
+      `latest CodeRabbit run on ${HEAD_767}: success (Finished)`,
+    ]);
   });
 });

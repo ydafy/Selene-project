@@ -76,6 +76,18 @@ export type CheckRun = {
   output: { title: string | null; summary: string | null };
 };
 
+// Whether the run's summary links pull request `pr`. The check runs of a
+// commit hold the reviews of every pull request with that head, and the run's
+// `pull_requests` field lists them all; only CodeRabbit's link in the summary
+// tells them apart. No link, or no number, is another pull request.
+export function linksPullRequest(run: CheckRun, pr: number | undefined) {
+  if (pr === undefined) return false;
+  const summary = run.output.summary ?? '';
+  return [`/pull/${pr}?`, `/pull/${pr})`].some((link) =>
+    summary.includes(link),
+  );
+}
+
 export function isCompletedReview(run: CheckRun): boolean {
   return (
     run.app?.slug === CODERABBIT_APP &&
@@ -87,6 +99,8 @@ export function isCompletedReview(run: CheckRun): boolean {
 }
 
 export type GateState = {
+  // The pull request's number; a review counts only when it links it.
+  pr?: number;
   headSha: string;
   // Paths the pull request changes against its base, old and new names of a move.
   files: string[];
@@ -102,6 +116,10 @@ export type GateState = {
   // the base no longer excludes: their review may have skipped a path that
   // counts now.
   staleExcludes?: string[];
+  // Completed review runs (ids) that the base took in part of the reviewed
+  // commit's history after they started, or whose start is unknown: the
+  // merge base moved, and the diff may hold a change the review never saw.
+  absorbedReviews?: number[];
 };
 
 export type GateResult = {
@@ -121,7 +139,17 @@ export function coveringReviews(state: GateState): {
   const notes = new Map<string, string>();
   for (const run of state.checkRuns.filter(isCompletedReview)) {
     const sha = run.head_sha;
-    if (state.staleExcludes?.includes(sha))
+    if (!linksPullRequest(run, state.pr))
+      notes.set(
+        sha,
+        `CodeRabbit's review on ${sha} is for another pull request`,
+      );
+    else if (state.absorbedReviews?.includes(run.id))
+      notes.set(
+        sha,
+        `CodeRabbit reviewed ${sha} before the base took in part of its history`,
+      );
+    else if (state.staleExcludes?.includes(sha))
       notes.set(
         sha,
         `CodeRabbit reviewed ${sha} under .coderabbit.yaml exclusions the base has since dropped`,
@@ -381,19 +409,22 @@ function readPullRequest(
   base: string,
 ): GateState {
   const files = changedFiles(cwd, base, head);
-  const labels = lines(
-    must(
-      gh([
-        'api',
-        '--paginate',
-        `repos/${repo}/issues/${pr}/labels`,
-        '--jq',
-        '.[].name',
-      ]),
-      'reading labels',
-    ),
-  );
-  return { headSha: head, files, labels, checkRuns: [], patchIds: {} };
+  // A non-critical pull request needs no label and makes no API call.
+  const labels = files.some(isCriticalPath)
+    ? lines(
+        must(
+          gh([
+            'api',
+            '--paginate',
+            `repos/${repo}/issues/${pr}/labels`,
+            '--jq',
+            '.[].name',
+          ]),
+          'reading labels',
+        ),
+      )
+    : [];
+  return { pr, headSha: head, files, labels, checkRuns: [], patchIds: {} };
 }
 
 // The newest base change of the pull request: a new base branch, or a force
@@ -452,15 +483,72 @@ function readReviews(
   if (state.patchIds[head] === '') return;
   state.baseChangedAt = readBaseChange(gh, repo, pr);
   state.staleExcludes = [];
-  // An exclusion the base added since only narrows what needs a review.
+  state.absorbedReviews = [];
+  const mergeBaseOf = (ref: string, sha: string) => {
+    const found = git(['merge-base', ref, sha]);
+    return found.exitCode === 0 ? found.stdout.trim() : null;
+  };
+  // An exclusion the base added since only narrows what needs a review, and a
+  // dropped one matters only when it matches a path the commit changed.
   const isStale = (sha: string) => {
     const mergeBase = must(
       git(['merge-base', base, sha]),
       'git merge-base',
     ).trim();
-    return reviewExcludesAt(cwd, mergeBase).some(
-      (path) => !excludes.includes(path),
+    return reviewExcludesAt(cwd, mergeBase)
+      .filter((path) => !excludes.includes(path))
+      .some(
+        (path) =>
+          must(
+            git([
+              'diff',
+              '-z',
+              '--name-only',
+              '--no-renames',
+              mergeBase,
+              sha,
+              '--',
+              `:(glob)${path}`,
+            ]),
+            'git diff --name-only',
+          ) !== '',
+      );
+  };
+  // The review read the diff against the merge base the base had when it
+  // started: that of T, the newest first-parent commit of the base committed
+  // strictly before the start (dates in whole seconds). A base that took in
+  // part of the reviewed history since has another merge base. No start
+  // time, or no such T, is in doubt.
+  const isAbsorbed = (run: CheckRun) => {
+    const start = Date.parse(run.started_at ?? '');
+    if (Number.isNaN(start)) return true;
+    const before = Math.ceil(start / 1000) - 1;
+    const then = git([
+      'rev-list',
+      '-1',
+      '--first-parent',
+      `--before=@${before}`,
+      base,
+    ]);
+    const t = then.exitCode === 0 ? then.stdout.trim() : '';
+    if (t === '') return true;
+    const old = mergeBaseOf(t, run.head_sha);
+    return old === null || old !== mergeBaseOf(base, run.head_sha);
+  };
+  // Records why the completed reviews of `sha` may not count, and its patch
+  // id when they may.
+  const inspect = (sha: string) => {
+    const runs = state.checkRuns.filter(
+      (run) => run.head_sha === sha && isCompletedReview(run),
     );
+    if (runs.length === 0) return;
+    // A commit dropped by a force push is no longer in the history.
+    if (git(['cat-file', '-e', `${sha}^{commit}`]).exitCode !== 0) return;
+    for (const run of runs)
+      if (isAbsorbed(run)) state.absorbedReviews?.push(run.id);
+    if (isStale(sha)) state.staleExcludes?.push(sha);
+    else if (sha !== head)
+      state.patchIds[sha] = patchIdAt(cwd, base, sha, excludes);
   };
   const readRuns = (sha: string) => {
     const runs = must(
@@ -476,13 +564,7 @@ function readReviews(
   };
 
   readRuns(head);
-  if (
-    state.checkRuns.some(
-      (run) => run.head_sha === head && isCompletedReview(run),
-    ) &&
-    isStale(head)
-  )
-    state.staleExcludes.push(head);
+  inspect(head);
   if (coveringReviews(state).reviewed.includes(head)) return;
 
   const commits = lines(
@@ -497,16 +579,18 @@ function readReviews(
       'reading commits',
     ),
   ).reverse();
-  for (const sha of commits) if (sha !== head) readRuns(sha);
-  const reviewed = state.checkRuns
-    .filter(isCompletedReview)
-    .map((run) => run.head_sha);
-  for (const sha of new Set(reviewed)) {
+  // Newest first, until one covers the head's patch id.
+  const headId = state.patchIds[head];
+  for (const sha of commits) {
     if (sha === head) continue;
-    // A commit dropped by a force push is no longer in the history.
-    if (git(['cat-file', '-e', `${sha}^{commit}`]).exitCode !== 0) continue;
-    if (isStale(sha)) state.staleExcludes.push(sha);
-    else state.patchIds[sha] = patchIdAt(cwd, base, sha, excludes);
+    readRuns(sha);
+    inspect(sha);
+    if (
+      coveringReviews(state).reviewed.some(
+        (reviewed) => state.patchIds[reviewed] === headId,
+      )
+    )
+      return;
   }
 }
 
