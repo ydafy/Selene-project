@@ -159,6 +159,20 @@ async function rejects(
   );
 }
 
+// Runs body in a savepoint that is always rolled back, so the next pass starts from the
+// fixture again. A recorded carrier row refuses DELETE (#648), so its operation cannot
+// be deleted to start over.
+async function rolledBack(tx: Tx, body: (sp: Tx) => Promise<void>) {
+  try {
+    await tx.savepoint(async (sp) => {
+      await body(sp as Tx);
+      throw new Rollback();
+    });
+  } catch (error) {
+    if (!(error instanceof Rollback)) throw error;
+  }
+}
+
 const returnedAt = '2026-10-23T10:00:00Z';
 
 const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
@@ -214,22 +228,19 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     'refused and ambiguous record no balance and no loss',
     async (tx) => {
       for (const outcome of ['refused', 'ambiguous']) {
-        const token = await claim(tx);
-        const result = await outcomeRpc(tx, token, outcome);
-        assert.equal(result.carrier_cancellation_outcome, outcome);
-        assert.equal(result.carrier_balance_returned, null);
-        assert.equal(result.label_cost_loss_cents, null);
-        const row = await operation(tx);
-        assert.equal(row.carrier_cancellation_outcome, outcome);
-        assert.ok(row.carrier_cancellation_recorded_at);
-        assert.equal(row.carrier_balance_returned, null);
-        assert.equal(row.carrier_balance_returned_at, null);
-        assert.equal(row.label_cost_loss_cents, null);
-        await asOwnerFor(
-          tx,
-          () =>
-            tx`DELETE FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`,
-        );
+        await rolledBack(tx, async (sp) => {
+          const token = await claim(sp);
+          const result = await outcomeRpc(sp, token, outcome);
+          assert.equal(result.carrier_cancellation_outcome, outcome);
+          assert.equal(result.carrier_balance_returned, null);
+          assert.equal(result.label_cost_loss_cents, null);
+          const row = await operation(sp);
+          assert.equal(row.carrier_cancellation_outcome, outcome);
+          assert.ok(row.carrier_cancellation_recorded_at);
+          assert.equal(row.carrier_balance_returned, null);
+          assert.equal(row.carrier_balance_returned_at, null);
+          assert.equal(row.label_cost_loss_cents, null);
+        });
       }
     },
   ],
@@ -478,21 +489,18 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     'the refund start for a preparing timeout with a refused or ambiguous outcome fails and external_started_at stays NULL',
     async (tx) => {
       for (const outcome of ['refused', 'ambiguous']) {
-        const token = await claim(tx);
-        await outcomeRpc(tx, token, outcome);
-        const before = await operation(tx);
-        await rejects(
-          tx,
-          (sp) => startRefund(sp, token),
-          'CARRIER_CANCELLATION_NOT_CONFIRMED',
-        );
-        assert.deepEqual(await operation(tx), before);
-        assert.equal((await operation(tx)).external_started_at, null);
-        await asOwnerFor(
-          tx,
-          () =>
-            tx`DELETE FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`,
-        );
+        await rolledBack(tx, async (sp) => {
+          const token = await claim(sp);
+          await outcomeRpc(sp, token, outcome);
+          const before = await operation(sp);
+          await rejects(
+            sp,
+            (inner) => startRefund(inner, token),
+            'CARRIER_CANCELLATION_NOT_CONFIRMED',
+          );
+          assert.deepEqual(await operation(sp), before);
+          assert.equal((await operation(sp)).external_started_at, null);
+        });
       }
     },
   ],
