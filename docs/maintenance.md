@@ -6,6 +6,21 @@ Start a session by telling an agent "Hoy es lunes, hagamos la rutina". The `sele
 
 The dependency routine is a separate session with its own rule. When the maintainer says "la rutina de dependencias", the agent applies the dependency report without asking about each package, and pushes and opens the pull request. The maintainer still decides the merge. The steps are in `docs/dependencies.md`, "Run the dependency routine". Inside this page's routine, systems A to E only report dependencies.
 
+## What the weekly routine is
+
+Once a week a supervisor walks through the whole project and checks that everything looks right, from the cleaning crew to the engineers: dependencies, security, the backlog, the app's health, and how the agents work. It finds what is wrong, what got lost, and what needs attention now. It tells whoever owns each problem, takes the quick wins, and gives recommendations.
+
+In one sentence: the weekly routine is a review of about 45 minutes of Selene's state that detects exceptions, tidies up what was left loose, and turns the rest into decisions. It does not fix code, investigate in depth, or redesign itself.
+
+Six rules keep it from growing without limit:
+
+1. A new check enters only when it catches something that would otherwise fail silently and leads to a decision at least once a month.
+2. One in, one out. The weekly routine keeps its current sections: A to E and the topic of the week. To add one, remove or merge another.
+3. The session takes about 45 minutes, measured in #715. When it takes longer, cut a check instead of adding time.
+4. Tidying happens in the session, after the maintainer decides it. Tidying is cheap and easy to undo: a priority, a link to a roadmap, a comment on a roadmap item, a new Finding or Idea, or an accepted advisor finding. Anything that needs an investigation or code becomes an issue or a session of its own.
+5. The agent's proposals to improve the routine are recorded as Ideas during the week and decided in the monthly session. The weekly session runs the routine; it changes it only to fix a check that reported something false.
+6. Production replaces checks; it does not add them. The production checks (money, and app health with thresholds) replace sections at go-live. Which ones is decided from how many decisions each section produced in the weeks before.
+
 ## When to run it
 
 - **Weekly.** Every Monday. The dependency workflows are scheduled for Sunday (`docs/dependencies.md`), so their data is ready by Monday morning. Run systems A to E. `bun run routine:collect` collects their data in about 10 seconds.
@@ -35,7 +50,7 @@ A tool can fail in three ways, and the report names which one:
 - **Error.** The call fails. Every section that needs it is "Could not check", with the error.
 - **Empty.** The call works but returns nothing. That call always returns data, so treat it as an error. Later in the session, an empty result is a real result only when this check passed.
 
-Write the result on the "Herramientas" line of the report. Tell the maintainer about a missing tool before you collect, because they may fix it in a minute.
+Write the result on the "Herramientas" line of the report, with what each call returned: a count, an ID, or a URL. A server with nothing to cite is "Could not check". Tell the maintainer about a missing tool before you collect, because they may fix it in a minute.
 
 ## Check the open worktrees before you act
 
@@ -259,6 +274,7 @@ Follow these rules:
 - An OK section is one line.
 - Every item cites evidence (command output, an issue number, or a link) and gives a recommendation: do now, wait, or drop. Add its reason and its class: must-have, nice-to-have, or overengineering.
 - "Could not check" names the command and the exact blocker, such as a missing MCP server or `gh` not logged in. Never skip a check silently (`AGENTS.md`, "Verifying a change").
+- Every result read from an MCP server cites what the call returned, such as the Sentry search URL, an issue ID, or a count. Never write a result or an error for a call you did not make; a check with nothing to cite is "Could not check".
 
 ## Accepted findings
 
