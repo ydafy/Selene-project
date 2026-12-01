@@ -213,6 +213,31 @@ describe('createPushRegistrar locale', () => {
     expect(restarted.calls).toEqual([]);
   });
 
+  it('compares the language after a pending registration ends, so a quick switch back still wins', async () => {
+    const language = { current: 'en' };
+    const registered: string[] = [];
+    let release: () => void = () => {};
+    let hold = false;
+    const { registrar } = setup({
+      getLanguage: () => language.current,
+      registerToken: async (_token, _platform, locale) => {
+        if (hold) await new Promise<void>((resolve) => (release = resolve));
+        registered.push(locale);
+      },
+    });
+    await registrar.register('user-1');
+    hold = true;
+    language.current = 'es';
+    const pending = registrar.syncLocale('user-1');
+    await tick();
+    hold = false;
+    language.current = 'en';
+    const back = registrar.syncLocale('user-1');
+    release();
+    await Promise.all([pending, back]);
+    expect(registered).toEqual(['en', 'es', 'en']);
+  });
+
   it('does not register after sign-out when the language changes', async () => {
     const language = { current: 'en' };
     const { registrar, registered } = localeSetup(language);

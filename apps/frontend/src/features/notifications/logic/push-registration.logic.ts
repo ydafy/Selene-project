@@ -255,6 +255,9 @@ export const createPushRegistrar = (deps: PushRegistrarDeps) => {
    * registered, so push text follows the language the app shows.
    */
   const syncLocale = async (userId: string | undefined): Promise<void> => {
+    // Compare after the queued steps end: a registration still in flight
+    // stores its locale only when it succeeds. runStep never rejects.
+    await inFlight;
     const registered = await readStored(LOCALE_KEY);
     if (registered === toPushLocale(deps.getLanguage())) return;
     await register(userId);
