@@ -15,7 +15,7 @@
 -- newlines), like JavaScript trim(), so a whitespace-only note counts as none.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(60);
+select plan(64);
 
 \ir ../fixtures/money.psql
 
@@ -149,6 +149,8 @@ select pg_temp.listing(5132, 'pending_verification', 5101, interval '1 minute');
 select pg_temp.listing(5133, 'in_review', null, null, false);
 select pg_temp.listing(5135, 'in_review', 5101, interval '1 minute');
 select pg_temp.listing(5136, 'in_review', 5101, interval '1 minute');
+select pg_temp.listing(5137, 'in_review', 5101, interval '1 minute');
+select pg_temp.listing(5138, 'in_review', 5101, interval '1 minute');
 -- 5134: a rejected first attempt pg_temp.mu(7134) and a newer open attempt
 -- pg_temp.mu(6134) locked by admin 5101.
 select pg_temp.listing(5134, 'in_review', 5101, interval '1 minute');
@@ -370,6 +372,10 @@ select is(public.fn_resolve_product_verdict(pg_temp.mu(5135), pg_temp.mu(6135), 
   'APPROVE with a public note of only tabs and newlines returns true');
 select is(public.fn_resolve_product_verdict(pg_temp.mu(5136), pg_temp.mu(6136), 'APPROVE', E'\n\tCheck the fan\t\r\n'), true,
   'APPROVE with a public note wrapped in tabs and newlines returns true');
+select is(public.fn_resolve_product_verdict(pg_temp.mu(5137), pg_temp.mu(6137), 'APPROVE', U&'\00A0verifica la foto v\3000'), true,
+  'APPROVE with real text wrapped in Unicode spaces returns true');
+select is(public.fn_resolve_product_verdict(pg_temp.mu(5138), pg_temp.mu(6138), 'APPROVE', E'\013\013'), true,
+  'APPROVE with a public note of only vertical tabs returns true');
 reset role;
 select is(pg_temp.notice_row(5135),
   pg_temp.mu(5102)::text || '|product.approved|success|<null>|<null>|/product/'
@@ -381,12 +387,20 @@ select is(pg_temp.notice_row(5136),
   pg_temp.mu(5102)::text || '|product.approved_with_note|warning|<null>|<null>|/product/'
     || pg_temp.mu(5136)::text || '|read:false|' || pg_temp.payload(5136, 'Check the fan') || '|key_ok:true',
   'APPROVE with a note wrapped in tabs and newlines sends product.approved_with_note with the trimmed note');
+select is(pg_temp.notice_row(5137),
+  pg_temp.mu(5102)::text || '|product.approved_with_note|warning|<null>|<null>|/product/'
+    || pg_temp.mu(5137)::text || '|read:false|' || pg_temp.payload(5137, 'verifica la foto v') || '|key_ok:true',
+  'trimming strips only whitespace: a note starting and ending with the letter v keeps it');
+select is(pg_temp.notice_row(5138),
+  pg_temp.mu(5102)::text || '|product.approved|success|<null>|<null>|/product/'
+    || pg_temp.mu(5138)::text || '|read:false|' || pg_temp.payload(5138, null, false) || '|key_ok:true',
+  'APPROVE with a vertical-tab-only note sends product.approved without a note key');
 
 -- Push fan-out still runs for event-only notices --------------------------------
 select is(
   (select count(*) from public.notifications n where n.user_id = pg_temp.mu(5102)
      and n.event_kind in ('product.approved', 'product.approved_with_note', 'product.rejected')),
-  8::bigint, 'eight verdict notices reached the seller');
+  10::bigint, 'ten verdict notices reached the seller');
 select is(
   (select count(*) from public.notifications n where n.user_id = pg_temp.mu(5102)
      and n.event_kind in ('product.approved', 'product.approved_with_note', 'product.rejected')

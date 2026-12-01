@@ -46,7 +46,7 @@ BEGIN
   -- renderers agree on a blank note. btrim with a character set is linear.
   v_public_note := btrim(
     p_public_note,
-    E' \t\n\r\v\f' || U&'\00A0\FEFF\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000'
+    E' \t\n\r\013\f' || U&'\00A0\FEFF\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000'
   );
 
   -- 3. Cargar datos del producto y bloquear la fila para actualización
