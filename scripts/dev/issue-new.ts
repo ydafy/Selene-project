@@ -152,6 +152,8 @@ export function buildIssue(
 
 type Args = { form: string; title: string; answers: string; dryRun: boolean };
 
+const FLAGS = new Set(['--dry-run', '--title', '--answers']);
+
 function parseArgs(argv: string[]): Args | undefined {
   let form: string | undefined;
   let title: string | undefined;
@@ -162,7 +164,10 @@ function parseArgs(argv: string[]): Args | undefined {
     if (arg === '--dry-run') dryRun = true;
     else if (arg === '--title' || arg === '--answers') {
       const value = argv[++i];
-      if (value === undefined) return undefined;
+      // A flag as the value would swallow it: `--title --dry-run` must not
+      // create a real issue. A title may still start with a hyphen.
+      if (value === undefined || FLAGS.has(value)) return undefined;
+      if (arg === '--answers' && value.trim() === '') return undefined;
       if (arg === '--title') title = value;
       else answers = value;
     } else if (arg.startsWith('-') || form !== undefined) return undefined;

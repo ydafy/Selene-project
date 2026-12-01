@@ -369,4 +369,31 @@ describe('main', () => {
       expect(c.err()).toStartWith('Usage: bun run issue:new <form>');
     }
   });
+
+  it('refuses a flag or an empty path as the value of --title or --answers', () => {
+    const file = answersFile(finding);
+    for (const argv of [
+      ['finding', '--title', '--dry-run', '--answers', file],
+      ['finding', '--answers', '--title', 't'],
+      ['finding', '--title', 't', '--answers', ''],
+    ]) {
+      const { gh, calls } = fakeGh();
+      const c = capture();
+      expect(main(argv, { gh, ...c.io })).toBe(2);
+      expect(calls).toHaveLength(0);
+      expect(c.out()).toBe('');
+      expect(c.err()).toStartWith('Usage: bun run issue:new <form>');
+    }
+  });
+
+  it('accepts a title that starts with a hyphen', () => {
+    const { gh, calls } = fakeGh();
+    const c = capture();
+    const code = main(
+      ['finding', '--title', '-1 retry bug', '--answers', answersFile(finding)],
+      { gh, ...c.io },
+    );
+    expect(code).toBe(0);
+    expect(calls[0].args).toContain('[Finding] -1 retry bug');
+  });
 });
