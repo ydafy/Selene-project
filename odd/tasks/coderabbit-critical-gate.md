@@ -30,13 +30,13 @@ CodeRabbit's 14-day Advanced trial ended on 2026-11-29. The repository is now on
 
 ## Tasks
 
-| ID  | Specs | Route  | Est. lines | Commit |
-| --- | ----- | ------ | ---------- | ------ |
-| T1  | S1-S4 | worker | ~300       |        |
-| T2  | S6    | inline | ~60        |        |
-| T3  | S5    | parent | 0 (API)    |        |
-| T4  | S7    | parent | 0          |        |
-| T5  | S4    | worker | ~250       |        |
+| ID  | Specs | Route  | Est. lines | Commit                             |
+| --- | ----- | ------ | ---------- | ---------------------------------- |
+| T1  | S1-S4 | worker | ~300       |                                    |
+| T2  | S6    | inline | ~60        |                                    |
+| T3  | S5    | parent | 0 (API)    | ruleset 26177300, 2026-12-01 (L17) |
+| T4  | S7    | parent | 0          | docs/control-change-rule (L18)     |
+| T5  | S4    | worker | ~250       |                                    |
 
 T1 and T5 change CI (high-risk item 5): each gets its own commit, an independent verifier, and its native review before T2 lands on top of it. T3 runs after the pull request merges, because the ruleset must not require a check that `main` does not run yet.
 
@@ -90,3 +90,5 @@ T1 and T5 change CI (high-risk item 5): each gets its own commit, an independent
   - G5 (fail safe, `gate.ts:500`): older commits are read newest first, and the reading stops as soon as one of them has a review that covers the head's patch id.
   - Answered, not changed: more than 100 CodeRabbit check runs on one commit (outside the diff, `gate.ts:469`) does not happen and fails closed. Docs (`docs/worktrees.md:87`, an excluded-only change and fork pull requests) and the backlog in L12 (`odd/tasks`, line 79) are fixed inline.
 - L16 (T5 evidence, 2026-12-01): G1-G5 in `2763936b` (native review review-a5e687cee0736e25 approved). The verifier passed G1, G2, G4 and G5 and failed G3: Git's glob read a dropped `gen/*.{txt,md}` or `*.txt` exclusion as matching nothing, so a review CodeRabbit had limited stayed valid. `b8fe1ea8` treats a dropped exclusion as matching when Git's glob, Bun's glob (braces), or a file-name match for a pattern without a folder matches a changed path, and any extglob group as matching (native review review-4e38a556dbcaff12 approved; its test-gap advisories are on #781).
+- L17 (T3 evidence, 2026-12-01): #776 merged as `fe60ce8f` with every check green and every review thread resolved. The third CodeRabbit review's findings went to #785 (files CodeRabbit skips by default, accepted like L11 by the maintainer: "Aceptarlo como L11, issue y mergear") and #786 (fail-safe follow-ups). With the maintainer's approval ("Sí, aplicalo apenas mergee"), ruleset 26177300 now requires `coderabbit-gate` (GitHub Actions, 15368) instead of `CodeRabbit` (347564); `test`, `db-test`, `e2e`, `commit-messages` and `repo-checks` are unchanged, read back from the API after the change.
+- L18 (T4, maintainer, 2026-12-01, verbatim choice): "Adoptarlo ahora". Recorded in `docs/decision-log.md`, "2026-12-01: Run the CodeRabbit CLI Before a Critical Pull Request", and step 1 of `docs/worktrees.md`. The maintainer installs and signs in to the CLI. In the same pull request, §13 of `selene-engineering-principles` asks for the ways past a control before its specs are final, after the maintainer approved it ("has eso porfa. las dos cosas"); the Gentle side is Gentleman-Programming/gentle-ai#6362.
