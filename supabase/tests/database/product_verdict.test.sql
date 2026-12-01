@@ -8,10 +8,14 @@
 -- audit row naming the attempt and one seller notice whose source_event_key
 -- ends in the audit row id, even when the listing already has that status.
 -- Repeating the decision of an attempt already decided with it writes nothing;
--- another verdict on it is refused. A refusal changes nothing.
+-- another verdict on it is refused. A refusal changes nothing. The notice is
+-- event-only (#652): title and message are NULL, the payload carries the
+-- product name and the public note, and it still enqueues a push delivery.
+-- A public note is trimmed of all whitespace at both ends (spaces, tabs,
+-- newlines), like JavaScript trim(), so a whitespace-only note counts as none.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(51);
+select plan(64);
 
 \ir ../fixtures/money.psql
 
@@ -20,6 +24,8 @@ select pg_temp.money_user(5101, 'admin');
 select pg_temp.money_user(5102);
 select pg_temp.money_user(5103, 'admin');
 select pg_temp.money_user(5104);
+insert into public.push_tokens (user_id, token, platform)
+values (pg_temp.mu(5102), 'ExponentPushToken[t2-5102]', 'ios');
 
 -- A listing of seller 5102 in p_status, last updated a day ago. With p_open it
 -- gets an open attempt pg_temp.mu(p_n + 1000), locked by p_locked_by
@@ -108,16 +114,20 @@ $$;
 -- <event_kind>:<listing id>:<audit row id>.
 create function pg_temp.notice_row(p_n integer) returns text language sql as $$
   select string_agg(
-    n.user_id::text || '|' || n.event_kind || '|' || n.type || '|' || n.title || '|'
-      || n.message || '|' || n.action_path || '|read:' || n.read::text || '|'
+    n.user_id::text || '|' || n.event_kind || '|' || n.type || '|' || coalesce(n.title, '<null>') || '|'
+      || coalesce(n.message, '<null>') || '|' || n.action_path || '|read:' || n.read::text || '|'
       || n.event_payload::text || '|key_ok:'
       || (n.source_event_key = n.event_kind || ':' || pg_temp.mu(p_n)::text || ':'
           || (select a.id::text from public.admin_audit_logs a where a.target_id = pg_temp.mu(p_n)))::text,
     ' ; ')
   from public.notifications n where n.event_payload->>'product_id' = pg_temp.mu(p_n)::text
 $$;
-create function pg_temp.payload(p_n integer) returns text language sql as $$
-  select jsonb_build_object('product_id', pg_temp.mu(p_n), 'recipient_role', 'seller')::text
+-- The notice payload; p_with_note false leaves out the note key (product.approved).
+create function pg_temp.payload(p_n integer, p_note text default null, p_with_note boolean default true)
+returns text language sql as $$
+  select (jsonb_build_object('product_id', pg_temp.mu(p_n), 'product_name', 'Test GPU',
+      'recipient_role', 'seller')
+    || case when p_with_note then jsonb_build_object('note', p_note) else '{}'::jsonb end)::text
 $$;
 create function pg_temp.details(p_n integer, p_note text, p_verdict text) returns text language sql as $$
   select jsonb_build_object('product_name', 'Test GPU', 'seller_id', pg_temp.mu(5102),
@@ -137,6 +147,10 @@ select pg_temp.listing(5130, 'in_review', 5101, interval '1 minute');
 select pg_temp.listing(5131, 'in_review', 5101, interval '1 minute');
 select pg_temp.listing(5132, 'pending_verification', 5101, interval '1 minute');
 select pg_temp.listing(5133, 'in_review', null, null, false);
+select pg_temp.listing(5135, 'in_review', 5101, interval '1 minute');
+select pg_temp.listing(5136, 'in_review', 5101, interval '1 minute');
+select pg_temp.listing(5137, 'in_review', 5101, interval '1 minute');
+select pg_temp.listing(5138, 'in_review', 5101, interval '1 minute');
 -- 5134: a rejected first attempt pg_temp.mu(7134) and a newer open attempt
 -- pg_temp.mu(6134) locked by admin 5101.
 select pg_temp.listing(5134, 'in_review', 5101, interval '1 minute');
@@ -213,6 +227,12 @@ select throws_ok(
 select throws_ok(
   format($$select public.fn_resolve_product_verdict(%L, %L, 'REJECT', '   ', 'Private note')$$, pg_temp.mu(5132), pg_temp.mu(6132)),
   'P0001', 'REJECTION_NOTE_REQUIRED', 'REJECT with a blank public note is refused');
+select throws_ok(
+  format($$select public.fn_resolve_product_verdict(%L, %L, 'REJECT', E'\t\n \r\n\t', 'Private note')$$, pg_temp.mu(5132), pg_temp.mu(6132)),
+  'P0001', 'REJECTION_NOTE_REQUIRED', 'REJECT with a public note of only tabs and newlines is refused');
+select throws_ok(
+  format($$select public.fn_resolve_product_verdict(%L, %L, 'REJECT', U&'\00A0\2003\FEFF\3000', 'Private note')$$, pg_temp.mu(5132), pg_temp.mu(6132)),
+  'P0001', 'REJECTION_NOTE_REQUIRED', 'REJECT with a public note of only Unicode spaces (no-break, em, BOM, ideographic) is refused');
 reset role;
 select ok(pg_temp.unchanged(5132), 'a refused rejection without a note writes nothing');
 
@@ -254,9 +274,8 @@ select is(pg_temp.audit_row(5126),
   pg_temp.mu(5101)::text || '|PRODUCT_APPROVE|' || pg_temp.details(5126, 'Note', 'APPROVE'),
   'APPROVE on a verified listing writes one PRODUCT_APPROVE audit row naming the attempt');
 select is(pg_temp.notice_row(5126),
-  pg_temp.mu(5102)::text || '|product.approved_with_note|warning|Producto Verificado|'
-    || '¡Listo! Tu producto "Test GPU" ya está a la venta. Nota del administrador: Note|/product/'
-    || pg_temp.mu(5126)::text || '|read:false|' || pg_temp.payload(5126) || '|key_ok:true',
+  pg_temp.mu(5102)::text || '|product.approved_with_note|warning|<null>|<null>|/product/'
+    || pg_temp.mu(5126)::text || '|read:false|' || pg_temp.payload(5126, 'Note') || '|key_ok:true',
   'APPROVE on a verified listing sends the seller one notice keyed by the audit row');
 
 set local role authenticated;
@@ -270,9 +289,8 @@ select is(pg_temp.audit_row(5127),
   pg_temp.mu(5101)::text || '|PRODUCT_REJECT|' || pg_temp.details(5127, 'New reason', 'REJECT'),
   'REJECT on a rejected listing writes one PRODUCT_REJECT audit row naming the attempt');
 select is(pg_temp.notice_row(5127),
-  pg_temp.mu(5102)::text || '|product.rejected|error|Producto Rechazado|'
-    || 'Tu producto "Test GPU" ha sido rechazado. Motivo: New reason|/verify/'
-    || pg_temp.mu(5127)::text || '|read:false|' || pg_temp.payload(5127) || '|key_ok:true',
+  pg_temp.mu(5102)::text || '|product.rejected|error|<null>|<null>|/verify/'
+    || pg_temp.mu(5127)::text || '|read:false|' || pg_temp.payload(5127, 'New reason') || '|key_ok:true',
   'REJECT on a rejected listing sends the seller one product.rejected notice');
 
 -- APPROVE without a public note; a blank private note is not stored -------------
@@ -291,10 +309,9 @@ select is(pg_temp.audit_row(5129),
   'APPROVE writes one PRODUCT_APPROVE audit row for the admin, naming the attempt');
 select is(pg_temp.notices(5129), 1::bigint, 'APPROVE sends exactly one notice');
 select is(pg_temp.notice_row(5129),
-  pg_temp.mu(5102)::text || '|product.approved|success|Producto Verificado|'
-    || '¡Felicidades! Tu producto "Test GPU" ha sido aprobado por moderación.|/product/'
-    || pg_temp.mu(5129)::text || '|read:false|' || pg_temp.payload(5129) || '|key_ok:true',
-  'APPROVE without a note sends the seller an unread product.approved notice keyed by the audit row');
+  pg_temp.mu(5102)::text || '|product.approved|success|<null>|<null>|/product/'
+    || pg_temp.mu(5129)::text || '|read:false|' || pg_temp.payload(5129, null, false) || '|key_ok:true',
+  'APPROVE without a note sends the seller an unread event-only product.approved notice, without a note key, keyed by the audit row');
 select is(pg_temp.seller_notes(), (select substring(v from 'notes:(\d+)$')::bigint from pg_temp.sig where n = 5129),
   'a blank private note is not stored');
 
@@ -321,10 +338,9 @@ select is(pg_temp.audit_row(5130),
   pg_temp.mu(5101)::text || '|PRODUCT_APPROVE|' || pg_temp.details(5130, 'Check the fan', 'APPROVE'),
   'APPROVE stores the trimmed public note in the audit row');
 select is(pg_temp.notice_row(5130),
-  pg_temp.mu(5102)::text || '|product.approved_with_note|warning|Producto Verificado|'
-    || '¡Listo! Tu producto "Test GPU" ya está a la venta. Nota del administrador: Check the fan|/product/'
-    || pg_temp.mu(5130)::text || '|read:false|' || pg_temp.payload(5130) || '|key_ok:true',
-  'APPROVE with a public note sends a product.approved_with_note notice with the trimmed note');
+  pg_temp.mu(5102)::text || '|product.approved_with_note|warning|<null>|<null>|/product/'
+    || pg_temp.mu(5130)::text || '|read:false|' || pg_temp.payload(5130, 'Check the fan') || '|key_ok:true',
+  'APPROVE with a public note sends an event-only product.approved_with_note notice with the trimmed note');
 select is(
   (select string_agg(admin_id::text || '|' || content, ' ; ') from public.admin_user_notes
    where user_id = pg_temp.mu(5102)),
@@ -346,10 +362,50 @@ select is(pg_temp.audit_row(5131),
   pg_temp.mu(5101)::text || '|PRODUCT_REJECT|' || pg_temp.details(5131, 'Serial number missing', 'REJECT'),
   'REJECT writes one PRODUCT_REJECT audit row for the admin, naming the attempt');
 select is(pg_temp.notice_row(5131),
-  pg_temp.mu(5102)::text || '|product.rejected|error|Producto Rechazado|'
-    || 'Tu producto "Test GPU" ha sido rechazado. Motivo: Serial number missing|/verify/'
-    || pg_temp.mu(5131)::text || '|read:false|' || pg_temp.payload(5131) || '|key_ok:true',
-  'REJECT sends the seller a product.rejected notice pointing at the verification screen');
+  pg_temp.mu(5102)::text || '|product.rejected|error|<null>|<null>|/verify/'
+    || pg_temp.mu(5131)::text || '|read:false|' || pg_temp.payload(5131, 'Serial number missing') || '|key_ok:true',
+  'REJECT sends the seller an event-only product.rejected notice with the trimmed reason, pointing at the verification screen');
+
+-- Whitespace beyond spaces: tabs and newlines are trimmed like spaces ----------
+set local role authenticated;
+select is(public.fn_resolve_product_verdict(pg_temp.mu(5135), pg_temp.mu(6135), 'APPROVE', E'\t\n \r\n\t'), true,
+  'APPROVE with a public note of only tabs and newlines returns true');
+select is(public.fn_resolve_product_verdict(pg_temp.mu(5136), pg_temp.mu(6136), 'APPROVE', E'\n\tCheck the fan\t\r\n'), true,
+  'APPROVE with a public note wrapped in tabs and newlines returns true');
+select is(public.fn_resolve_product_verdict(pg_temp.mu(5137), pg_temp.mu(6137), 'APPROVE', U&'\00A0verifica la foto v\3000'), true,
+  'APPROVE with real text wrapped in Unicode spaces returns true');
+select is(public.fn_resolve_product_verdict(pg_temp.mu(5138), pg_temp.mu(6138), 'APPROVE', E'\013\013'), true,
+  'APPROVE with a public note of only vertical tabs returns true');
+reset role;
+select is(pg_temp.notice_row(5135),
+  pg_temp.mu(5102)::text || '|product.approved|success|<null>|<null>|/product/'
+    || pg_temp.mu(5135)::text || '|read:false|' || pg_temp.payload(5135, null, false) || '|key_ok:true',
+  'APPROVE with a tab and newline note sends product.approved without a note key');
+select is(pg_temp.attempt(5135), 'approved|' || pg_temp.mu(5101)::text || '|true|-|-',
+  'APPROVE with a tab and newline note stores no public note on the attempt');
+select is(pg_temp.notice_row(5136),
+  pg_temp.mu(5102)::text || '|product.approved_with_note|warning|<null>|<null>|/product/'
+    || pg_temp.mu(5136)::text || '|read:false|' || pg_temp.payload(5136, 'Check the fan') || '|key_ok:true',
+  'APPROVE with a note wrapped in tabs and newlines sends product.approved_with_note with the trimmed note');
+select is(pg_temp.notice_row(5137),
+  pg_temp.mu(5102)::text || '|product.approved_with_note|warning|<null>|<null>|/product/'
+    || pg_temp.mu(5137)::text || '|read:false|' || pg_temp.payload(5137, 'verifica la foto v') || '|key_ok:true',
+  'trimming strips only whitespace: a note starting and ending with the letter v keeps it');
+select is(pg_temp.notice_row(5138),
+  pg_temp.mu(5102)::text || '|product.approved|success|<null>|<null>|/product/'
+    || pg_temp.mu(5138)::text || '|read:false|' || pg_temp.payload(5138, null, false) || '|key_ok:true',
+  'APPROVE with a vertical-tab-only note sends product.approved without a note key');
+
+-- Push fan-out still runs for event-only notices --------------------------------
+select is(
+  (select count(*) from public.notifications n where n.user_id = pg_temp.mu(5102)
+     and n.event_kind in ('product.approved', 'product.approved_with_note', 'product.rejected')),
+  10::bigint, 'ten verdict notices reached the seller');
+select is(
+  (select count(*) from public.notifications n where n.user_id = pg_temp.mu(5102)
+     and n.event_kind in ('product.approved', 'product.approved_with_note', 'product.rejected')
+     and not exists (select 1 from public.push_deliveries d where d.notification_id = n.id)),
+  0::bigint, 'every event-only verdict notice enqueues a push delivery for the seller''s token');
 
 select * from finish();
 rollback;

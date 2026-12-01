@@ -73,7 +73,7 @@ create function pg_temp.status(p_shipment integer) returns text language sql as 
 $$;
 create function pg_temp.notices(p_shipment integer, p_kind text) returns bigint language sql as $$
   select count(*) from public.notifications
-  where event_kind = p_kind and event_payload ->> 'shipment_id' = pg_temp.mu(p_shipment)::text
+  where event_kind::text = p_kind and event_payload ->> 'shipment_id' = pg_temp.mu(p_shipment)::text
 $$;
 create function pg_temp.mapping(p_run integer, p_shipment integer) returns text language sql as $$
   select status from public.connect_payout_run_shipments

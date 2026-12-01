@@ -36,10 +36,10 @@ $$;
 
 -- The distinct links a kind wrote, as one comparable string, and how many rows.
 create function pg_temp.links(p_kind text) returns text language sql as $$
-  select coalesce(string_agg(distinct action_path, ' | '), '') from public.notifications where event_kind = p_kind and user_id in ('d0000000-0000-4000-8000-000000000022', 'd0000000-0000-4000-8000-000000000023')
+  select coalesce(string_agg(distinct action_path, ' | '), '') from public.notifications where event_kind::text = p_kind and user_id in ('d0000000-0000-4000-8000-000000000022', 'd0000000-0000-4000-8000-000000000023')
 $$;
 create function pg_temp.rows_of(p_kind text) returns bigint language sql as $$
-  select count(*) from public.notifications where event_kind = p_kind and user_id in ('d0000000-0000-4000-8000-000000000022', 'd0000000-0000-4000-8000-000000000023')
+  select count(*) from public.notifications where event_kind::text = p_kind and user_id in ('d0000000-0000-4000-8000-000000000022', 'd0000000-0000-4000-8000-000000000023')
 $$;
 
 insert into auth.users (

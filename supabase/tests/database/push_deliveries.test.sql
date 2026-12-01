@@ -6,7 +6,7 @@
 -- owner with service_role claims. Their grants are in function_grants.test.sql.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(55);
+select plan(57);
 \ir ../fixtures/money.psql
 
 -- A token mu(p_n) of user mu(p_user): 'ExponentPushToken[t13-<p_n>]', ios.
@@ -19,7 +19,7 @@ $$;
 create function pg_temp.typed(p_n integer, p_user integer, p_kind text, p_payload jsonb) returns uuid language sql as $$
   insert into public.notifications (id, user_id, type, title, message, action_path, event_kind, source_event_key, event_payload)
   values (pg_temp.mu(p_n), pg_temp.mu(p_user), 'info', 'Title ' || p_n, 'Message ' || p_n, '/p/' || p_n,
-    p_kind, 't13-' || p_n, p_payload)
+    p_kind::public.notification_event_kind, 't13-' || p_n, p_payload)
   returning id
 $$;
 -- The deliveries of notification mu(p_n): 'token:channel' sorted.
@@ -59,7 +59,7 @@ delete from public.push_deliveries;
 
 -- 1. push_event_policy ------------------------------------------------------
 select is(
-  (select string_agg(event_kind || '/' || recipient_role || '/' || channel, ',' order by event_kind, recipient_role)
+  (select string_agg(event_kind || '/' || recipient_role || '/' || channel, ',' order by event_kind::text, recipient_role)
    from public.push_event_policy),
   'dispute.opened/seller/orders,dispute.verdict/buyer/orders,dispute.verdict/seller/orders,'
   || 'order.payment_confirmed/seller/orders,product.approved/seller/orders,'
@@ -155,6 +155,9 @@ update public.notifications set created_at = now() - interval '6 hours 1 second'
 update public.notifications set created_at = now() - interval '6 hours' where id = pg_temp.mu(1708);
 update public.push_tokens set user_id = pg_temp.mu(1332) where id = pg_temp.mu(1609);
 update public.push_tokens set disabled_at = now() where id = pg_temp.mu(1610);
+-- s1: a Spanish device and a payload, so the claim returns what the renderer needs.
+update public.push_tokens set locale = 'es' where id = pg_temp.mu(1601);
+update public.notifications set event_payload = '{"product_name": "GPU"}' where id = pg_temp.mu(1701);
 
 select pg_temp.service();
 create temp table t13_claim as select * from public.fn_claim_push_deliveries(100);
@@ -168,6 +171,12 @@ select is(
    from t13_claim where delivery_id = pg_temp.mu(1801)),
   'ExponentPushToken[t13-1601]|ios|orders|Title 1701|Message 1701|/p/1701|true|dispute.opened',
   'claim: returns the token, platform, channel and notification content');
+select is(
+  (select event_payload || jsonb_build_object('locale', locale) from t13_claim where delivery_id = pg_temp.mu(1801)),
+  '{"product_name": "GPU", "locale": "es"}'::jsonb,
+  'claim: returns the notification event_payload and the token locale');
+select is((select locale from t13_claim where delivery_id = pg_temp.mu(1803)), 'en',
+  'claim: a token registered without a locale returns the default en');
 select is(pg_temp.dstate(1),
   'sending:1:-:' || (select claim_token::text from t13_claim where delivery_id = pg_temp.mu(1801)),
   'claim: the row is sending with one attempt and the returned claim token');

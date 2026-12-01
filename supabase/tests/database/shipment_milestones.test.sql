@@ -39,23 +39,23 @@ returns jsonb language sql as $$
 $$;
 
 -- Every milestone notice of p_ship, one line each:
--- user|kind|key|payload|type|title|message|link.
+-- user|kind|key|payload|type|title|message|link, with NULL for a missing title or message.
 create function pg_temp.notices(p_ship integer) returns text language sql as $$
-  select coalesce(string_agg(concat_ws('|', user_id, event_kind, source_event_key, event_payload::text, type, title,
-    message, action_path), E'\n' order by event_kind), '')
+  select coalesce(string_agg(concat_ws('|', user_id, event_kind, source_event_key, event_payload::text, type,
+    coalesce(title, 'NULL'), coalesce(message, 'NULL'), action_path), E'\n' order by event_kind::text), '')
   from public.notifications
   where event_kind in ('shipment.in_transit', 'shipment.delivered')
     and event_payload ->> 'shipment_id' = pg_temp.mu(p_ship)::text
 $$;
--- The notice fn_notify_shipment_milestone should write for p_ship and p_kind.
+-- The notice fn_notify_shipment_milestone should write for p_ship and p_kind:
+-- event only (no title or message); the delivered notice also carries the
+-- buyer's 48-hour report window.
 create function pg_temp.expected(p_ship integer, p_order integer, p_kind text) returns text language sql as $$
   select concat_ws('|', pg_temp.mu(13002), p_kind, p_kind || ':' || pg_temp.mu(p_ship),
-    jsonb_build_object('order_id', pg_temp.mu(p_order), 'shipment_id', pg_temp.mu(p_ship), 'recipient_role', 'buyer')::text,
+    (jsonb_build_object('order_id', pg_temp.mu(p_order), 'shipment_id', pg_temp.mu(p_ship), 'recipient_role', 'buyer')
+      || case p_kind when 'shipment.delivered' then jsonb_build_object('report_window_hours', 48) else '{}'::jsonb end)::text,
     case p_kind when 'shipment.in_transit' then 'info' else 'success' end,
-    case p_kind when 'shipment.in_transit' then 'Tu envío va en camino' else 'Tu envío fue entregado' end,
-    case p_kind when 'shipment.in_transit'
-      then 'La paquetería ya lleva un envío de tu pedido. Puedes seguirlo desde tu pedido.'
-      else 'Revisa tus productos. Tienes 48 horas desde la entrega para reportar un problema.' end,
+    'NULL', 'NULL',
     '/profile/orders/' || pg_temp.mu(p_order) || '?shipment_id=' || pg_temp.mu(p_ship))
 $$;
 create function pg_temp.count_of(p_ship integer) returns bigint language sql as $$
@@ -110,8 +110,8 @@ select is((select count(*) from public.notifications
 
 -- 4. Push policy ---------------------------------------------------------------------------------
 select results_eq(
-  $$select event_kind, recipient_role, channel from public.push_event_policy
-    where event_kind in ('shipment.in_transit', 'shipment.delivered') order by event_kind$$,
+  $$select event_kind::text, recipient_role, channel from public.push_event_policy
+    where event_kind in ('shipment.in_transit', 'shipment.delivered') order by event_kind::text$$,
   $$values ('shipment.delivered', 'buyer', 'orders'), ('shipment.in_transit', 'buyer', 'orders')$$,
   'push: both milestone kinds are pushed to the buyer only, on the orders channel');
 

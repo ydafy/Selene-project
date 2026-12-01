@@ -28,12 +28,10 @@ BEGIN
          'shipment.label_deadline',
          'shipment.label_deadline:' || d.id::text,
          jsonb_build_object('shipment_id', d.id, 'order_id', d.order_id,
-           'deadline_at', d.deadline_at, 'recipient_role', 'seller'),
+           'deadline_at', d.deadline_at, 'recipient_role', 'seller', 'hours_left', d.hours_left),
          'warning',
-         'Genera la guía de tu venta',
-         'Si no generas la guía en '
-           || CASE WHEN d.hours_left = 1 THEN '1 hora' ELSE d.hours_left::text || ' horas' END
-           || ', cancelaremos la venta y reembolsaremos al comprador.',
+         NULL,
+         NULL,
          '/profile/orders/' || d.order_id::text
            || COALESCE('?shipment_id=' || d.id::text, '')
   FROM (
