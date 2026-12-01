@@ -15,7 +15,7 @@
 -- newlines), like JavaScript trim(), so a whitespace-only note counts as none.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(59);
+select plan(60);
 
 \ir ../fixtures/money.psql
 
@@ -228,6 +228,9 @@ select throws_ok(
 select throws_ok(
   format($$select public.fn_resolve_product_verdict(%L, %L, 'REJECT', E'\t\n \r\n\t', 'Private note')$$, pg_temp.mu(5132), pg_temp.mu(6132)),
   'P0001', 'REJECTION_NOTE_REQUIRED', 'REJECT with a public note of only tabs and newlines is refused');
+select throws_ok(
+  format($$select public.fn_resolve_product_verdict(%L, %L, 'REJECT', U&'\00A0\2003\FEFF\3000', 'Private note')$$, pg_temp.mu(5132), pg_temp.mu(6132)),
+  'P0001', 'REJECTION_NOTE_REQUIRED', 'REJECT with a public note of only Unicode spaces (no-break, em, BOM, ideographic) is refused');
 reset role;
 select ok(pg_temp.unchanged(5132), 'a refused rejection without a note writes nothing');
 

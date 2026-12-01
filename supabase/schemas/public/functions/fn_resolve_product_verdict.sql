@@ -24,9 +24,9 @@ DECLARE
   v_payload JSONB;
   v_notif_type TEXT;
   v_action_path TEXT;
-  -- The public note without whitespace at both ends (spaces, tabs, newlines),
-  -- like JavaScript trim() in the notice renderers: '' when the note is blank.
-  v_public_note TEXT := regexp_replace(p_public_note, '^[[:space:]]+|[[:space:]]+$', '', 'g');
+  -- The public note without whitespace at both ends, '' when it is blank.
+  -- Set after the admin check; computed in step 2b.
+  v_public_note TEXT;
 BEGIN
   -- 1. Extraer ID del Administrador desde la sesión segura del JWT
   v_auth_user_id := (current_setting('request.jwt.claims', true)::json->>'sub')::UUID;
@@ -39,6 +39,15 @@ BEGIN
   IF NOT is_admin() THEN
     RAISE EXCEPTION 'UNAUTHORIZED_ADMIN_ONLY';
   END IF;
+
+  -- 2b. Trim the public note with the whitespace JavaScript trim() removes
+  -- (ASCII spaces and line breaks, no-break space, BOM, Unicode space
+  -- separators, line and paragraph separators), so the writer and the notice
+  -- renderers agree on a blank note. btrim with a character set is linear.
+  v_public_note := btrim(
+    p_public_note,
+    E' \t\n\r\v\f' || U&'\00A0\FEFF\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000'
+  );
 
   -- 3. Cargar datos del producto y bloquear la fila para actualización
   SELECT p.seller_id, p.name
