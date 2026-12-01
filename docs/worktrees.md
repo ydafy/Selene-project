@@ -92,7 +92,7 @@ Measured on 2026-11-18 on the maintainer's machine (Ryzen 6 cores, 32 GB; Docker
    gh api --paginate repos/ydafy/Selene-project/issues/<N>/comments
    ```
 
-   Fix or answer each finding and resolve its thread; an unresolved thread blocks the merge, auto-merge included (`docs/decision-log.md`, "2026-11-17: Unresolved Review Threads Block the Merge"). A fix is a new commit. On a critical pull request, comment `@coderabbitai review` after pushing it, wait for that review, and repeat this step.
+   Fix or answer each finding and resolve its thread; an unresolved thread blocks the merge, auto-merge included (`docs/decision-log.md`, "2026-11-17: Unresolved Review Threads Block the Merge"). A fix is a new commit. On a critical pull request, run the CodeRabbit CLI on the fix before you push it when the CLI is installed, then comment `@coderabbitai review` after pushing, wait for that review, and repeat this step.
 
 2. Turn on auto-merge: `gh pr merge <N> --auto --merge`. The pull request merges by itself when every required check is green, `coderabbit-gate` included. On a critical pull request that CodeRabbit reviews, turn it on only after you read that review: the gate checks that a review exists, not what it found.
 3. When another pull request merges first, yours shows `BEHIND`. Run `gh pr update-branch <N>` once; CI runs again and auto-merge finishes. CodeRabbit does not review that merge commit, and `coderabbit-gate` still passes because the pull request's own changes did not change.
