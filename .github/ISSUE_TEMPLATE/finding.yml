@@ -29,6 +29,11 @@ body:
       description: Who is affected and what breaks or could break.
     validations:
       required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: The check or behavior that proves it is fixed, e.g. a test that fails today, a query result, or a command output.
   - type: dropdown
     id: priority
     attributes:
