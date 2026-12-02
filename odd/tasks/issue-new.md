@@ -29,3 +29,4 @@ This feature adds `bun run issue:new`, which builds the body from the issue form
 - L4: The three other sessions (coderabbit-gate, #648, #652) confirmed no overlap. CodeRabbit PR review slot reserved after #792 (~01:02 UTC); run the CodeRabbit CLI before pushing.
 - L5 (maintainer, on "No evita duplicados"): "si sumalo ya que, dale master, suna a quick win". Added as S6/T6.
 - L6: The first push failed in pre-push: `codegraph-refresh.test.ts` timed out (unrelated, passes alone). Recorded as #798, the first issue opened with `issue:new`.
+- L7: Maintainer moved #800 ahead of #799 in the CodeRabbit queue. The PR review (02:15 UTC) found that a free-text `### Priority` line would add a second section the labeler reads; fixed in 6eef1495 (refused, fenced fields kept).
