@@ -14,6 +14,7 @@ DECLARE
   v_shipment public.shipments%ROWTYPE;
   v_operation public.shipment_cancellation_operations%ROWTYPE;
   v_loss BIGINT;
+  v_now TIMESTAMPTZ;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
   IF p_outcome IS NULL OR p_outcome NOT IN ('accepted', 'refused', 'ambiguous')
@@ -23,7 +24,8 @@ BEGIN
     RAISE EXCEPTION 'INVALID_CARRIER_CANCELLATION_OUTCOME';
   END IF;
 
-  -- Same lock order as the other cancellation RPCs: shipment first, then the operation.
+  -- Same lock order as the other cancellation RPCs: shipment first, then the
+  -- operation, then its carrier row.
   SELECT * INTO v_shipment FROM public.shipments WHERE id = p_shipment_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'SHIPMENT_NOT_FOUND'; END IF;
   SELECT * INTO v_operation FROM public.shipment_cancellation_operations
@@ -60,14 +62,20 @@ BEGIN
     ELSE v_shipment.label_provider_cost_cents
   END;
 
+  -- The operation columns and the carrier row get the same values and one time
+  -- (#648: both copies are kept until the old columns are dropped).
+  v_now := clock_timestamp();
   UPDATE public.shipment_cancellation_operations
     SET carrier_cancellation_outcome = p_outcome,
-        carrier_cancellation_recorded_at = clock_timestamp(),
+        carrier_cancellation_recorded_at = v_now,
         carrier_balance_returned = p_balance_returned,
         carrier_balance_returned_at = p_balance_returned_at,
         label_cost_loss_cents = v_loss
     WHERE shipment_id = p_shipment_id
     RETURNING * INTO v_operation;
+  INSERT INTO public.shipment_carrier_cancellations (shipment_id, outcome, recorded_at, balance_returned, balance_returned_at)
+    VALUES (p_shipment_id, p_outcome, v_now, p_balance_returned, p_balance_returned_at);
+  PERFORM internal.fn_assert_shipment_carrier_balance(p_shipment_id);
 
   RETURN jsonb_build_object(
     'carrier_cancellation_outcome', v_operation.carrier_cancellation_outcome,

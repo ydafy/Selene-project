@@ -3,9 +3,8 @@
 -- when automatic recovery gave up, once per operation, and
 -- public.shipment_refund_resolutions an admin's manual repayment, once per
 -- operation and final. Neither table's rows can be updated or deleted, and
--- neither table can be truncated. Rows are inserted directly as the owner here:
--- fn_escalate_shipment_cancellation and fn_resolve_shipment_cancellation_refund
--- do not write these tables yet.
+-- neither table can be truncated. Rows are inserted directly as the owner here;
+-- shipment_refund_escalation_resolution_history.test.sql covers the writers.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
 select plan(25);

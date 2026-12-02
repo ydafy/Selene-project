@@ -70,10 +70,11 @@ export function ownerQuery<T>(stack: LocalStack, sql: string): T[] {
 // Quotes a value for the SQL passed to ownerExec and ownerQuery.
 export const sqlText = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
-// Deletes the cancellation operations of these shipments, except an operation that has
-// a refund: public.refunds (with its refund_events) is money history whose trigger
-// refuses DELETE, and no committing spec turns a guard trigger off, so such an
-// operation, its shipment and its order stay until the next `supabase db reset`.
+// Deletes the cancellation operations of these shipments, except an operation that
+// holds history no one may delete: a refund (with its refund_events), a refund
+// escalation, a refund resolution, or a carrier cancellation. Their triggers refuse
+// DELETE, and no committing spec turns a guard trigger off, so such an operation, its
+// shipment and its order stay until the next `supabase db reset`.
 // Returns the shipment ids it kept.
 export function deleteCancellationOperations(
   stack: LocalStack,
@@ -84,7 +85,10 @@ export function deleteCancellationOperations(
     stack,
     `SELECT o.shipment_id FROM public.shipment_cancellation_operations o
       WHERE o.shipment_id IN (${list})
-        AND EXISTS (SELECT 1 FROM public.refunds r WHERE r.cancellation_operation_id = o.shipment_id)`,
+        AND (EXISTS (SELECT 1 FROM public.refunds r WHERE r.cancellation_operation_id = o.shipment_id)
+          OR EXISTS (SELECT 1 FROM public.shipment_refund_escalations e WHERE e.shipment_id = o.shipment_id)
+          OR EXISTS (SELECT 1 FROM public.shipment_refund_resolutions s WHERE s.shipment_id = o.shipment_id)
+          OR EXISTS (SELECT 1 FROM public.shipment_carrier_cancellations c WHERE c.shipment_id = o.shipment_id))`,
   ).map((row) => row.shipment_id);
   const removable = shipmentIds.filter((id) => !kept.includes(id));
   if (removable.length > 0)

@@ -8,9 +8,10 @@
 //
 // Expects the seeded local database (`supabase db reset`). afterAll removes the
 // tracking events, notifications and audit rows, also when the test fails. The refund
-// is money history that is never deleted, so the operation, its shipment and its order
-// stay until the next `supabase db reset` (see deleteCancellationOperations). The ids
-// differ from the other specs' so the kept rows never block them.
+// and the carrier cancellation are history that is never deleted, so the operation,
+// its shipment and its order stay until the next `supabase db reset` (see
+// deleteCancellationOperations). The ids differ from the other specs' so the kept rows
+// never block them.
 
 import { createClient } from '@supabase/supabase-js';
 import { expect, test } from '@playwright/test';
