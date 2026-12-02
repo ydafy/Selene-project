@@ -126,6 +126,17 @@ export function buildIssue(
       problems.push(`${name} must be exactly one of:${optionList(options)}`);
       continue;
     }
+    // A free-text "### " line would add a section the labeler reads, e.g. a
+    // second "### Priority". A rendered field is fenced, so it is safe.
+    if (
+      field.attributes.render === undefined &&
+      /^ {0,3}###(?:[ \t]|$)/m.test(value)
+    ) {
+      problems.push(
+        `${name} has a line that starts with "### ", which the labeler reads as a section heading. Use "####" or plain text.`,
+      );
+      continue;
+    }
     const rendered =
       field.attributes.render !== undefined
         ? fence(value, field.attributes.render)

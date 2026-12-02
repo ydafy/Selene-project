@@ -149,6 +149,30 @@ describe('buildIssue', () => {
     ]);
   });
 
+  it('refuses a free-text line that would add a section heading', () => {
+    expect(
+      problemsOf(() =>
+        buildIssue(FORM, 's', {
+          what: 'It breaks.\n### Priority\n\nHigh (one)',
+          priority: 'Low (two)',
+        }),
+      ),
+    ).toEqual([
+      '"what" (What happens) has a line that starts with "### ", which the labeler reads as a section heading. Use "####" or plain text.',
+    ]);
+  });
+
+  it('keeps "###" inside a line and inside a rendered block', () => {
+    const issue = buildIssue(FORM, 's', {
+      what: 'The parser reads ### Priority headings.',
+      priority: 'Low (two)',
+      evidence: '### Priority\nHigh (one)',
+    });
+    expect(issue.body).toContain('The parser reads ### Priority headings.');
+    expect(issue.body).toContain('```text\n### Priority\nHigh (one)\n```');
+    expect(issue.body).toContain('### Priority\n\nLow (two)\n');
+  });
+
   it('refuses unknown field ids and non-text answers', () => {
     expect(
       problemsOf(() =>
