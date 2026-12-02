@@ -24,7 +24,7 @@ Six rules keep it from growing without limit:
 ## When to run it
 
 - **Weekly.** Every Monday. The dependency workflows are scheduled for Sunday (`docs/dependencies.md`), so their data is ready by Monday morning. Run systems A to E. `bun run routine:collect` collects their data in about 10 seconds.
-- **Monthly.** Once a month, in the first session on or after the 1st (usually the first Monday). Run the weekly routine plus "Monthly checks".
+- **Monthly.** Once a month, in the first session on or after the 1st (usually the first Monday). Run the weekly routine, then "Monthly checks" F to H.
 
 ## Run a session
 
@@ -173,9 +173,33 @@ Needs a decision for each repeated mistake without a guard, with the proposed fi
 
 ## Monthly checks
 
-### F. Agent tools
+The weekly routine is a supervisor who walks the floor every Monday. The monthly session steps back from the floor, like a site director who comes once a month with the plan in hand. It asks three questions the weekly checks cannot answer, because each one needs a month of data:
 
-Run `npx skills check`. It takes about 2 minutes because it fetches every source. Give it a timeout of at least 5 minutes, or run it in the background.
+- F. Are we heading toward go-live?
+- G. What moves slowly and can surprise us?
+- H. Is the weekly routine still working?
+
+Run the weekly checks first, then F to H. The monthly part takes about 30 minutes more. Its decisions follow "Run a session", step 4, and the rules of "What the weekly routine is". The session itself only tidies. A decision that needs code, an install, or an update becomes a task for another session or a worker in its own worktree, so the session stays inside its time.
+
+For the commands below, `<month>` is the date 30 days before today, in `YYYY-MM-DD` form.
+
+### F. Direction toward go-live
+
+**Data.**
+
+1. Go-live issues opened and closed in the last month: `gh issue list --milestone Go-live --state all --search "created:>=<month>" --limit 200 --json number` and `gh issue list --milestone Go-live --state closed --search "closed:>=<month>" --limit 200 --json number`, plus the open count from the weekly "C. Backlog" section.
+2. The open roadmaps: `gh issue list --state open --label roadmap --json number,title`. For each one, read which items closed in the month.
+3. The active worktrees from the weekly "Worktrees" section.
+
+**Judge.** Is the open Go-live count going down? A count that grows two months in a row means new work arrives faster than it closes. More active roadmaps or worktrees than one person can move each week means too many fronts.
+
+Needs a decision every month: the focus for the next month. Name the roadmap or issues that go first and the ones that wait. Record it as a comment on each roadmap issue it affects.
+
+### G. Slow-moving risks
+
+These change little from week to week, so the weekly checks never see them move.
+
+**Agent tools.** Run `npx skills check`. It takes about 2 minutes because it fetches every source. Give it a timeout of at least 5 minutes, or run it in the background.
 
 Needs a decision for each skill with an update, grouped by source. The update follows `docs/skills.md`, "Update".
 
@@ -185,17 +209,17 @@ Before you update any skill, run `bun run skills:usage`. Reviewing an update rea
 
 Needs a decision for a skill with zero reads in three monthly runs in a row and no upcoming work that needs it. Name the issues or roadmap items you checked for that work. Propose removing the skill. Only the maintainer decides a removal; it follows `docs/skills.md`, "Remove".
 
-### Dependencies by hand
+**Machine tools.** Check the tools on the machine that the weekly dependency report cannot see. Compare `supabase --version` with the `version:` of the setup-cli step in `.github/workflows/ci.yml`, run `supabase stack outdated` in the main checkout (an update follows `supabase/AGENTS.md`, "Local stack"), and check whether each `HELD_BACK` blocker in `scripts/ci/dependency-report.ts` is gone. Check Node and Bun as `docs/dependencies.md`, "Keep Node and Bun current", says. The agent cannot see Docker Desktop updates. `docker version --format '{{.Server.Version}}'` shows the local version. Ask the maintainer to look at **Settings** > **Software updates**.
 
-Run the monthly steps of `docs/dependencies.md`, "Follow the cadence": `bun outdated --filter @selene/frontend`, `bun outdated --filter admin-web`, Node and Bun, and Docker Desktop. Report the package updates. The maintainer applies them with the dependency routine (`docs/dependencies.md`, "Run the dependency routine"). The agent cannot see Docker Desktop updates. `docker version --format '{{.Server.Version}}'` shows the local version. Ask the maintainer to look at **Settings** > **Software updates**.
+Read the sandbox webhook endpoints with the Stripe MCP tool `GetWebhookEndpoints` (`livemode: false`). Each `api_version` must equal `STRIPE_API_VERSION` in `supabase/functions/_shared/stripe/api-version.ts`. A mismatch needs a decision.
 
-Also compare `supabase --version` with the `version:` of the setup-cli step in `.github/workflows/ci.yml`, run `supabase stack outdated` in the main checkout (an update follows `supabase/AGENTS.md`, "Local stack"), and check whether each `HELD_BACK` blocker in `scripts/ci/dependency-report.ts` is gone.
+Package updates are not a monthly check. The weekly report lists them, and the maintainer applies them with the dependency routine (`docs/dependencies.md`, "Run the dependency routine").
 
-Read the sandbox webhook endpoints with the Stripe MCP tool `GetWebhookEndpoints` (`livemode: false`). Each `api_version` must equal `STRIPE_API_VERSION` in `supabase/functions/_shared/stripe/api-version.ts`; a mismatch needs a decision.
+**Access and expiry.** Ask the maintainer which tokens, secrets, and paid accounts expire or renew in the next 60 days, and whether anyone besides them can reach GitHub, Supabase, Stripe, Expo, or Envia. `gh api repos/ydafy/Selene-project/collaborators --jq '.[].login'` lists the GitHub side. Needs a decision for an expiry inside the window with no date to renew it, and for an account nobody needs.
 
-### Worktrees
+**Costs.** Ask the maintainer whether a cost changed this month or a new paid service started. Needs a decision for a cost nobody approved.
 
-A worktree is a cleanup candidate only when `bun run routine:collect` lists it under "Inactive worktrees" ("Check the open worktrees before you act") and its branch is merged: `git merge-base --is-ancestor <branch> origin/main` exits with 0. A merged branch alone is not enough, because a worktree can move on to a new branch. On 2026-11-10, `repo-hygiene` held a merged branch one day and 38 uncommitted files on a new branch the next.
+**Worktrees.** A worktree is a cleanup candidate only when `bun run routine:collect` lists it under "Inactive worktrees" ("Check the open worktrees before you act") and its branch is merged: `git merge-base --is-ancestor <branch> origin/main` exits with 0. A merged branch alone is not enough, because a worktree can move on to a new branch. On 2026-11-10, `repo-hygiene` held a merged branch one day and 38 uncommitted files on a new branch the next.
 
 Run these from the main checkout:
 
@@ -205,9 +229,16 @@ Run these from the main checkout:
 
 Add `--yes` only with the maintainer's word (`docs/worktrees.md`).
 
-### Manual work that repeats
+**After go-live.** A backup that nobody has restored is not a backup. Production adds a restore rehearsal here (#784). Before go-live the data is disposable, so the rehearsal waits.
 
-Ask the maintainer what they did by hand more than once this month. Each answer is a candidate for an automatic report, as the dependency report was. Open an Idea issue for the ones worth automating.
+### H. The routine itself
+
+This section checks the supervisor. It follows three principles of [pstack](https://github.com/cursor/plugins/tree/main/pstack): subtract before you add, encode lessons in structure (adapted in `selene-engineering-principles`), and build the lever.
+
+1. **Checks that produced nothing.** List the issues the routine recorded in the month: `gh issue list --state all --search "routine in:body created:>=<month>" --limit 200 --json number,title`. Count the decisions per section letter from their evidence lines. A weekly section with no decision in the month is a candidate to cut or change (rules 1 and 6).
+2. **Lessons that did not become structure.** List the `agent-mistake` issues closed in the month (`gh issue list --label agent-mistake --state closed --search "closed:>=<month>"`) and the open ones whose approved guard has no linked PR (weekly "E. Workflow", step 2). A guard approved more than a month ago with no PR needs a decision: build it now, or turn it back into a written rule.
+3. **Ideas for the routine.** Decide each Idea about the routine whose "When to revisit" moment has come (rule 5): `gh issue list --state open --label idea --search "routine in:title,body" --json number,title`, then read each one.
+4. **Manual work that repeats.** Ask the maintainer what they did by hand more than once this month, or what an agent asked them to do more than once. Each answer is a candidate for an automatic report, as the dependency report was. Open an Idea issue for the ones worth automating.
 
 ## Pick the topic of the week
 
@@ -260,7 +291,11 @@ Herramientas: <OK | <server>: missing, error, or empty>
 
 ## E. Flujo de trabajo: <OK | Needs decision | Could not check>
 
-## F. Herramientas de agentes (solo mensual): <OK | Needs decision | Could not check>
+## F. Rumbo al go-live (solo mensual): <OK | Needs decision | Could not check>
+
+## G. Riesgos lentos (solo mensual): <OK | Needs decision | Could not check>
+
+## H. La rutina misma (solo mensual): <OK | Needs decision | Could not check>
 
 ## Tema de la semana: <area>
 ```
