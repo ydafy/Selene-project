@@ -14,8 +14,8 @@ This feature records each completed CLI review against the exact diff it saw, an
 
 ## Tasks
 
-- T1 (S1-S5) worker. `scripts/dev/review-local.ts`, its test, `review:local` in `package.json`, the line in `.husky/pre-push`. Risk: item 5 (a Git hook every session runs on every push). Commit: pending.
-- T2 (S6) inline. Docs. Commit: pending.
+- T1 (S1-S5) worker. `scripts/dev/review-local.ts`, its test, `review:local` in `package.json`, the line in `.husky/pre-push`. Risk: item 5 (a Git hook every session runs on every push). Commits: 99d78a05, CLI findings fixed in the next commit.
+- T2 (S6) inline. Docs. Commit: a3f55314.
 - T3 (S1-S6) inline. Full checks, a real `review:local` run and a refused and an allowed push in a scratch clone, CodeRabbit CLI, PR `Closes #808`.
 
 ## Log
@@ -23,3 +23,4 @@ This feature records each completed CLI review against the exact diff it saw, an
 - L1 (2026-12-02, maintainer): on the CLI skipped during #799's fix rounds: "siento que deve ser como lo que hacemos con los comandos para apgar el satck, ahi, los agnees unnca olvidan [...] siento que aghregar lineas a un md no creo que lo solucione". After research on how other teams enforce local reviews: "si hazlo"; then "si, hagamoslo aqui master, suena a cmabio chico, avientatela aqui".
 - L2: Research: prismalens #301 (pre-push CodeRabbit gate, CLI evidence), yussieik/commit-bound-review (a review counts for one exact commit), Review-Gate. Their sharp edges kept here: bind to content, not a time window; a rate-limited run never counts; no shared log between concurrent runs; an explicit, printed bypass. This feature binds to the diff fingerprint the gate already uses, so `gh pr update-branch` needs no new run.
 - L3: Out of scope (agent decision, Engram `decision/coderabbit-cli-evidence`): letting the CLI satisfy `coderabbit-gate` on fix rounds ("PR B"). With CodeRabbit Essentials (5 PR reviews per hour) the saving is small and it would loosen a CI control; revisit only if the review queue returns.
+- L4: The first real `review:local` run (CLI 0.9.7) completed and wrote a stamp, confirming the `--agent` event format. Its findings: (1) the CLI also read working-copy edits: fixed with `--committed`; (2) a `complete` event can carry `status: "reviewskipped"`: only `review_completed` counts now; (3) whether `patchIdAt` ignores whitespace: it does not, it uses `git patch-id --verbatim`, so no change.

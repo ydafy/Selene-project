@@ -29,7 +29,7 @@ for (const [key, value] of Object.entries(process.env))
   if (value !== undefined && !key.startsWith('GIT_')) ENV[key] = value;
 
 const ZERO = '0000000000000000000000000000000000000000';
-const CLI_ARGS = ['review', '--agent', '--base', 'origin/main'];
+const CLI_ARGS = ['review', '--agent', '--committed', '--base', 'origin/main'];
 const BYPASS = [
   'If `coderabbit doctor` fails or the CLI quota is spent, push with:',
   '  CODERABBIT_CLI_SKIP="<reason>" git push ...',
@@ -348,6 +348,33 @@ describe('review:local (S1-S4)', () => {
     ]);
     expect(result.err).toEqual([
       'review-local: the CodeRabbit CLI review did not complete; no stamp written',
+    ]);
+    expect(stamps(cwd)).toEqual([]);
+  });
+
+  it('S3: a complete line whose status is not review_completed writes no stamp', () => {
+    const cwd = repo();
+    const head = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    const fp = fingerprint(cwd);
+
+    const result = run(cwd, [], {
+      cli: () => ({
+        exitCode: 0,
+        stdout: jsonLines(CONTEXT, {
+          type: 'complete',
+          status: 'review_skipped',
+          findings: 0,
+        }),
+        stderr: '',
+      }),
+    });
+
+    expect(result.code).toBe(1);
+    expect(result.out).toEqual([
+      `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
+    ]);
+    expect(result.err).toEqual([
+      'review-local: the CodeRabbit CLI ended with status "review_skipped", not "review_completed"; no stamp written',
     ]);
     expect(stamps(cwd)).toEqual([]);
   });

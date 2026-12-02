@@ -34,7 +34,12 @@ export type Deps = {
 };
 
 const BASE = 'origin/main';
-const CLI_ARGS = ['review', '--agent', '--base', BASE];
+// --committed: the stamp is for the committed diff, so the CLI must not read
+// working-copy edits.
+const CLI_ARGS = ['review', '--agent', '--committed', '--base', BASE];
+// The CLI also ends with `complete` when it skipped the review (for example
+// `reviewskipped` when nothing in its scope changed); only this status counts.
+const REVIEW_COMPLETED = 'review_completed';
 const ZERO_SHA = /^0+$/;
 const MAX_LISTED = 5;
 const PREFIX = 'review-local:';
@@ -83,7 +88,11 @@ type Finding = {
   endLine?: number;
 };
 
-type CliEvent = Finding & { type?: string; message?: string };
+type CliEvent = Finding & {
+  type?: string;
+  message?: string;
+  status?: string;
+};
 
 // The CLI's `--agent` output: one JSON event per line, among plain text lines
 // such as tips, which are ignored.
@@ -158,6 +167,13 @@ function review(deps: Deps): number {
       err(`${PREFIX} coderabbit exited with code ${result.exitCode}`);
     err(
       `${PREFIX} the CodeRabbit CLI review did not complete; no stamp written`,
+    );
+    return 1;
+  }
+  const status = events.find((event) => event.type === 'complete')?.status;
+  if (status !== REVIEW_COMPLETED) {
+    err(
+      `${PREFIX} the CodeRabbit CLI ended with status "${String(status)}", not "${REVIEW_COMPLETED}"; no stamp written`,
     );
     return 1;
   }
