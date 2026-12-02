@@ -1,4 +1,4 @@
-// source-text: reads back the gh calls that the fake gh records and the body skeleton that docs/findings.md tells authors to paste, never source code.
+// source-text: reads back the gh calls that the fake gh records, never source code.
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
   chmodSync,
@@ -12,8 +12,9 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
+import { buildIssue, loadForm } from '../dev/issue-new';
+
 const SCRIPT = join(import.meta.dir, 'label-finding.sh');
-const DOCS = join(import.meta.dir, '..', '..', 'docs', 'findings.md');
 const MARKER = '<!-- label-finding:missing-answers -->';
 const COMMENTS_QUERY =
   '.comments[] | select(.author.login == env.LABEL_FINDING_BOT_LOGIN) | .body';
@@ -134,12 +135,15 @@ function run(
   };
 }
 
-// The body skeleton from docs/findings.md, "Record a finding".
-function docsSkeleton(): string {
-  const docs = readFileSync(DOCS, 'utf8').replace(/\r\n/g, '\n');
-  const block = /```markdown\n([\s\S]*?)```/.exec(docs);
-  if (!block?.[1]) throw new Error('docs/findings.md has no ```markdown block');
-  return block[1];
+// A Finding body as `bun run issue:new finding` renders it from the form.
+function issueNewBody(priority: string, area: string): string {
+  return buildIssue(loadForm('finding'), 'Summary', {
+    what: 'Something breaks.',
+    where: 'file.ts:1',
+    impact: 'Users see nothing.',
+    priority,
+    area,
+  }).body;
 }
 
 const optionLines = (options: string) =>
@@ -313,18 +317,11 @@ ${AREA_OPTIONS}
     });
   });
 
-  it('maps the docs skeleton with one option kept under each heading', () => {
-    const dropped = new Set(
-      [...optionLines(PRIORITY_OPTIONS), ...optionLines(AREA_OPTIONS)].filter(
-        (line) =>
-          line !== 'High (wrong behavior users will hit)' &&
-          line !== 'Database',
-      ),
+  it('maps a Finding that issue:new renders', () => {
+    const body = issueNewBody(
+      'High (wrong behavior users will hit)',
+      'Database',
     );
-    const body = docsSkeleton()
-      .split('\n')
-      .filter((line) => !dropped.has(line))
-      .join('\n');
 
     const result = run(['46'], { body });
 
@@ -338,9 +335,15 @@ ${AREA_OPTIONS}
     });
   });
 
-  it('comments instead of picking an option when the docs skeleton keeps every option', () => {
+  it('comments instead of picking an option when every option stays under each heading', () => {
+    const body = issueNewBody('Low (cleanup, tooling, docs)', 'Docs')
+      .replace(
+        'Low (cleanup, tooling, docs)',
+        optionLines(PRIORITY_OPTIONS).join('\n'),
+      )
+      .replace('\n\nDocs\n', `\n\n${optionLines(AREA_OPTIONS).join('\n')}\n`);
     const result = run(['47'], {
-      body: docsSkeleton(),
+      body,
       labels: ['priority:low', 'area:docs'],
     });
 

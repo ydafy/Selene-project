@@ -438,3 +438,11 @@ The repository is public because CodeRabbit's free plan reviews public repositor
 **Decision (maintainer, 2026-12-01):** Adopt it now (#769, S7). Before opening or updating a critical pull request, run `coderabbit review --agent --base main` in the worktree, in the background (a review takes 7 to 30 minutes or more), and fix what it finds that holds up. The pull request still gets its CodeRabbit review and the `coderabbit-gate` check.
 
 **Consequence:** Fewer findings reach the pull request, so fewer pull request reviews are spent on them. The maintainer installs the CLI once per machine (`irm https://cli.coderabbit.ai/install.ps1 | iex`, then `coderabbit auth login` and `coderabbit doctor`). Where `coderabbit doctor` fails, sessions skip this step and say so.
+
+## 2026-12-02: The Pre-Push Hook Requires a CodeRabbit CLI Review
+
+**Context:** "2026-12-01: Run the CodeRabbit CLI Before a Critical Pull Request" was a written rule. On #799 an agent ran the CLI before opening the pull request but not before pushing two fix rounds, and the second pull request review found what the CLI would have caught first (#808). Each pull request review costs capacity that every session shares. Other teams that let agents write code bind a review to the exact change and enforce it in a Git hook (prismalens #301, yussieik/commit-bound-review).
+
+**Decision (maintainer, 2026-12-02):** `bun run review:local` runs the CLI on the committed branch and, only when the review completes, records the branch's diff fingerprint (the patch id `coderabbit-gate` already uses) under the clone's Git directory. The pre-push hook refuses a push that changes a critical path when that fingerprint has no record. `CODERABBIT_CLI_SKIP="<reason>"` bypasses the check when `coderabbit doctor` fails or the CLI quota is spent; the hook prints the reason. The CLI does not replace the pull request review: the first review of every critical pull request, and every fix round, still goes through `coderabbit-gate`.
+
+**Consequence:** An agent can no longer forget the CLI on a fix round. A merge of `main` into the branch keeps the fingerprint, so `gh pr update-branch` needs no new run; any change to the branch's own diff needs one. The check is a barrier for honest agents, not a lock: the bypass exists, and the record is a local file.
