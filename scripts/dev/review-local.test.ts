@@ -29,6 +29,8 @@ for (const [key, value] of Object.entries(process.env))
   if (value !== undefined && !key.startsWith('GIT_')) ENV[key] = value;
 
 const ZERO = '0000000000000000000000000000000000000000';
+const STALE_BASE =
+  'The paths come from a comparison with origin/main; if it is behind, run `git fetch origin main` and push again.';
 const CLI_ARGS = ['review', '--agent', '--committed', '--base', 'origin/main'];
 const BYPASS = [
   'If `coderabbit doctor` fails or the CLI quota is spent, push with:',
@@ -490,6 +492,7 @@ describe('review-local --pre-push (S5)', () => {
       '  docs/findings.md',
       'Review it with:',
       '  bun run review:local',
+      STALE_BASE,
       ...BYPASS,
     ]);
     expect(stamps(cwd)).toEqual([]);
@@ -523,9 +526,49 @@ describe('review-local --pre-push (S5)', () => {
       '  and 2 more',
       'Review it with:',
       '  bun run review:local',
+      STALE_BASE,
       ...BYPASS,
     ]);
     expect(stamps(cwd)).toEqual([]);
+  });
+
+  it('S5: CRLF stdin and one unstamped critical ref among several still refuse', () => {
+    const cwd = repo();
+    const head = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+    const base = git(cwd, 'rev-parse', 'origin/main');
+
+    const result = run(cwd, ['--pre-push'], {
+      stdin:
+        `refs/heads/other ${base} refs/heads/other ${ZERO}\r\n` +
+        pushLine(head).replace('\n', '\r\n'),
+    });
+
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toStartWith(
+      'review-local: feature changes critical paths',
+    );
+  });
+
+  it('S1/S5: merging a newer main that edits the same critical file keeps the stamp valid', () => {
+    const cwd = repo();
+    commit(cwd, { 'supabase/x.sql': 'a\nb\nc\n' });
+    git(cwd, 'checkout', '-q', 'main');
+    git(cwd, 'merge', '-q', '--ff-only', 'feature');
+    git(cwd, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    commit(cwd, { 'supabase/x.sql': 'a\nb\nc\nd\n' });
+    git(cwd, 'checkout', '-q', 'feature');
+    commit(cwd, { 'supabase/x.sql': 'a\nB\nc\n' });
+    expect(run(cwd, [], { cli: completeCli }).code).toBe(0);
+    git(cwd, 'update-ref', 'refs/remotes/origin/main', 'main');
+    git(cwd, 'merge', '-q', '--no-edit', 'main');
+    const merged = git(cwd, 'rev-parse', 'HEAD');
+
+    const result = run(cwd, ['--pre-push'], { stdin: pushLine(merged) });
+
+    expect(result.code).toBe(0);
+    expect(result.out[0]).toStartWith(
+      'review-local: feature: CodeRabbit CLI reviewed this diff',
+    );
   });
 
   it('S5: a critical branch with a stamp for the pushed commit passes', () => {

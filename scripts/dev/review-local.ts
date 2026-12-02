@@ -47,6 +47,10 @@ const BYPASS = [
   'If `coderabbit doctor` fails or the CLI quota is spent, push with:',
   '  CODERABBIT_CLI_SKIP="<reason>" git push ...',
 ];
+// changedFiles compares with the local origin/main: a stale one counts main's
+// newer critical files as the branch's.
+const STALE_BASE =
+  'The paths come from a comparison with origin/main; if it is behind, run `git fetch origin main` and push again.';
 const USAGE = 'usage: bun scripts/dev/review-local.ts [--pre-push]';
 
 // Hooks export GIT_DIR and friends (#775): git must use the repository at cwd.
@@ -250,6 +254,7 @@ function prePush(deps: Deps): number {
         err(`  and ${critical.length - MAX_LISTED} more`);
       err('Review it with:');
       err('  bun run review:local');
+      err(STALE_BASE);
       BYPASS.forEach((bypass) => err(bypass));
     }
   } catch (error) {
