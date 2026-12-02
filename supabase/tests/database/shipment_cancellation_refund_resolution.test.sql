@@ -121,13 +121,17 @@ select is((pg_temp.recovery(64101)->>'refund_id') || ':' || (pg_temp.recovery(64
   'recovery read: it reflects the recorded refund');
 
 -- 3. Escalation -------------------------------------------------------------------
--- 64101 (pending refund) is escalated; 64104 is its started sibling.
+-- 64107 (started, no refund recorded) is escalated; 64101 (pending refund) is not,
+-- because a recorded refund leaves nothing to escalate; 64104 is their started sibling.
 select pg_temp.money_shipment(64151, 64104, 64001, 64002, 'paid');
+select pg_temp.money_shipment(64151, 64107, 64001, 64002, 'paid');
 select pg_temp.start_cancel(64104);
+select pg_temp.start_cancel(64107);
 create function pg_temp.escalate(p_n integer, p_reason text) returns jsonb language sql as $$
   select public.fn_escalate_shipment_cancellation(pg_temp.mu(p_n), p_reason)
 $$;
 create table pg_temp.sibling_before as select * from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(64104);
+create table pg_temp.refunded_before as select * from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(64101);
 
 select throws_ok($$select pg_temp.escalate(64199, 'refund_not_found')$$, 'P0001', 'SHIPMENT_NOT_FOUND',
   'escalate: an unknown shipment is SHIPMENT_NOT_FOUND');
@@ -139,21 +143,27 @@ select throws_ok($$select pg_temp.escalate(64101, 'refund_lost')$$, 'P0001', 'IN
   'escalate: an unknown reason is INVALID_ESCALATION_REASON');
 select throws_ok($$select pg_temp.escalate(64101, null)$$, 'P0001', 'INVALID_ESCALATION_REASON',
   'escalate: a NULL reason is INVALID_ESCALATION_REASON');
-select is(pg_temp.escalate(64101, 'refund_not_found'), '{"escalated": true}'::jsonb, 'escalate: the first call escalates');
-select is((pg_temp.op(64101)).recovery_escalation_reason || ':' || ((pg_temp.op(64101)).recovery_escalated_at is not null),
+select is(pg_temp.escalate(64107, 'refund_not_found'), '{"escalated": true}'::jsonb, 'escalate: the first call escalates');
+select is((pg_temp.op(64107)).recovery_escalation_reason || ':' || ((pg_temp.op(64107)).recovery_escalated_at is not null),
   'refund_not_found:true', 'escalate: it records the reason and the time');
-create table pg_temp.escalated_before as select * from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(64101);
-select is(pg_temp.escalate(64101, 'refund_ambiguous'), '{"escalated": false}'::jsonb, 'escalate: a second call reports escalated false');
+create table pg_temp.escalated_before as select * from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(64107);
+select is(pg_temp.escalate(64107, 'refund_ambiguous'), '{"escalated": false}'::jsonb, 'escalate: a second call reports escalated false');
 select is(
   (select count(*) from public.shipment_cancellation_operations o, pg_temp.escalated_before b
    where o.shipment_id = b.shipment_id and o::text = b::text),
   1::bigint, 'escalate: a second call keeps the first reason and time');
-select is((pg_temp.recovery(64101)->>'recovery_escalated_at')::timestamptz, (pg_temp.op(64101)).recovery_escalated_at,
+select is((pg_temp.recovery(64107)->>'recovery_escalated_at')::timestamptz, (pg_temp.op(64107)).recovery_escalated_at,
   'recovery read: it returns the escalation time');
+-- The call runs in its own statement so the reads below see anything it wrote.
+create table pg_temp.refunded_escalation as select pg_temp.escalate(64101, 'refund_not_found') as r;
 select is(
-  (pg_temp.op(64101)).refund_status || '|' || (select count(*) from public.shipment_cancellation_operations o, pg_temp.sibling_before b
+  (select r->>'escalated' from pg_temp.refunded_escalation) || '|' || (pg_temp.op(64101)).refund_status
+  || '|' || (select count(*) from public.shipment_cancellation_operations o, pg_temp.refunded_before b
+    where o.shipment_id = b.shipment_id and o::text = b::text)
+  || '|' || (select count(*) from public.shipment_refund_escalations where shipment_id = pg_temp.mu(64101))
+  || '|' || (select count(*) from public.shipment_cancellation_operations o, pg_temp.sibling_before b
     where o.shipment_id = b.shipment_id and o::text = b::text),
-  'pending|1', 'escalate: it leaves the recorded refund and the sibling operation untouched');
+  'false|pending|1|0|1', 'escalate: an operation with a recorded refund is not escalated, and its refund and the sibling operation stay untouched');
 select throws_ok(
   format('update public.shipment_cancellation_operations set recovery_escalated_at = now() where shipment_id = %L', pg_temp.mu(64104)),
   '23514', null, 'check: an escalation time without a reason is rejected');

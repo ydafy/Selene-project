@@ -178,6 +178,20 @@ async function operation(tx: Tx, shipmentId = ids.shipment) {
   return row;
 }
 
+// Runs body in a savepoint that is always rolled back, so the operation returns to its
+// state before it. A recorded carrier row refuses DELETE (#648), so its operation cannot
+// be deleted to start over.
+async function rolledBack(tx: Tx, body: (sp: Tx) => Promise<void>) {
+  try {
+    await tx.savepoint(async (sp) => {
+      await body(sp as Tx);
+      throw new Rollback();
+    });
+  } catch (error) {
+    if (!(error instanceof Rollback)) throw error;
+  }
+}
+
 async function startRefund(
   tx: Tx,
   token: string,
@@ -332,32 +346,28 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       assert.equal(empty.review_resolved_by, null);
       assert.equal(empty.review_resolution_note, null);
 
-      await outcomeRpc(tx, token, 'refused');
-      await mark(tx, token, 'carrier_refused');
-      const pending = await getCarrier(tx);
-      assert.equal(pending.carrier_cancellation_outcome, 'refused');
-      assert.ok(pending.carrier_cancellation_recorded_at);
-      assert.equal(pending.review_reason, 'carrier_refused');
-      assert.ok(pending.review_required_at);
-      assert.equal(pending.review_resolution, null);
+      await rolledBack(tx, async (sp) => {
+        await outcomeRpc(sp, token, 'refused');
+        await mark(sp, token, 'carrier_refused');
+        const pending = await getCarrier(sp);
+        assert.equal(pending.carrier_cancellation_outcome, 'refused');
+        assert.ok(pending.carrier_cancellation_recorded_at);
+        assert.equal(pending.review_reason, 'carrier_refused');
+        assert.ok(pending.review_required_at);
+        assert.equal(pending.review_resolution, null);
 
-      await resolve(tx, 'refund_approved', 'seller confirmed');
-      const resolved = await getCarrier(tx);
-      assert.equal(resolved.review_resolution, 'refund_approved');
-      assert.ok(resolved.review_resolved_at);
-      assert.equal(resolved.review_resolved_by, ids.admin);
-      assert.equal(resolved.review_resolution_note, 'seller confirmed');
-      assert.equal(Number(resolved.label_cost_loss_cents), labelCost);
-      assert.equal(resolved.carrier_balance_returned, null);
+        await resolve(sp, 'refund_approved', 'seller confirmed');
+        const resolved = await getCarrier(sp);
+        assert.equal(resolved.review_resolution, 'refund_approved');
+        assert.ok(resolved.review_resolved_at);
+        assert.equal(resolved.review_resolved_by, ids.admin);
+        assert.equal(resolved.review_resolution_note, 'seller confirmed');
+        assert.equal(Number(resolved.label_cost_loss_cents), labelCost);
+        assert.equal(resolved.carrier_balance_returned, null);
+      });
 
-      // An accepted outcome with the balance returned is visible too.
-      await asOwnerFor(
-        tx,
-        () =>
-          tx`DELETE FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`,
-      );
-      const next = await claim(tx);
-      await tx`SELECT public.fn_record_shipment_carrier_cancellation(${ids.shipment}::uuid, ${next}::uuid, 'accepted', true, '2026-10-23T10:00:00Z'::timestamptz)`;
+      // An accepted outcome with the balance returned is visible too, on the same claim.
+      await tx`SELECT public.fn_record_shipment_carrier_cancellation(${ids.shipment}::uuid, ${token}::uuid, 'accepted', true, '2026-10-23T10:00:00Z'::timestamptz)`;
       const accepted = await getCarrier(tx);
       assert.equal(accepted.carrier_cancellation_outcome, 'accepted');
       assert.equal(accepted.carrier_balance_returned, true);
@@ -791,32 +801,28 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
           WHERE shipment_id = ${ids.shipment}`,
         'shipment_cancellation_operations_carrier_balance_consistent',
       );
-      await asService(tx);
-      await outcomeRpc(tx, token, 'refused');
-      await mark(tx, token, 'carrier_refused');
-      await tx`RESET ROLE`;
-      await rejects(
-        tx,
-        (sp) =>
-          sp`UPDATE public.shipment_cancellation_operations SET label_cost_loss_cents = 100 WHERE shipment_id = ${ids.shipment}`,
-        'shipment_cancellation_operations_carrier_balance_consistent',
-      );
-      await asService(tx);
-      await resolve(tx, 'closed_no_refund', 'no refund');
-      await tx`RESET ROLE`;
-      await rejects(
-        tx,
-        (sp) =>
-          sp`UPDATE public.shipment_cancellation_operations SET label_cost_loss_cents = 100 WHERE shipment_id = ${ids.shipment}`,
-        'shipment_cancellation_operations_carrier_balance_consistent',
-      );
-      await asOwnerFor(
-        tx,
-        () =>
-          tx`DELETE FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`,
-      );
-      await asService(tx);
-      await claim(tx);
+      // The operation keeps only its claim after this block.
+      await rolledBack(tx, async (sp) => {
+        await asService(sp);
+        await outcomeRpc(sp, token, 'refused');
+        await mark(sp, token, 'carrier_refused');
+        await sp`RESET ROLE`;
+        await rejects(
+          sp,
+          (inner) =>
+            inner`UPDATE public.shipment_cancellation_operations SET label_cost_loss_cents = 100 WHERE shipment_id = ${ids.shipment}`,
+          'shipment_cancellation_operations_carrier_balance_consistent',
+        );
+        await asService(sp);
+        await resolve(sp, 'closed_no_refund', 'no refund');
+        await sp`RESET ROLE`;
+        await rejects(
+          sp,
+          (inner) =>
+            inner`UPDATE public.shipment_cancellation_operations SET label_cost_loss_cents = 100 WHERE shipment_id = ${ids.shipment}`,
+          'shipment_cancellation_operations_carrier_balance_consistent',
+        );
+      });
       await tx`RESET ROLE`;
       await rejects(
         tx,

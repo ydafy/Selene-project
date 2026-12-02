@@ -13,6 +13,8 @@ DECLARE
   v_shipment_status TEXT;
   v_operation public.shipment_cancellation_operations%ROWTYPE;
   v_amount_owed BIGINT;
+  v_refund_id UUID;
+  v_now TIMESTAMPTZ;
   v_unrecorded_escalated BOOLEAN;
   v_cancelled BOOLEAN := FALSE;
   v_cancel_success BOOLEAN;
@@ -83,11 +85,20 @@ BEGIN
     RAISE EXCEPTION 'SHIPMENT_STATUS_UNEXPECTED: %', v_shipment_status;
   END IF;
 
+  -- Until the operation columns are dropped (#648), both copies get the same
+  -- reference, admin and time. The resolution row stores the operation's newest
+  -- refund, read under the operation lock; NULL when none was recorded.
+  SELECT r.id INTO v_refund_id FROM public.refunds r
+    WHERE r.cancellation_operation_id = p_shipment_id
+    ORDER BY r.created_at DESC, r.id DESC LIMIT 1;
+  v_now := clock_timestamp();
   UPDATE public.shipment_cancellation_operations
-    SET refund_resolved_at = clock_timestamp(),
+    SET refund_resolved_at = v_now,
         refund_resolved_by = p_admin_id,
         refund_resolution_reference = v_reference
     WHERE shipment_id = p_shipment_id;
+  INSERT INTO public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by, resolved_at)
+    VALUES (p_shipment_id, v_refund_id, v_reference, p_admin_id, v_now);
 
   INSERT INTO public.admin_audit_logs (admin_id, action_type, target_id, details)
   VALUES (p_admin_id, 'SHIPMENT_REFUND_RESOLVED', p_shipment_id,

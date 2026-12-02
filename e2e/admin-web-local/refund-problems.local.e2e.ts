@@ -6,10 +6,10 @@
 //   bun run test:e2e:local
 //
 // Expects the seeded local database (`supabase db reset`) with no other refund problems.
-// afterAll removes the notifications, the audit rows and the escalated shipment, also
-// when the test fails. The failed shipment's refund is money history that is never
-// deleted, so that operation, its shipment and the order stay until the next
-// `supabase db reset` (see deleteCancellationOperations).
+// afterAll removes the notifications and the audit rows, also when the test fails. The
+// failed shipment's refund and resolution and the other shipment's escalation are money
+// history that is never deleted, so both operations, their shipments and the order stay
+// until the next `supabase db reset` (see deleteCancellationOperations).
 
 import { createClient } from '@supabase/supabase-js';
 import { expect, test } from '@playwright/test';
