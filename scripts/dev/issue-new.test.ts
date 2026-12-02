@@ -389,6 +389,34 @@ describe('main', () => {
     );
   });
 
+  it('still prints the preview when gh cannot start', () => {
+    const result = dryRun(() => {
+      throw new Error('Executable not found in $PATH: "gh"');
+    });
+    expect(result.code).toBe(0);
+    expect(result.out).toBe(
+      `${result.preview}\nPossible duplicates: could not search (Executable not found in $PATH: "gh"). Search by hand before creating it.\n`,
+    );
+  });
+
+  it('reports that gh cannot start when creating the issue, and exits 1', () => {
+    const c = capture();
+    const code = main(
+      ['finding', '--title', 'Docs drift', '--answers', answersFile(finding)],
+      {
+        gh: () => {
+          throw new Error('Executable not found in $PATH: "gh"');
+        },
+        ...c.io,
+      },
+    );
+    expect(code).toBe(1);
+    expect(c.out()).toBe('');
+    expect(c.err()).toBe(
+      'issue:new: gh issue create failed; check the issue list before retrying.\nExecutable not found in $PATH: "gh"\n',
+    );
+  });
+
   it('refuses invalid answers before calling gh', () => {
     const { gh, calls } = fakeGh();
     const c = capture();

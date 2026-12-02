@@ -204,11 +204,28 @@ function readAnswers(file: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+// A gh that cannot start (not on PATH) throws in Bun.spawnSync; report it as a
+// failed run so callers take their failure path instead of crashing.
+function runGh(gh: GhRunner, args: string[], stdin: string) {
+  try {
+    return gh(args, stdin);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      exitCode: 127,
+      stdout: '',
+      stderr: `${message}
+`,
+    };
+  }
+}
+
 // Lists open and closed issues whose titles have the summary's words. It only
 // warns: GitHub search is fuzzy, so it never blocks a new issue.
 function possibleDuplicates(gh: GhRunner, summary: string): string {
   const words = summary.trim().replace(/^\[[^\]]*\]\s*/, '');
-  const result = gh(
+  const result = runGh(
+    gh,
     [
       'issue',
       'list',
@@ -293,7 +310,7 @@ export function main(argv: string[], io: Io): number {
     '--body-file',
     '-',
   ];
-  const result = io.gh(ghArgs, issue.body);
+  const result = runGh(io.gh, ghArgs, issue.body);
   if (result.exitCode !== 0) {
     io.err(
       `issue:new: gh issue create failed; check the issue list before retrying.\n${result.stderr}`,
