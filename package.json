@@ -24,6 +24,7 @@
     "skills:usage": "bun scripts/dev/skill-usage.ts",
     "routine:collect": "bun scripts/dev/routine-collect.ts",
     "issue:new": "bun scripts/dev/issue-new.ts",
+    "review:local": "bun scripts/dev/review-local.ts",
     "bruno:env": "bun scripts/dev/bruno-env.ts",
     "api:test": "cd bruno && bunx @usebruno/cli@4.2.1 run -r --env local",
     "test:db": "supabase test db",
