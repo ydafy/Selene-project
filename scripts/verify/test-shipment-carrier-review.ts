@@ -179,8 +179,8 @@ async function operation(tx: Tx, shipmentId = ids.shipment) {
 }
 
 // Runs body in a savepoint that is always rolled back, so the operation returns to its
-// state before it. A recorded carrier row refuses DELETE (#648), so its operation cannot
-// be deleted to start over.
+// state before it. A recorded carrier row or review row refuses DELETE (#648), so its
+// operation cannot be deleted to start over.
 async function rolledBack(tx: Tx, body: (sp: Tx) => Promise<void>) {
   try {
     await tx.savepoint(async (sp) => {
@@ -227,30 +227,27 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
   [
     'mark returns marked true once and false on a repeat, for each reason, and keeps the first marker',
     async (tx) => {
+      const token = await claim(tx);
       for (const reason of reasons) {
-        const token = await claim(tx);
-        const first = await mark(tx, token, reason);
-        assert.equal(first.marked, true);
-        assert.equal(first.review_reason, reason);
-        assert.ok(first.review_required_at);
-        const stored = await operation(tx);
-        assert.equal(stored.review_reason, reason);
-        assert.ok(stored.review_required_at);
-        assert.equal(stored.review_resolution, null);
-        assert.equal(stored.external_started_at, null);
-        const again = await mark(
-          tx,
-          token,
-          reasons.find((r) => r !== reason)!,
-        );
-        assert.equal(again.marked, false);
-        assert.equal(again.review_reason, reason);
-        assert.deepEqual(await operation(tx), stored);
-        await asOwnerFor(
-          tx,
-          () =>
-            tx`DELETE FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`,
-        );
+        await rolledBack(tx, async (sp) => {
+          const first = await mark(sp, token, reason);
+          assert.equal(first.marked, true);
+          assert.equal(first.review_reason, reason);
+          assert.ok(first.review_required_at);
+          const stored = await operation(sp);
+          assert.equal(stored.review_reason, reason);
+          assert.ok(stored.review_required_at);
+          assert.equal(stored.review_resolution, null);
+          assert.equal(stored.external_started_at, null);
+          const again = await mark(
+            sp,
+            token,
+            reasons.find((r) => r !== reason)!,
+          );
+          assert.equal(again.marked, false);
+          assert.equal(again.review_reason, reason);
+          assert.deepEqual(await operation(sp), stored);
+        });
       }
     },
   ],
