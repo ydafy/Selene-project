@@ -1,0 +1,40 @@
+name: Agent mistake
+description: A mistake the maintainer corrected that no check, test, or type catches.
+title: '[Agent mistake] '
+labels: [agent-mistake]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Procedure: docs/findings.md, "Record a repeated agent mistake". When the same mistake is already open, comment on that issue instead.
+  - type: textarea
+    id: did
+    attributes:
+      label: What the agent did
+      description: The action, in plain words, and where it happened.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What the maintainer expected
+      description: The behavior the maintainer asked for or corrected it to.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: A commit, a feature's `## Log` entry, an issue, or the session date.
+    validations:
+      required: true
+  - type: textarea
+    id: uncaught
+    attributes:
+      label: Why no check caught it
+      description: Which check, test, or type could have caught it, and why it did not.
+  - type: textarea
+    id: fix
+    attributes:
+      label: Proposed fix
+      description: 'At the highest level that works: architecture, types, a guard or lint, a behavior test, and a rule in AGENTS.md or a skill only last.'

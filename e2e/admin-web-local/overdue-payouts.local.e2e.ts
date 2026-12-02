@@ -25,8 +25,9 @@ const db = createClient(stack.apiUrl, stack.secretKey, {
 const adminId = '00000000-0000-4000-8000-000000000001';
 const sellerId = '00000000-0000-4000-8000-000000000004';
 const buyerId = '00000000-0000-4000-8000-000000000005';
-const orderId = 'e2e20000-0000-4000-8000-000000000001';
-const shipmentId = 'e2e20000-0000-4000-8000-0000000000b1';
+// Its own ids: carrier-reviews.local.e2e.ts keeps its order and shipment until a reset.
+const orderId = 'e2e40000-0000-4000-8000-000000000001';
+const shipmentId = 'e2e40000-0000-4000-8000-0000000000b1';
 const note = 'Stripe rechazó la cuenta; esperamos la apelación del vendedor.';
 let sellerBefore: {
   stripe_account_id: string | null;

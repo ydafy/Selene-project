@@ -1,1 +1,2 @@
+bun scripts/dev/review-local.ts --pre-push
 bun test
