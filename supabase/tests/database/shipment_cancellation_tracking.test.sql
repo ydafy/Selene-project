@@ -145,6 +145,11 @@ select is(pg_temp.confirm(6110, 'auto'), 'true:-:auto', 'confirm: a live claim w
 update public.shipment_cancellation_operations
 set refund_id = 're_test_' || right(shipment_id::text, 4), refund_status = 'succeeded', refund_status_updated_at = now()
 where shipment_id in (pg_temp.mu(6101), pg_temp.mu(6106));
+-- The refund record, as fn_record_shipment_cancellation_refund writes it with the columns (#648 P15).
+insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+  cancellation_operation_id, status, status_updated_at)
+select 're_test_' || n, 'pi_test_' || n, 10000, 'cancellation', pg_temp.mu(n), pg_temp.mu(n), 'succeeded', now()
+from unnest(array[6101, 6106]) n;
 select is(
   (select string_agg(c.success::text || ':' || coalesce(c.error_message, '-'), ',')
    from unnest(array[6101, 6106]) n, public.fn_cancel_shipment(pg_temp.mu(n), 'system', 'tracking test') c)

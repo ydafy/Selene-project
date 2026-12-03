@@ -203,6 +203,10 @@ select pg_temp.apply(64315, 'failed');
 update public.shipment_cancellation_operations
   set refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(64003), refund_resolution_reference = 'SPEI-9'
   where shipment_id = pg_temp.mu(64315);
+-- The resolution record, as fn_resolve_shipment_cancellation_refund writes it with the columns (#648 P15).
+insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
+select pg_temp.mu(64315), r.id, 'SPEI-9', pg_temp.mu(64003)
+from public.refunds r where r.cancellation_operation_id = pg_temp.mu(64315);
 select is(
   (select c.success::text || ':' || coalesce(c.error_message, '-') from public.fn_cancel_shipment(pg_temp.mu(64315), 'buyer', 'Changed my mind') c),
   'true:-', 'cancel: a failed refund an admin resolved lets the cancellation complete');

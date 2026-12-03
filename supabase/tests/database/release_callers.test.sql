@@ -237,6 +237,11 @@ insert into public.shipment_cancellation_operations (
 select pg_temp.u(s), pg_temp.u(501), 'buyer', pg_temp.u(3), 'test cancellation',
   gen_random_uuid(), now(), now(), 're_test_' || s, 'succeeded', now()
 from unnest(array[601, 602]) as s;
+-- The refund record, as fn_record_shipment_cancellation_refund writes it with the columns (#648 P15).
+insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+  cancellation_operation_id, status, status_updated_at)
+select 're_test_' || s, 'pi_test_' || s, 10000, 'cancellation', pg_temp.u(s), pg_temp.u(s), 'succeeded', now()
+from unnest(array[601, 602]) as s;
 select pg_temp.remember(array[303, 304]);
 
 select set_config('request.jwt.claims', '{"role": "anon"}', true);

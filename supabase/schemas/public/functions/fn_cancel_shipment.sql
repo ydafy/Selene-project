@@ -21,8 +21,8 @@ DECLARE
   v_cancellation_loss_cents BIGINT;
   v_loss_update_cents BIGINT;
   v_next_cancellation_loss_cents BIGINT;
-  v_refund_status TEXT;
-  v_refund_resolved_at TIMESTAMPTZ;
+  v_refund_succeeded BOOLEAN;
+  v_refund_resolved BOOLEAN;
 BEGIN
   -- 1. Lock shipment and validate eligibility.
   SELECT order_id, seller_id, status
@@ -59,13 +59,18 @@ BEGIN
 
   -- The Stripe refund must be recorded as succeeded before the business
   -- cancellation: every caller records it first, so a missing operation or a
-  -- NULL status means no confirmed refund. The one exception is a failed or
-  -- canceled refund an admin resolved (fn_resolve_shipment_cancellation_refund).
-  SELECT refund_status, refund_resolved_at INTO v_refund_status, v_refund_resolved_at
-  FROM public.shipment_cancellation_operations
-  WHERE shipment_id = p_shipment_id;
+  -- missing refund means no confirmed refund. The one exception is a failed or
+  -- canceled refund, or an escalation without one, that an admin resolved
+  -- (fn_resolve_shipment_cancellation_refund). Both are read from their records
+  -- (#648): one of the operation's refunds succeeded (the partial unique index
+  -- on live refunds allows at most one), or the operation has a resolution.
+  SELECT EXISTS (SELECT 1 FROM public.refunds r
+                 WHERE r.cancellation_operation_id = p_shipment_id AND r.status = 'succeeded'),
+         EXISTS (SELECT 1 FROM public.shipment_refund_resolutions x
+                 WHERE x.shipment_id = p_shipment_id)
+    INTO v_refund_succeeded, v_refund_resolved;
 
-  IF v_refund_status IS DISTINCT FROM 'succeeded' AND v_refund_resolved_at IS NULL THEN
+  IF NOT v_refund_succeeded AND NOT v_refund_resolved THEN
     RETURN QUERY SELECT false, 'REFUND_NOT_SUCCEEDED'::TEXT;
     RETURN;
   END IF;
