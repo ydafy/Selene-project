@@ -138,8 +138,9 @@ describe('scratchGitEnv', () => {
       GIT_COMMITTER_DATE: '2026-11-29T09:00:00Z',
     });
 
-    expect(scratchGit(scratch, ['log', '-1', '--format=%an %cI'])).toBe(
-      'Local 2026-11-29T09:00:00Z',
+    // Unix seconds: Git versions spell the UTC offset of %cI differently.
+    expect(scratchGit(scratch, ['log', '-1', '--format=%an %ct'])).toBe(
+      `Local ${Date.parse('2026-11-29T09:00:00Z') / 1000}`,
     );
     expect(scratchGitEnv({ HOME: '/h' }).HOME).toBe('/h');
   });
