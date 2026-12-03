@@ -749,6 +749,9 @@ export async function collectSecurity(
 }
 
 const FAILED_CONCLUSIONS = ['failure', 'timed_out', 'startup_failure'];
+// Runs started by issues or check_run events also report head branch main and
+// filled the old single list (#801); only these events tell how main is doing.
+const MAIN_EVENTS = ['push', 'schedule', 'workflow_dispatch'];
 
 // docs/maintenance.md, "D. App health", steps 1 and 3. A failed run is explained
 // when a later run of the same workflow on main succeeded; reading the failed
@@ -759,34 +762,12 @@ export async function collectAppHealth(
   accepted: AcceptedLists = ACCEPTED,
 ): Promise<Section> {
   const section = new SectionBuilder(run);
-  const runs = await section.read(
-    [
-      'gh',
-      'run',
-      'list',
-      '--branch',
-      'main',
-      '--created',
-      `>=${dates.since}`,
-      '--limit',
-      String(LIST_LIMIT),
-      '--json',
-      'databaseId,workflowName,displayTitle,createdAt,conclusion',
-    ],
-    capped(LIST_LIMIT, LIMIT_REACHED, (output) =>
-      jsonList(jsonValue(output))
-        .map((item) => ({
-          id: count(item, 'databaseId'),
-          workflow: text(item, 'workflowName'),
-          title: text(item, 'displayTitle'),
-          createdAt: text(item, 'createdAt'),
-          // An unfinished run has an empty conclusion.
-          conclusion:
-            typeof item.conclusion === 'string' ? item.conclusion : '',
-        }))
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    ),
-  );
+  const lists = [];
+  for (const event of MAIN_EVENTS) lists.push(await readMainRuns(event));
+  // A missing list may hold the green run that explains a failure, so list none.
+  const runs = lists.every((list) => list !== undefined)
+    ? lists.flat().sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    : undefined;
   if (runs)
     section.list(
       `Failed runs on main since ${dates.since}`,
@@ -807,6 +788,37 @@ export async function collectAppHealth(
     );
   await compareAdvisors(section, 'performance', accepted);
   return section.done();
+
+  function readMainRuns(event: string) {
+    return section.read(
+      [
+        'gh',
+        'run',
+        'list',
+        '--branch',
+        'main',
+        '--event',
+        event,
+        '--created',
+        `>=${dates.since}`,
+        '--limit',
+        String(LIST_LIMIT),
+        '--json',
+        'databaseId,workflowName,displayTitle,createdAt,conclusion',
+      ],
+      capped(LIST_LIMIT, LIMIT_REACHED, (output) =>
+        jsonList(jsonValue(output)).map((item) => ({
+          id: count(item, 'databaseId'),
+          workflow: text(item, 'workflowName'),
+          title: text(item, 'displayTitle'),
+          createdAt: text(item, 'createdAt'),
+          // An unfinished run has an empty conclusion.
+          conclusion:
+            typeof item.conclusion === 'string' ? item.conclusion : '',
+        })),
+      ),
+    );
+  }
 }
 
 // Lists issues with one `gh issue list` and a short description per issue.

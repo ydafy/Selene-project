@@ -970,7 +970,7 @@ const mutants: Mutant[] = [
       },
       {
         fn: 'fn_cancel_shipment',
-        from: "IF v_refund_status IS DISTINCT FROM 'succeeded' AND v_refund_resolved_at IS NULL THEN",
+        from: 'IF NOT v_refund_succeeded AND NOT v_refund_resolved THEN',
         to: 'IF false THEN',
       },
     ],
