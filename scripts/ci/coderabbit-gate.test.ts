@@ -209,6 +209,10 @@ describe('critical paths (S1)', () => {
       'bunfig.toml',
       'scripts/ci/check-commit-msg.ts',
       'scripts/guards/script-paths.ts',
+      // The pre-push guard .husky/pre-push runs, and the Git environment the
+      // hook scripts and the gate use (#821).
+      'scripts/dev/review-local.ts',
+      'scripts/dev/git-env.ts',
     ],
   };
   const notCritical = [
@@ -220,6 +224,8 @@ describe('critical paths (S1)', () => {
     'docs/specs/auth.md',
     'design/system.html',
     '.agents/skills/zod/SKILL.md',
+    'scripts/dev/issue-new.ts',
+    'scripts/dev/review-local.test.ts',
   ];
 
   for (const [category, paths] of Object.entries(critical)) {
@@ -261,6 +267,51 @@ describe('the CodeRabbit review signal (S4)', () => {
     expect(
       isCompletedReview({ ...real, app: { slug: 'github-actions' } }),
     ).toBe(false);
+  });
+
+  // Each case changes one field of a completed review, so dropping any one
+  // condition of isCompletedReview fails it (#781).
+  const [completed] = RUNS['767'];
+  const cases: [string, Partial<CheckRun>][] = [
+    ['another check name', { name: 'CodeRabbit (other)' }],
+    ['a run still in progress', { status: 'in_progress' }],
+    ['a conclusion other than success', { conclusion: 'neutral' }],
+    [
+      'a summary that does not start with the completed result',
+      {
+        output: {
+          title: 'Finished',
+          summary: 'Result: Skipped - Review completed',
+        },
+      },
+    ],
+    ['no summary', { output: { title: 'Finished', summary: null } }],
+  ];
+  it('counts the unchanged completed review', () => {
+    expect(isCompletedReview(completed)).toBe(true);
+  });
+  for (const [name, change] of cases)
+    it(`refuses ${name}`, () => {
+      expect(isCompletedReview({ ...completed, ...change })).toBe(false);
+    });
+
+  // A real completed CodeRabbit check run of #776, whole, with its run id and
+  // link scope replaced (#786).
+  it('counts a real completed check run as it comes from the API', () => {
+    const run: CheckRun = JSON.parse(
+      readFileSync(
+        join(
+          import.meta.dir,
+          'fixtures',
+          'coderabbit-gate',
+          'completed-review.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(isCompletedReview(run)).toBe(true);
+    expect(linksPullRequest(run, 776)).toBe(true);
+    expect(linksPullRequest(run, 77)).toBe(false);
   });
 });
 
@@ -836,6 +887,17 @@ describe('the rerun-gate job', () => {
     (step) => step.name === 'Re-run the gate',
   )?.run;
 
+  // A re-run of an earlier head's gate must not cancel the gate of a newer
+  // head of the same pull request (CodeRabbit review of #823).
+  it("keys the gate's concurrency group by pull request and head commit", () => {
+    const gate = (
+      workflow.jobs as Record<string, { concurrency?: { group?: string } }>
+    )['coderabbit-gate'];
+    expect(gate.concurrency?.group).toBe(
+      'coderabbit-gate-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}',
+    );
+  });
+
   // Runs the step with a gh function that lists three open pull requests on
   // the commit, gives each a failed gate run, and records every call. The
   // re-runs named in `failing` fail.
@@ -858,6 +920,8 @@ describe('the rerun-gate job', () => {
     *) echo "unexpected call: $*" >&2; return 1 ;;
   esac
 }
+# coreutils timeout would run the real gh: pass the command to the fake.
+timeout() { shift; "$@"; }
 `;
     const run = Bun.spawnSync(['bash', '-c', fake + script], {
       env: { ...process.env, CALLS: calls, GH_REPO: 'o/r', CHECK_SHA: 'abc' },
@@ -901,6 +965,340 @@ describe('the rerun-gate job', () => {
         'gh run rerun 103 --repo o/r',
       ],
     });
+  });
+
+  // One open pull request whose latest gate run 101 is in state `before` when
+  // the job starts, and in state `after` once `gh run watch` returns (#779).
+  type GateRun = 'running' | 'failure' | 'success';
+  function rerunAfterWait(before: GateRun, after: GateRun) {
+    const calls = join(tempDir('coderabbit-gate-rerun-'), 'calls').replaceAll(
+      '\\',
+      '/',
+    );
+    const fake = `gh() {
+  echo "gh $*" >> "$CALLS"
+  local state=${before}
+  [[ -f "$CALLS.watched" ]] && state=${after}
+  case "$*" in
+    "api repos/o/r/commits/abc/pulls "*) printf '1 h1\\n' ;;
+    *'workflow_runs[0]'*)
+      case $state in running) echo "running 101" ;; failure) echo 101 ;; esac ;;
+    *'.status != "completed"'*) [[ $state == running ]] && echo 101; true ;;
+    *'.status == "completed"'*) [[ $state == failure ]] && echo 101; true ;;
+    "run watch 101 "*) touch "$CALLS.watched" ;;
+    "run rerun 101 "*) ;;
+    *) echo "unexpected call: $*" >&2; return 1 ;;
+  esac
+}
+# coreutils timeout cannot run a shell function: pass the command through.
+timeout() { shift; "$@"; }
+`;
+    const run = Bun.spawnSync(['bash', '-c', fake + script], {
+      env: { ...process.env, CALLS: calls, GH_REPO: 'o/r', CHECK_SHA: 'abc' },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const runCalls = readFileSync(calls, 'utf8')
+      .split('\n')
+      .filter((call) => call.startsWith('gh run'));
+    return {
+      exitCode: run.exitCode,
+      runCalls,
+      stdout: run.stdout.toString(),
+      stderr: run.stderr.toString(),
+    };
+  }
+  const WATCH = 'gh run watch 101 --repo o/r --interval 10';
+
+  it('waits for a running gate run, then re-runs it when it failed', () => {
+    expect(rerunAfterWait('running', 'failure')).toMatchObject({
+      exitCode: 0,
+      runCalls: [WATCH, 'gh run rerun 101 --repo o/r'],
+      stderr: '',
+    });
+  });
+
+  it('waits for a running gate run and leaves it when it passed', () => {
+    expect(rerunAfterWait('running', 'success')).toMatchObject({
+      exitCode: 0,
+      runCalls: [WATCH],
+      stderr: '',
+    });
+  });
+
+  it('fails the job when the gate run is still running after the wait', () => {
+    const result = rerunAfterWait('running', 'running');
+    expect(result.exitCode).not.toBe(0);
+    expect(result.runCalls).toEqual([WATCH]);
+    expect(result.stdout).toContain(
+      '::error::coderabbit-gate run 101 of #1 is still running; re-run it when it finishes',
+    );
+  });
+
+  it('neither waits nor re-runs when the latest gate run passed', () => {
+    expect(rerunAfterWait('success', 'success')).toMatchObject({
+      exitCode: 0,
+      runCalls: [],
+      stderr: '',
+    });
+  });
+
+  it('re-runs a failed gate run without waiting', () => {
+    expect(rerunAfterWait('failure', 'failure')).toMatchObject({
+      exitCode: 0,
+      runCalls: ['gh run rerun 101 --repo o/r'],
+      stderr: '',
+    });
+  });
+
+  // Two open pull requests, each with a running gate run. #2's run 102 fails
+  // while the job waits, so the job re-runs it. #1's run 101 meets `fault`
+  // (R3-002, R4-001 of the native review). `timeout` records its limit and
+  // runs the command, or stops it with 124 when `fault` is `timeout`.
+  type Fault =
+    | 'unfinished read'
+    | 'snapshot read'
+    | 'watch fails'
+    | 'timeout'
+    | 'no time left';
+  function waitFault(fault: Fault) {
+    const calls = join(tempDir('coderabbit-gate-rerun-'), 'calls').replaceAll(
+      '\\',
+      '/',
+    );
+    const fake = `gh() {
+  echo "gh $*" >> "$CALLS"
+  case "$*" in
+    "api repos/o/r/commits/abc/pulls "*) printf '1 h1\\n2 h2\\n' ;;
+    *"head_sha=h1&"*)
+      # The first read of #1's runs comes before the wait, the second after it.
+      local n=1
+      [[ -f "$CALLS.read" ]] && n=2
+      touch "$CALLS.read"
+      [[ "$FAULT" == "unfinished read" && $n == 1 ]] && return 1
+      [[ "$FAULT" == "snapshot read" && $n == 2 ]] && return 1
+      case "$*" in
+        *'workflow_runs[0]'*) echo "running 101" ;;
+        *'.status != "completed"'*) echo 101 ;;
+      esac ;;
+    *"head_sha=h2&"*'workflow_runs[0]'*)
+      if [[ -f "$CALLS.102" ]]; then echo 102; else echo "running 102"; fi ;;
+    *"head_sha=h2&"*'.status != "completed"'*) [[ -f "$CALLS.102" ]] || echo 102 ;;
+    *"head_sha=h2&"*'.status == "completed"'*) [[ -f "$CALLS.102" ]] && echo 102; true ;;
+    "run watch 101 "*) [[ "$FAULT" == "watch fails" ]] && return 1; true ;;
+    "run watch 102 "*) touch "$CALLS.102" ;;
+    "run rerun 102 "*) ;;
+    *) echo "unexpected call: $*" >&2; return 1 ;;
+  esac
+}
+timeout() {
+  echo "timeout $1" >> "$CALLS"
+  [[ "$FAULT" == timeout && "$3 $4" == "run watch" && "$5" == 101 ]] && return 124
+  shift; "$@"
+}
+`;
+    const run = Bun.spawnSync(['bash', '-c', fake + script], {
+      env: {
+        ...process.env,
+        CALLS: calls,
+        FAULT: fault,
+        GH_REPO: 'o/r',
+        CHECK_SHA: 'abc',
+        ...(fault === 'no time left' ? { WAIT_ALL: '0' } : {}),
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    return {
+      exitCode: run.exitCode,
+      calls: readFileSync(calls, 'utf8')
+        .split('\n')
+        .filter((call) => /^(gh run|timeout)/.test(call)),
+      errors: run.stdout
+        .toString()
+        .split('\n')
+        .filter((line) => line.startsWith('::error::')),
+    };
+  }
+  const STILL_RUNNING =
+    '::error::coderabbit-gate run 101 of #1 is still running; re-run it when it finishes';
+  const READ_FAILED = '::error::reading the coderabbit-gate runs of #1 failed';
+  const SECOND = [
+    'timeout 360',
+    'gh run watch 102 --repo o/r --interval 10',
+    'gh run rerun 102 --repo o/r',
+  ];
+  const WATCH_101 = [
+    'timeout 360',
+    'gh run watch 101 --repo o/r --interval 10',
+  ];
+
+  for (const [fault, calls, error] of [
+    ['unfinished read', [], READ_FAILED],
+    ['snapshot read', WATCH_101, READ_FAILED],
+    ['watch fails', WATCH_101, STILL_RUNNING],
+    ['timeout', ['timeout 360'], STILL_RUNNING],
+  ] as [Fault, string[], string][]) {
+    it(`fails the job on a ${fault} for one pull request and goes on to the next`, () => {
+      expect(waitFault(fault)).toEqual({
+        exitCode: 1,
+        calls: [...calls, ...SECOND],
+        errors: [error],
+      });
+    });
+  }
+
+  it('stops waiting once the time for all waits is spent, with an error for each pull request', () => {
+    expect(waitFault('no time left')).toEqual({
+      exitCode: 1,
+      calls: [],
+      errors: [
+        STILL_RUNNING,
+        '::error::coderabbit-gate run 102 of #2 is still running; re-run it when it finishes',
+      ],
+    });
+  });
+
+  // Gate run 101 is running when the job starts, and finishes with a failure
+  // after the first `flip` reads that follow the wait. Whenever it finishes,
+  // the step either re-runs it or says it is still running; it is never left
+  // red in silence (CodeRabbit CLI review, round 1).
+  function race(flip: number) {
+    const calls = join(tempDir('coderabbit-gate-rerun-'), 'calls').replaceAll(
+      '\\',
+      '/',
+    );
+    const fake = `gh() {
+  echo "gh $*" >> "$CALLS"
+  local n=0 state=running
+  if [[ -f "$CALLS.watched" ]]; then
+    n=$(cat "$CALLS.reads" 2>/dev/null || echo 0)
+    ((n >= FLIP)) && state=failure
+  fi
+  case "$*" in
+    "api repos/o/r/commits/abc/pulls "*) printf '1 h1\\n' ;;
+    "run watch 101 "*) touch "$CALLS.watched" ;;
+    "run rerun 101 "*) ;;
+    *"head_sha=h1&"*)
+      [[ -f "$CALLS.watched" ]] && echo $((n + 1)) > "$CALLS.reads"
+      case "$*" in
+        *'workflow_runs[0]'*)
+          if [[ $state == running ]]; then echo "running 101"; else echo 101; fi ;;
+        *'.status != "completed"'*) [[ $state == running ]] && echo 101; true ;;
+        *'.status == "completed"'*) [[ $state == failure ]] && echo 101; true ;;
+      esac ;;
+    *) echo "unexpected call: $*" >&2; return 1 ;;
+  esac
+}
+timeout() { shift; "$@"; }
+`;
+    const run = Bun.spawnSync(['bash', '-c', fake + script], {
+      env: {
+        ...process.env,
+        CALLS: calls,
+        FLIP: String(flip),
+        GH_REPO: 'o/r',
+        CHECK_SHA: 'abc',
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    return {
+      exitCode: run.exitCode,
+      reruns: readFileSync(calls, 'utf8')
+        .split('\n')
+        .filter((call) => call.startsWith('gh run rerun')),
+      errors: run.stdout
+        .toString()
+        .split('\n')
+        .filter((line) => line.startsWith('::error::')),
+    };
+  }
+
+  it('re-runs a gate run whose status after the wait is a failure', () => {
+    expect(race(0)).toEqual({
+      exitCode: 0,
+      reruns: ['gh run rerun 101 --repo o/r'],
+      errors: [],
+    });
+  });
+
+  for (const flip of [1, 2])
+    it(`reports a gate run that finishes after ${flip} read(s) past the wait`, () => {
+      expect(race(flip)).toEqual({
+        exitCode: 1,
+        reruns: [],
+        errors: [STILL_RUNNING],
+      });
+    });
+
+  // The step's jq filters, run with the real jq on saved API responses (#781).
+  // `gh api --jq` prints strings raw, as `jq -r` does. Without jq the tests
+  // skip locally and fail in CI, whose ubuntu runners ship it.
+  describe('jq filters', () => {
+    const JQ = Bun.which('jq');
+    const skip = !JQ && !process.env.CI;
+    const quoted = [...(script ?? '').matchAll(/'([^']*)'/g)].map(
+      ([, text]) => text,
+    );
+    const filter = (start: string) =>
+      quoted.find((text) => text.startsWith(start));
+    const OPEN = filter('.[] | select(.state == "open")');
+    const UNFINISHED = filter(
+      '.workflow_runs[] | select(.status != "completed")',
+    );
+    const LATEST = filter('.workflow_runs[0]');
+    function jq(text: string | undefined, fixture: string): string[] {
+      if (!JQ)
+        throw new Error(
+          'jq is not on PATH: the rerun-gate jq filter tests need it in CI',
+        );
+      if (text === undefined)
+        throw new Error('the filter is not in coderabbit-gate.yml');
+      const run = Bun.spawnSync(
+        [
+          JQ,
+          '-r',
+          text,
+          join(import.meta.dir, 'fixtures', 'coderabbit-gate', fixture),
+        ],
+        { stdout: 'pipe', stderr: 'pipe' },
+      );
+      expect(run.stderr.toString()).toBe('');
+      expect(run.exitCode).toBe(0);
+      return run.stdout.toString().split(/\r?\n/).filter(Boolean);
+    }
+
+    it('finds every filter in the workflow', () => {
+      expect({ OPEN, UNFINISHED, LATEST }).toEqual({
+        OPEN: '.[] | select(.state == "open") | "\\(.number) \\(.head.sha)"',
+        UNFINISHED: '.workflow_runs[] | select(.status != "completed") | .id',
+        LATEST:
+          '.workflow_runs[0] // empty | if .status != "completed" then "running \\(.id)" elif .conclusion != "success" then "\\(.id)" else empty end',
+      });
+    });
+
+    it.skipIf(skip)('lists the open pull requests with their heads', () => {
+      expect(jq(OPEN, 'commit-pulls.json')).toEqual([
+        `11 ${'1'.repeat(40)}`,
+        `13 ${'3'.repeat(40)}`,
+      ]);
+    });
+
+    it.skipIf(skip)('picks the gate runs still queued or running', () => {
+      expect(jq(UNFINISHED, 'gate-runs.json')).toEqual(['201', '202']);
+    });
+
+    // Each fixture's first run is the latest; the one after it must not count.
+    for (const [fixture, expected] of [
+      ['gate-run-latest-failure.json', ['203']],
+      ['gate-run-latest-in-progress.json', ['running 201']],
+      ['gate-run-latest-success.json', []],
+      ['gate-run-none.json', []],
+    ] as [string, string[]][])
+      it.skipIf(skip)(`reads the latest gate run of ${fixture}`, () => {
+        expect(jq(LATEST, fixture)).toEqual(expected);
+      });
   });
 });
 
@@ -1434,6 +1832,43 @@ describe('runLive reading the review history', () => {
       WAITING(head),
     ]);
   });
+
+  // An extglob group Git cannot read: the gate checks its literal folder
+  // before it calls the review stale (#786).
+  it('keeps a review when a dropped extglob exclusion has a literal folder no changed path is in', () => {
+    const { cwd, reviewed, head } = droppedExclusion('docs/+(a|b)/**');
+    const { gh } = liveGh({
+      commits: [reviewed, head],
+      runs: { [head]: [], [reviewed]: [done(reviewed)] },
+    });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 0,
+      lines: [
+        `CodeRabbit reviewed ${reviewed}, and the pull request's changes are the same at ${head}`,
+      ],
+      errors: [],
+    });
+  });
+
+  for (const [exclude, extra] of [
+    ['gen/+(a|b)/**', 'gen/c/x.txt'],
+    ['gen/+(a|b)/**', 'Gen/a/x.txt'],
+    ['+(a|b).txt', 'other.txt'],
+    ['/docs/+(a|b)/**', 'other.txt'],
+    ['docs/../gen/+(a|b)/**', 'other.txt'],
+  ]) {
+    it(`refuses a review for the dropped extglob exclusion ${exclude} when ${extra} changed`, () => {
+      const { cwd, reviewed, head } = droppedExclusion(exclude, extra);
+      const { gh } = liveGh({
+        commits: [reviewed, head],
+        runs: { [head]: [], [reviewed]: [done(reviewed)] },
+      });
+      expect(runLive(gh, cwd, options(head)).lines).toEqual([
+        `CodeRabbit reviewed ${reviewed} under .coderabbit.yaml exclusions the base has since dropped`,
+        WAITING(head),
+      ]);
+    });
+  }
 
   it('keeps reading older commits when the newer review does not cover the head (G5)', () => {
     const cwd = tempDir('coderabbit-gate-git-');

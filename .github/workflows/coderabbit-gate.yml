@@ -36,8 +36,10 @@ jobs:
       # GitHub refuses with HTTP 403 unless pull-requests is write too.
       issues: write
       pull-requests: write
+    # One group per head: a re-run of an earlier head's gate (rerun-gate) must
+    # not cancel the gate of a newer head of the same pull request.
     concurrency:
-      group: coderabbit-gate-${{ github.event.pull_request.number }}
+      group: coderabbit-gate-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
       cancel-in-progress: true
     steps:
       # Full history: the gate diffs reviewed commits against the base branch.
@@ -68,7 +70,9 @@ jobs:
       github.event.check_run.app.slug == 'coderabbitai' &&
       github.event.check_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # The waits in `Re-run the gate` stop after 18 minutes in all; the other
+    # 2 minutes are for setup and the API calls.
+    timeout-minutes: 20
     permissions:
       actions: write
       contents: read
@@ -79,6 +83,13 @@ jobs:
       # for one pull request (a run already re-running, or too old) does not stop
       # the others; the job fails at the end. Each gh call in the loop reads
       # /dev/null, so none can consume the list of pull requests.
+      # A gate run still running may have read the check runs before this review
+      # finished (#779): the job waits for it to finish, then decides. Each wait
+      # stops after 6 minutes (WAIT_EACH): a gate run's own limit is 5, plus a
+      # minute in the queue. All waits stop after 18 minutes (WAIT_ALL), room for
+      # three pull requests on one commit and inside the job's limit, so every
+      # pull request still gets a decision or an error line. A pull request
+      # whose gate run is still running then fails the job.
       - name: Re-run the gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,18 +100,47 @@ jobs:
           prs="$(gh api "repos/$GH_REPO/commits/$CHECK_SHA/pulls" \
             --jq '.[] | select(.state == "open") | "\(.number) \(.head.sha)"')"
           failed=0
+          wait_each="${WAIT_EACH:-360}"
+          deadline=$((SECONDS + ${WAIT_ALL:-1080}))
           while read -r pr head; do
             [[ -n "$pr" ]] || continue
-            if ! run="$(gh api "repos/$GH_REPO/actions/workflows/coderabbit-gate.yml/runs?event=pull_request&head_sha=$head&per_page=1" \
-              --jq '.workflow_runs[] | select(.status == "completed" and .conclusion != "success") | .id' < /dev/null)"; then
+            runs="repos/$GH_REPO/actions/workflows/coderabbit-gate.yml/runs?event=pull_request&head_sha=$head&per_page=1"
+            unfinished='.workflow_runs[] | select(.status != "completed") | .id'
+            if ! running="$(gh api "$runs" --jq "$unfinished" < /dev/null)"; then
               echo "::error::reading the coderabbit-gate runs of #$pr failed"
               failed=1
               continue
             fi
-            if [[ -n "$run" ]]; then
-              echo "re-running coderabbit-gate run $run for #$pr"
-              if ! gh run rerun "$run" --repo "$GH_REPO" < /dev/null; then
-                echo "::error::re-running coderabbit-gate run $run for #$pr failed"
+            left=$((deadline - SECONDS))
+            if [[ -n "$running" ]] && ((left > 0)); then
+              limit=$((left < wait_each ? left : wait_each))
+              echo "waiting up to ${limit}s for coderabbit-gate run $running of #$pr to finish"
+              if timeout "$limit" gh run watch "$running" --repo "$GH_REPO" --interval 10 > /dev/null < /dev/null; then
+                :
+              else
+                echo "watching coderabbit-gate run $running of #$pr stopped with exit code $?"
+              fi
+            fi
+            # One read of the latest gate run decides: `running <id>` when it has
+            # not finished, `<id>` when it finished without passing, nothing when
+            # it passed or there is none. Two reads could each miss a run that
+            # finishes between them.
+            if ! latest="$(gh api "$runs" \
+              --jq '.workflow_runs[0] // empty | if .status != "completed" then "running \(.id)" elif .conclusion != "success" then "\(.id)" else empty end' < /dev/null)"; then
+              echo "::error::reading the coderabbit-gate runs of #$pr failed"
+              failed=1
+              continue
+            fi
+            if [[ "$latest" == "running "* ]]; then
+              # A run that started after the first read read the finished review.
+              if [[ -n "$running" ]]; then
+                echo "::error::coderabbit-gate run ${latest#running } of #$pr is still running; re-run it when it finishes"
+                failed=1
+              fi
+            elif [[ -n "$latest" ]]; then
+              echo "re-running coderabbit-gate run $latest for #$pr"
+              if ! gh run rerun "$latest" --repo "$GH_REPO" < /dev/null; then
+                echo "::error::re-running coderabbit-gate run $latest for #$pr failed"
                 failed=1
               fi
             fi

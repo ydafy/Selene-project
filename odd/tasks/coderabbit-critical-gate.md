@@ -13,7 +13,7 @@ CodeRabbit's 14-day Advanced trial ended on 2026-11-29. The repository is now on
   From L3: "ojo, no tiene que ver nada si es de dinero o no, ya que un cambio de .md puede ser igual de critico que de dinero." From L5: "lo de dejarlo solo para temas cirticos me gusta mas, como dices, lo que toque dinero o no se quqe oteras cosas puedan entrar o se calsifiquen como criticas en el mundo del dev."
 
 - S2. CodeRabbit reviews a pull request only when it carries the label `coderabbit`. `.coderabbit.yaml` turns automatic reviews off and uses that label as the trigger, so the consumption does not change if the repository later passes 10 stars. `auto_pause_after_reviewed_commits: 1` stops automatic reviews of later pushes. A fix is then reviewed with one `@coderabbitai review`.
-- S3. CI adds the label `coderabbit` to a critical pull request on its own. No agent has to remember it. A non-critical pull request never gets the label from CI.
+- S3. CI adds the label `coderabbit` to a critical pull request on its own. No agent has to remember it. A pull request from a fork gets a read-only token, so CI cannot label it: a maintainer adds the label (`docs/worktrees.md`). A non-critical pull request never gets the label from CI.
 - S4. A required check blocks the merge of a critical pull request until CodeRabbit has completed a real review that covers the pull request's current changes.
   - A rate-limited, skipped, failed or pending CodeRabbit run does not count, even when CodeRabbit's own check is green.
   - Base-branch merges do not need a new review. That covers `gh pr update-branch`, and any later commit after which the pull request's own diff against its base is unchanged.
