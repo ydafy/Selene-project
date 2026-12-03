@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { scratchGit, scratchGitEnv } from '../dev/git-env';
 import { checkCommitMessage } from './check-commit-msg';
 
 const FORMAT_ERROR =
@@ -208,24 +209,14 @@ describe('check-commit-msg CLI', () => {
 });
 
 describe('check-commit-msg CLI --range', () => {
-  // Hooks export GIT_DIR and friends; drop them so git works on the scratch repo.
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith('GIT_')) env[key] = value;
-  }
-
-  function git(cwd: string, ...args: string[]): string {
-    const result = Bun.spawnSync(['git', ...args], { cwd, env });
-    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
-    return result.stdout.toString().trim();
-  }
+  // Without the GIT_* variables a hook exports (#775) and the user's Git config.
+  const env = scratchGitEnv();
+  const git = (cwd: string, ...args: string[]) => scratchGit(cwd, args).trim();
 
   function repoWith(messages: string[]): { root: string; shas: string[] } {
     const root = mkdtempSync(join(tmpdir(), 'check-commit-range-'));
     roots.push(root);
     git(root, 'init', '-q');
-    git(root, 'config', 'user.name', 'Probe');
-    git(root, 'config', 'user.email', 'probe@example.com');
     git(
       root,
       'commit',

@@ -16,6 +16,8 @@
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 
+import { withoutGitVariables } from '../dev/git-env';
+
 // Changing any of these paths makes a pull request critical (S1 of
 // odd/tasks/coderabbit-critical-gate.md). Globs as Bun.Glob reads them.
 export const CRITICAL_PATHS = [
@@ -237,10 +239,7 @@ export type Exec = (args: string[]) => {
 
 // Hooks export GIT_DIR and friends (the pre-push hook runs `bun test`); git
 // must use the repository at `cwd`.
-const GIT_ENV: Record<string, string> = {};
-for (const [key, value] of Object.entries(process.env)) {
-  if (value !== undefined && !key.startsWith('GIT_')) GIT_ENV[key] = value;
-}
+const GIT_ENV = withoutGitVariables();
 
 function spawn(command: string, cwd: string, stdin?: Uint8Array): Exec {
   return (args) => {

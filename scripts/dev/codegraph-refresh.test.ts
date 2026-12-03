@@ -11,6 +11,8 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
+import { scratchGitEnv } from './git-env';
+
 const REPO_ROOT = resolve(import.meta.dir, '..', '..');
 const REFRESH_SCRIPT = join(
   REPO_ROOT,
@@ -33,17 +35,9 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-function withoutGitVariables(): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith('GIT_')) env[key] = value;
-  }
-  return env;
-}
-
 function gitRepo(): { cwd: string; toplevel: string } {
   const cwd = tempDir('codegraph-refresh-repo-');
-  const env = withoutGitVariables();
+  const env = scratchGitEnv();
   Bun.spawnSync(['git', 'init', '-q'], { cwd, env });
   const toplevel = Bun.spawnSync(['git', 'rev-parse', '--show-toplevel'], {
     cwd,
@@ -70,7 +64,7 @@ function pathWithoutCodegraph(): string {
 
 function environment(options: { stub: boolean }) {
   const log = join(tempDir('codegraph-refresh-log-'), 'calls.log');
-  const env = withoutGitVariables();
+  const env = scratchGitEnv();
   for (const key of Object.keys(env)) {
     if (key.toUpperCase() === 'PATH') delete env[key];
   }
@@ -164,7 +158,7 @@ describe('under a hook from a linked worktree', () => {
   it('leaves the calling repository untouched', async () => {
     const caller = tempDir('codegraph-refresh-caller-');
     const git = (args: string[], cwd: string) =>
-      Bun.spawnSync(['git', ...args], { cwd, env: withoutGitVariables() })
+      Bun.spawnSync(['git', ...args], { cwd, env: scratchGitEnv() })
         .stdout.toString()
         .trim();
     git(['init', '-q', '-b', 'main', 'main'], caller);
@@ -202,7 +196,7 @@ describe('under a hook from a linked worktree', () => {
       {
         cwd: REPO_ROOT,
         env: {
-          ...withoutGitVariables(),
+          ...scratchGitEnv(),
           GIT_DIR: hookGitDir,
           GIT_INDEX_FILE: join(hookGitDir, 'index'),
         },
