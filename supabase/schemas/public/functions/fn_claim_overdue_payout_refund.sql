@@ -99,9 +99,11 @@ BEGIN
       END IF;
     -- Another source's operation is active while it holds a lease or ever
     -- started (the fence fn_begin_shipment_transfer reads). One that carries a
-    -- carrier outcome or a review belongs to that flow and is never re-owned.
+    -- carrier outcome or any review, whatever its resolution, belongs to that flow and is
+    -- never re-owned.
     ELSIF v_operation.external_started_at IS NOT NULL OR v_operation.claim_expires_at > clock_timestamp()
-       OR v_operation.carrier_cancellation_outcome IS NOT NULL OR v_operation.review_required_at IS NOT NULL THEN
+       OR EXISTS (SELECT 1 FROM public.shipment_carrier_cancellations WHERE shipment_id = p_shipment_id)
+       OR EXISTS (SELECT 1 FROM public.shipment_cancellation_reviews WHERE shipment_id = p_shipment_id) THEN
       RAISE EXCEPTION 'SHIPMENT_CANCELLATION_OPERATION_ACTIVE';
     END IF;
     -- An expired claim that never started authorized no external call: the
