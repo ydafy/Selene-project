@@ -217,7 +217,10 @@ describe('review:local (S1-S4)', () => {
     const head = commit(cwd, { 'notes/readme.txt': 'one\n' });
     const fp = fingerprint(cwd);
     mkdirSync(stampDir(cwd), { recursive: true });
-    writeFileSync(join(stampDir(cwd), `${fp}.json`), '{}');
+    writeFileSync(
+      join(stampDir(cwd), `${fp}.json`),
+      JSON.stringify({ fingerprint: fp }),
+    );
 
     const result = run(cwd, [], { cli: completeCli });
 
@@ -884,4 +887,85 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     }
     expect(stamps(cwd)).toEqual([]);
   });
+});
+
+describe('review:local stamps across worktrees and partial writes (coderabbit-cli-rounds S8, #809)', () => {
+  const pushLine = (sha: string) =>
+    `refs/heads/feature ${sha} refs/heads/feature ${ZERO}\n`;
+
+  it('S8: a stamp written in one linked worktree satisfies --pre-push in another', () => {
+    const cwd = repo();
+    const head = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+    const fp = fingerprint(cwd);
+    const outside = mkdtempSync(join(tmpdir(), 'review-local-wt-'));
+    roots.push(outside);
+    const linked = join(outside, 'linked');
+    git(cwd, 'worktree', 'add', '-q', '--detach', linked, head);
+
+    const reviewed = run(linked, [], { cli: completeCli });
+    expect(reviewed.code).toBe(0);
+    expect(reviewed.calls).toEqual([{ args: CLI_ARGS, cwd: linked }]);
+
+    const result = run(cwd, ['--pre-push'], { stdin: pushLine(head) });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      `review-local: feature: CodeRabbit CLI reviewed this diff (${fp})`,
+    ]);
+    expect(stamps(cwd)).toEqual([`${fp}.json`]);
+  });
+
+  for (const [label, text] of [
+    ['a truncated stamp', '{"fingerprint": "'],
+    ['a stamp for another fingerprint', '{"fingerprint": "0123abcd"}'],
+    ['a stamp without a fingerprint', '{"findings": 0}'],
+  ] as const) {
+    it(`S8: ${label} does not satisfy --pre-push or skip review:local`, () => {
+      const cwd = repo();
+      const head = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+      const fp = fingerprint(cwd);
+      mkdirSync(stampDir(cwd), { recursive: true });
+      writeFileSync(join(stampDir(cwd), `${fp}.json`), text);
+
+      const pushed = run(cwd, ['--pre-push'], { stdin: pushLine(head) });
+
+      expect(pushed.code).toBe(1);
+      expect(pushed.calls).toEqual([]);
+      expect(pushed.out).toEqual([]);
+      expect(pushed.err).toEqual([
+        `review-local: feature changes critical paths without a CodeRabbit CLI review of its diff (${fp}):`,
+        '  supabase/x.sql',
+        'Review it with:',
+        '  bun run review:local',
+        STALE_BASE,
+        ...BYPASS,
+      ]);
+
+      const reviewed = run(cwd, [], { cli: completeCli });
+
+      expect(reviewed.code).toBe(0);
+      expect(reviewed.calls).toEqual([{ args: CLI_ARGS, cwd }]);
+      expect(reviewed.err).toEqual([]);
+      expect(reviewed.out).toEqual([
+        FIRST_ROUND,
+        `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
+        'review-local: 0 findings',
+        `review-local: stamp written for ${fp}`,
+      ]);
+      // The rename leaves no temporary file next to the stamp.
+      expect(stamps(cwd)).toEqual([`${fp}.json`]);
+      expect(
+        JSON.parse(readFileSync(join(stampDir(cwd), `${fp}.json`), 'utf8')),
+      ).toEqual({
+        fingerprint: fp,
+        findings: 0,
+        reviewedAt: NOW.toISOString(),
+        head,
+        mode: 'full',
+        round: 1,
+      });
+    });
+  }
 });

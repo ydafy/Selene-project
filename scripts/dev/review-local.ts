@@ -19,6 +19,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -107,6 +108,23 @@ function stampDir(cwd: string): string {
 
 function stampPath(cwd: string, fingerprint: string): string {
   return join(stampDir(cwd), `${fingerprint}.json`);
+}
+
+// A stamp counts only when it parses and names the fingerprint it is filed
+// under: a truncated or foreign file does not let a push through (#809).
+function hasStamp(cwd: string, fingerprint: string): boolean {
+  const path = stampPath(cwd, fingerprint);
+  if (!existsSync(path)) return false;
+  try {
+    const stamp = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+    return (
+      !!stamp &&
+      typeof stamp === 'object' &&
+      (stamp as { fingerprint?: unknown }).fingerprint === fingerprint
+    );
+  } catch {
+    return false;
+  }
 }
 
 type PriorStamp = { head: string; round: number; distance: number };
@@ -210,7 +228,7 @@ function review(deps: Deps, full: boolean): number {
     return 0;
   }
   const stamp = stampPath(cwd, fingerprint);
-  if (existsSync(stamp)) {
+  if (hasStamp(cwd, fingerprint)) {
     out(
       `${PREFIX} the diff of ${head} (${fingerprint}) already has a CodeRabbit CLI review`,
     );
@@ -294,8 +312,11 @@ function review(deps: Deps, full: boolean): number {
     return 1;
   }
   mkdirSync(join(stamp, '..'), { recursive: true });
+  // Write and rename, so an interrupted write never leaves a partial stamp
+  // (#809). The temporary name does not end in .json, so priorStamp skips it.
+  const partial = `${stamp}.${process.pid}.tmp`;
   writeFileSync(
-    stamp,
+    partial,
     `${JSON.stringify(
       {
         fingerprint,
@@ -310,6 +331,7 @@ function review(deps: Deps, full: boolean): number {
       2,
     )}\n`,
   );
+  renameSync(partial, stamp);
   out(`${PREFIX} stamp written for ${fingerprint}`);
   return 0;
 }
@@ -338,7 +360,7 @@ function prePush(deps: Deps): number {
         out(`${PREFIX} ${branch}: nothing for CodeRabbit to review`);
         continue;
       }
-      if (existsSync(stampPath(cwd, fingerprint))) {
+      if (hasStamp(cwd, fingerprint)) {
         out(
           `${PREFIX} ${branch}: CodeRabbit CLI reviewed this diff (${fingerprint})`,
         );
