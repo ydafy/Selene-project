@@ -653,11 +653,15 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
   const CAP = (round: number) =>
     `review-local: this is CLI round ${round} of this branch; past round 2 the round cap applies (docs/worktrees.md, "Merge while other sessions work in parallel", step 1)`;
 
+  // An object stamp is filed under its fingerprint, as review:local writes
+  // it; pass a string to write a file as is.
   function writeStamp(cwd: string, name: string, stamp: object | string) {
     mkdirSync(stampDir(cwd), { recursive: true });
     writeFileSync(
       join(stampDir(cwd), `${name}.json`),
-      typeof stamp === 'string' ? stamp : JSON.stringify(stamp),
+      typeof stamp === 'string'
+        ? stamp
+        : JSON.stringify({ fingerprint: name, ...stamp }),
     );
   }
 
@@ -931,6 +935,77 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
       mode: 'incremental',
       baseCommit: b,
       round: 3,
+    });
+  });
+
+  it('S3/S8: a stamp whose fingerprint does not match its file name is not usable', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    writeStamp(
+      cwd,
+      'first',
+      JSON.stringify({
+        fingerprint: 'other',
+        head: first,
+        mode: 'full',
+        round: 2,
+      }),
+    );
+    const head = commit(cwd, { 'notes/readme.txt': 'two\n' });
+    const fp = fingerprint(cwd);
+
+    const result = run(cwd, [], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: CLI_ARGS, cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      FIRST_ROUND,
+      `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'full',
+      round: 1,
+    });
+  });
+
+  it('S4: --full reviews a diff that already has a stamp and overwrites it', () => {
+    const cwd = repo();
+    const head = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    const fp = fingerprint(cwd);
+    writeStamp(cwd, fp, {
+      findings: 5,
+      reviewedAt: '2026-11-30T10:00:00.000Z',
+      head,
+      mode: 'full',
+      round: 1,
+    });
+
+    const result = run(cwd, ['--full'], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: CLI_ARGS, cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      'review-local: full review (round 2): --full was passed',
+      `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(stamps(cwd)).toEqual([`${fp}.json`]);
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'full',
+      round: 2,
     });
   });
 

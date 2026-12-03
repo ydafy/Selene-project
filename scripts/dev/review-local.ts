@@ -112,19 +112,25 @@ function stampPath(cwd: string, fingerprint: string): string {
 
 // A stamp counts only when it parses and names the fingerprint it is filed
 // under: a truncated or foreign file does not let a push through (#809).
-function hasStamp(cwd: string, fingerprint: string): boolean {
-  const path = stampPath(cwd, fingerprint);
-  if (!existsSync(path)) return false;
+// Both hasStamp and priorStamp read stamps through this check.
+type Stamp = { fingerprint: string; head?: unknown; round?: unknown };
+
+function validStamp(path: string, fingerprint: string): Stamp | undefined {
+  if (!existsSync(path)) return undefined;
   try {
     const stamp = JSON.parse(readFileSync(path, 'utf8')) as unknown;
-    return (
-      !!stamp &&
+    return !!stamp &&
       typeof stamp === 'object' &&
       (stamp as { fingerprint?: unknown }).fingerprint === fingerprint
-    );
+      ? (stamp as Stamp)
+      : undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+function hasStamp(cwd: string, fingerprint: string): boolean {
+  return validStamp(stampPath(cwd, fingerprint), fingerprint) !== undefined;
 }
 
 type PriorStamp = { head: string; round: number; distance: number };
@@ -135,9 +141,11 @@ type PriorStamp = { head: string; round: number; distance: number };
 // `merge-base --is-ancestor` per stamp). A stamp for HEAD itself (origin/main
 // moved and changed the fingerprint) counts for the round, and review() runs
 // the full review instead of a review of zero commits. On equal distance the
-// higher round wins, so readdir order does not change the round. Stamps that
-// fail to parse, have no head, or were written before `round` existed
-// (round 1) are handled here.
+// higher round wins, so readdir order does not change the round. A stamp
+// counts only when validStamp accepts it for its file name: a truncated,
+// foreign or hand-made file is neither a base nor a round. Stamps with no
+// head are skipped, and those written before `round` existed count as
+// round 1.
 function priorStamp(cwd: string, head: string): PriorStamp | undefined {
   const dir = stampDir(cwd);
   if (!existsSync(dir)) return undefined;
@@ -145,17 +153,9 @@ function priorStamp(cwd: string, head: string): PriorStamp | undefined {
   let best: PriorStamp | undefined;
   for (const name of readdirSync(dir)) {
     if (!name.endsWith('.json')) continue;
-    let stamp: unknown;
-    try {
-      stamp = JSON.parse(readFileSync(join(dir, name), 'utf8'));
-    } catch {
-      continue;
-    }
-    if (!stamp || typeof stamp !== 'object') continue;
-    const { head: stampHead, round } = stamp as {
-      head?: unknown;
-      round?: unknown;
-    };
+    const stamp = validStamp(join(dir, name), name.slice(0, -'.json'.length));
+    if (!stamp) continue;
+    const { head: stampHead, round } = stamp;
     if (typeof stampHead !== 'string' || !branch.has(stampHead)) continue;
     const distance =
       stampHead === head
@@ -231,7 +231,8 @@ function review(deps: Deps, full: boolean): number {
     return 0;
   }
   const stamp = stampPath(cwd, fingerprint);
-  if (hasStamp(cwd, fingerprint)) {
+  // --full reviews again and overwrites the stamp (atomically, below).
+  if (!full && hasStamp(cwd, fingerprint)) {
     out(
       `${PREFIX} the diff of ${head} (${fingerprint}) already has a CodeRabbit CLI review`,
     );
