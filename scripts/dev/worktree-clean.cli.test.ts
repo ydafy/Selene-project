@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 
+import { scratchGitEnv } from './git-env';
 import { pendingMarkerName } from './worktree-clean';
 import { delimiter, join } from 'node:path';
 
@@ -78,22 +79,8 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'worktree-clean-'));
   home = join(root, 'home');
   mkdirSync(home);
-  // Drop every inherited GIT_* variable: inside a git hook GIT_DIR and
-  // GIT_INDEX_FILE point at the real repository, and git would act on it.
-  const inherited = Object.entries(process.env).filter(
-    ([key, value]) => !key.startsWith('GIT_') && value !== undefined,
-  ) as [string, string][];
-  env = {
-    ...Object.fromEntries(inherited),
-    HOME: home,
-    USERPROFILE: home,
-    GIT_AUTHOR_NAME: 'Test',
-    GIT_AUTHOR_EMAIL: 'test@example.com',
-    GIT_COMMITTER_NAME: 'Test',
-    GIT_COMMITTER_EMAIL: 'test@example.com',
-    GIT_CONFIG_GLOBAL: join(root, 'gitconfig'),
-  };
-  writeFileSync(env.GIT_CONFIG_GLOBAL, '');
+  // Without the GIT_* variables a hook exports (#775) and the user's Git config.
+  env = scratchGitEnv({ HOME: home, USERPROFILE: home });
   sh(['git', 'init', '-q', '--bare', '-b', 'main', 'origin.git'], root);
   sh(['git', 'clone', '-q', 'origin.git', 'repo'], root);
   main = join(root, 'repo');

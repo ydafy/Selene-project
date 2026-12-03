@@ -10,6 +10,8 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { scratchGit, scratchGitEnv } from '../dev/git-env';
+
 import {
   CRITICAL_PATHS,
   addReviewLabel,
@@ -117,12 +119,8 @@ function runCli(input: GateState, extra: string[] = []) {
   };
 }
 
-// The pre-push hook runs `bun test` with GIT_DIR and friends set for the real
-// repository; the scratch repositories need them gone.
-const CLEAN_ENV: Record<string, string> = {};
-for (const [key, value] of Object.entries(process.env)) {
-  if (value !== undefined && !key.startsWith('GIT_')) CLEAN_ENV[key] = value;
-}
+// Without the GIT_* variables a hook exports (#775) and the user's Git config.
+const CLEAN_ENV = scratchGitEnv();
 
 function trackedFiles(paths: string[]): string[] {
   const run = Bun.spawnSync(['git', 'ls-files', '--', ...paths], {
@@ -137,19 +135,12 @@ function trackedFiles(paths: string[]): string[] {
 // `git rev-list --before` answers the same on every run.
 const COMMIT_DATE = '2026-11-29T09:00:00Z';
 
-// Runs git with the commit dates set to `date`; nothing else from GIT_*.
+// Runs git with the commit dates set to `date`.
 function gitAt(date: string, cwd: string, ...args: string[]) {
-  const run = Bun.spawnSync(
-    ['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args],
-    {
-      cwd,
-      env: { ...CLEAN_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    },
-  );
-  if (run.exitCode !== 0) throw new Error(run.stderr.toString());
-  return run.stdout.toString().trim();
+  return scratchGit(cwd, args, {
+    GIT_AUTHOR_DATE: date,
+    GIT_COMMITTER_DATE: date,
+  }).trim();
 }
 
 function git(cwd: string, ...args: string[]) {

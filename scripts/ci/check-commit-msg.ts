@@ -4,6 +4,8 @@
 // `--range <base>..<head>` to check every commit of a pull request.
 import { readFileSync } from 'node:fs';
 
+import { withoutGitVariables } from '../dev/git-env';
+
 export type CommitMessageCheck = { ok: true } | { ok: false; error: string };
 
 const EXEMPT_PREFIXES = [
@@ -72,10 +74,7 @@ export function checkCommitMessage(
 // One `<sha>: <error>` line per failing commit in the range, oldest first.
 function checkCommitRange(range: string): string[] {
   // Hooks export GIT_DIR and friends; git must use the working directory.
-  const env: Record<string, string> = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !key.startsWith('GIT_')) env[key] = value;
-  }
+  const env = withoutGitVariables();
   const git = (args: string[]) => {
     const result = Bun.spawnSync(['git', ...args], { env });
     if (result.exitCode !== 0)

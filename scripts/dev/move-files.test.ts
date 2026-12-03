@@ -10,38 +10,23 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { scratchGit, scratchGitEnv } from './git-env';
+
 // source-text: reads the scratch repository after the codemod ran; the rewritten text is its output.
 
 const SCRIPT = path.join(import.meta.dir, 'move-files.ts');
 const scratch: string[] = [];
 
 // Without GIT_* variables: a git hook exports GIT_DIR for the real repository,
-// and a scratch command that inherits it writes there (#221, L24).
-const ENV: Record<string, string> = {};
-for (const [key, value] of Object.entries(process.env)) {
-  if (value !== undefined && !key.startsWith('GIT_')) ENV[key] = value;
-}
+// and a scratch command that inherits it writes there (#221, L24, #775).
+const ENV = scratchGitEnv();
 
 afterAll(() => {
   for (const dir of scratch) rmSync(dir, { recursive: true, force: true });
 });
 
 function git(root: string, ...args: string[]): string {
-  const r = Bun.spawnSync(
-    [
-      'git',
-      '-c',
-      'user.email=t@t.test',
-      '-c',
-      'user.name=t',
-      '-c',
-      'commit.gpgsign=false',
-      ...args,
-    ],
-    { cwd: root, env: ENV, stdout: 'pipe', stderr: 'pipe' },
-  );
-  if (r.exitCode !== 0) throw new Error(r.stderr.toString());
-  return r.stdout.toString();
+  return scratchGit(root, args);
 }
 
 function makeRepo(files: Record<string, string>): string {
@@ -95,11 +80,14 @@ describe('scratch repositories', () => {
   test('ignore a GIT_DIR inherited from a git hook', () => {
     const victim = mkdtempSync(path.join(tmpdir(), 'move-files-victim-'));
     scratch.push(victim);
+    // Reads a missing config key as '' instead of throwing.
     const victimGit = (...args: string[]) =>
-      Bun.spawnSync(
-        ['git', '-c', 'user.email=v@v.test', '-c', 'user.name=v', ...args],
-        { cwd: victim, env: ENV, stdout: 'pipe', stderr: 'pipe' },
-      )
+      Bun.spawnSync(['git', ...args], {
+        cwd: victim,
+        env: ENV,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
         .stdout.toString()
         .trim();
     victimGit('init', '-q');
