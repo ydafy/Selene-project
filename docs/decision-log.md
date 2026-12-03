@@ -459,3 +459,11 @@ The repository is public because CodeRabbit's free plan reviews public repositor
 - In "2026-12-01: Run the CodeRabbit CLI Before a Critical Pull Request", the phrases "costs about one hour of capacity" and "3 reviews per hour on the free and OSS plans".
 
 The rules stay. Only critical pull requests get a CodeRabbit review, the CLI runs before a critical push, the pre-push hook requires its record ("2026-12-02: The Pre-Push Hook Requires a CodeRabbit CLI Review"), and `coderabbit-gate` stays required. Sessions still share the quota, so they rarely need to wait, and `@coderabbitai rate limit` still shows when the next review is available. It is not yet confirmed whether Essentials reviews private repositories. Confirm it before the repository goes private (`docs/go-live.md`, "Status").
+
+## 2026-12-03: The CodeRabbit Round Cap Also Counts CLI Rounds
+
+**Context:** `docs/worktrees.md` capped CodeRabbit pull request reviews: after the second one, only findings that let something past a control or break what the pull request changes get fixed. CLI rounds had no cap, and the rule "run it again whenever the diff changes" made every fix commit cost a new full CLI review. On #818 a small test helper needed four CLI rounds of about five minutes each, and the fourth hit the quota. One round came from a fix that introduced its own problem. Another flagged a line that two earlier rounds had passed: a whole-branch review is not deterministic, so repeated rounds do not converge. Practitioner guides on AI review loops cap them at the first review plus two fix rounds, with a severity threshold. CodeRabbit's own pull request reviews are incremental by default (https://docs.coderabbit.ai/configuration/guides/reduce-noise).
+
+**Decision (maintainer, 2026-12-03):** The cap counts CLI rounds too, per branch. After the second `bun run review:local` review, fix only the findings the cap allows, open a follow-up issue for the others that hold up, and push with `CODERABBIT_CLI_SKIP="CLI round cap: <what the fix changes>"`. The pull request review still covers the fix (`docs/worktrees.md`, "Merge while other sessions work in parallel", step 1).
+
+**Consequence:** A branch spends at most two CLI reviews before its pull request review takes over. The bypass prints its reason in the push output, so the round cap shows up next to the other bypasses.
