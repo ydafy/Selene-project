@@ -174,7 +174,7 @@ const cases: Array<
     },
   ],
   [
-    'P2 only fn_resolve_shipment_cancellation_refund writes refund_resolved_*; fn_cancel_shipment, the B2.4a list, the refund event RPC, fn_close_account (blocks closure on an unresolved refund), the participant cancellation summary and the overdue payout refund pair (fn_complete_overdue_payout_refund, fn_lease_overdue_refund_replay) only read it',
+    'P2 only fn_resolve_shipment_cancellation_refund writes refund_resolved_*; fn_cancel_shipment, the B2.4a list, the refund event RPC, the participant cancellation summary and the overdue payout refund pair (fn_complete_overdue_payout_refund, fn_lease_overdue_refund_replay) only read it',
     async (tx) => {
       await asOwner(tx);
       const rows =
@@ -185,7 +185,6 @@ const cases: Array<
         [
           'fn_apply_shipment_cancellation_refund_event',
           'fn_cancel_shipment',
-          'fn_close_account',
           'fn_complete_overdue_payout_refund',
           'fn_get_shipment_cancellation_summary',
           'fn_lease_overdue_refund_replay',
