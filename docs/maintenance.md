@@ -144,7 +144,7 @@ This check stays light until go-live. There is no real traffic yet, so it lists 
 
 **Judge.**
 
-1. Each failed run on `main` since `since` says whether a later run of the same workflow succeeded.
+1. Each failed run on `main` since `since` says whether a later run of the same workflow succeeded. The script lists only runs started by a push, a schedule, or a manual dispatch; runs started by issue or check events also report branch `main` but say nothing about it.
 2. Agent step. Run the Sentry MCP tool `search_issues` with `is:unresolved firstSeen:-7d` in `selene-ze/selene-edge-functions`. For each new issue, read it with `get_sentry_resource`, then read the Supabase logs between its first and last event with the Supabase MCP tool `query_logs` (source `function_logs`, error lines). Search the issues for the error code the logs show: an open Finding may already cover it.
 3. "Performance findings not accepted" lists each performance finding no entry accepts. Then, as an agent step, run the Supabase MCP tool `get_advisors` with `type: health`. The health advisor has no accepted list, so judge each of its lints.
 
