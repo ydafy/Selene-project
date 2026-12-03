@@ -947,6 +947,86 @@ describe('the rerun-gate job', () => {
       ],
     });
   });
+
+  // One open pull request whose latest gate run 101 is in state `before` when
+  // the job starts, and in state `after` once `gh run watch` returns (#779).
+  type GateRun = 'running' | 'failure' | 'success';
+  function rerunAfterWait(before: GateRun, after: GateRun) {
+    const calls = join(tempDir('coderabbit-gate-rerun-'), 'calls').replaceAll(
+      '\\',
+      '/',
+    );
+    const fake = `gh() {
+  echo "gh $*" >> "$CALLS"
+  local state=${before}
+  [[ -f "$CALLS.watched" ]] && state=${after}
+  case "$*" in
+    "api repos/o/r/commits/abc/pulls "*) printf '1 h1\\n' ;;
+    *'.status != "completed"'*) [[ $state == running ]] && echo 101; true ;;
+    *'.status == "completed"'*) [[ $state == failure ]] && echo 101; true ;;
+    "run watch 101 "*) touch "$CALLS.watched" ;;
+    "run rerun 101 "*) ;;
+    *) echo "unexpected call: $*" >&2; return 1 ;;
+  esac
+}
+`;
+    const run = Bun.spawnSync(['bash', '-c', fake + script], {
+      env: { ...process.env, CALLS: calls, GH_REPO: 'o/r', CHECK_SHA: 'abc' },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const runCalls = readFileSync(calls, 'utf8')
+      .split('\n')
+      .filter((call) => call.startsWith('gh run'));
+    return {
+      exitCode: run.exitCode,
+      runCalls,
+      stdout: run.stdout.toString(),
+      stderr: run.stderr.toString(),
+    };
+  }
+  const WATCH = 'gh run watch 101 --repo o/r --interval 10';
+
+  it('waits for a running gate run, then re-runs it when it failed', () => {
+    expect(rerunAfterWait('running', 'failure')).toMatchObject({
+      exitCode: 0,
+      runCalls: [WATCH, 'gh run rerun 101 --repo o/r'],
+      stderr: '',
+    });
+  });
+
+  it('waits for a running gate run and leaves it when it passed', () => {
+    expect(rerunAfterWait('running', 'success')).toMatchObject({
+      exitCode: 0,
+      runCalls: [WATCH],
+      stderr: '',
+    });
+  });
+
+  it('fails the job when the gate run is still running after the wait', () => {
+    const result = rerunAfterWait('running', 'running');
+    expect(result.exitCode).not.toBe(0);
+    expect(result.runCalls).toEqual([WATCH]);
+    expect(result.stdout).toContain(
+      '::error::coderabbit-gate run 101 of #1 is still running; re-run it when it finishes',
+    );
+  });
+
+  it('neither waits nor re-runs when the latest gate run passed', () => {
+    expect(rerunAfterWait('success', 'success')).toMatchObject({
+      exitCode: 0,
+      runCalls: [],
+      stderr: '',
+    });
+  });
+
+  it('re-runs a failed gate run without waiting', () => {
+    expect(rerunAfterWait('failure', 'failure')).toMatchObject({
+      exitCode: 0,
+      runCalls: ['gh run rerun 101 --repo o/r'],
+      stderr: '',
+    });
+  });
 });
 
 // Findings of CodeRabbit's review of #776 (odd/tasks/coderabbit-critical-gate.md, L13).
