@@ -2,14 +2,25 @@
 
 How to record a bug, gap, idea, or vulnerability that is not part of the task you are doing. `AGENTS.md`, "Findings outside the current work", states the rule: do not fix it, record it and continue. This page is the procedure.
 
-## Before you start a module
+## Before you start an issue or a module
 
-Read the open issues and the draft Security Advisories that mention the module, and say which ones your work covers:
+Read the open issues and the draft Security Advisories related to the work, and say which ones it covers. Related means any of:
+
+- the issues the body of your issue names, and the ones that name it (its timeline);
+- the open issues with the same `area:*` label;
+- the open issues that name the same files, scripts, or commands, found by searching for each of them.
 
 ```bash
-gh issue list --search <module>
+gh issue view <N> -R ydafy/Selene-project --comments
+gh api --paginate repos/ydafy/Selene-project/issues/<N>/timeline --jq '.[] | select(.event == "cross-referenced") | .source.issue.number'
+gh issue list -R ydafy/Selene-project --label area:<area>
+gh issue list -R ydafy/Selene-project --search "<file, script, or command>"
 gh api repos/ydafy/Selene-project/security-advisories
 ```
+
+Pass `-R ydafy/Selene-project`: without it, `gh` can resolve another repository and return its issues.
+
+When an open issue changes the same code as your work, propose bundling it in the same branch, with the reason and its rough size; the maintainer decides. A fix that would turn into a dangerous one once your change lands (for example a warning in code you are about to automate) is a strong candidate. Do not bundle an issue only because it is in the same area.
 
 ## Record a finding
 

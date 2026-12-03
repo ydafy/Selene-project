@@ -114,7 +114,7 @@ Run from the repository or worktree root. `package.json` is the source of truth.
 
 ## Findings outside the current work
 
-Before starting work on a module, read the open issues and the draft Security Advisories that mention it (`gh issue list --search <module>`, `gh api repos/ydafy/Selene-project/security-advisories`), and say which ones the work covers.
+Before starting work on an issue or a module, read the open issues and the draft Security Advisories related to it: the issues its body names, the ones with its area label, and the ones that name the same files or commands (`docs/findings.md`, "Before you start an issue or a module"). Say which ones the work covers, and propose bundling an open issue that changes the same code; the maintainer decides.
 
 When you find a bug, gap, or idea that is not part of the task, do not fix it: open a GitHub issue with `bun run issue:new`, never a hand-written `gh issue create` body, without asking first and continue. When the maintainer corrects a mistake that no check catches, record it as an `agent-mistake` issue, or comment on the open one when it repeats. A vulnerability is the exception: while it is unfixed, never describe it in an issue, a PR, a commit message, or any repository file; tell the maintainer and draft a private Security Advisory. A PR that fixes an issue says `Closes #N`. The procedure is in `docs/findings.md`.
 
