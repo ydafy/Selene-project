@@ -9,6 +9,9 @@ CREATE OR REPLACE FUNCTION public.fn_complete_overdue_payout_refund (
 DECLARE
   v_shipment public.shipments%ROWTYPE;
   v_operation public.shipment_cancellation_operations%ROWTYPE;
+  v_refund_succeeded BOOLEAN;
+  v_refund_repaid BOOLEAN;
+  v_refund_id TEXT;
   v_buyer_id UUID;
   v_actual_stripe_fee_cents BIGINT;
   v_order_loss_cents BIGINT;
@@ -34,13 +37,37 @@ BEGIN
     RAISE EXCEPTION 'OVERDUE_REFUND_NOT_STARTED';
   END IF;
 
+  -- The refund and its resolution are read from their records (#648), under the
+  -- operation lock. One of the operation's refunds succeeded (the partial unique
+  -- index on live refunds allows at most one), or an admin repaid the buyer by
+  -- hand after every refund of the operation failed or was canceled. The
+  -- response names the live refund, else the one the resolution names, else the
+  -- operation's only refund.
+  SELECT EXISTS (SELECT 1 FROM public.refunds r
+                 WHERE r.cancellation_operation_id = p_shipment_id AND r.status = 'succeeded'),
+         EXISTS (SELECT 1 FROM public.shipment_refund_resolutions x
+                 WHERE x.shipment_id = p_shipment_id)
+           AND EXISTS (SELECT 1 FROM public.refunds r WHERE r.cancellation_operation_id = p_shipment_id)
+           AND NOT EXISTS (SELECT 1 FROM public.refunds r
+                           WHERE r.cancellation_operation_id = p_shipment_id
+                             AND r.status NOT IN ('failed', 'canceled')),
+         COALESCE(
+           (SELECT r.stripe_refund_id FROM public.refunds r
+             WHERE r.cancellation_operation_id = p_shipment_id
+               AND r.status NOT IN ('failed', 'canceled')),
+           (SELECT r.stripe_refund_id FROM public.shipment_refund_resolutions x
+             JOIN public.refunds r ON r.id = x.refund_id
+             WHERE x.shipment_id = p_shipment_id),
+           (SELECT min(r.stripe_refund_id) FROM public.refunds r
+             WHERE r.cancellation_operation_id = p_shipment_id
+             HAVING count(*) = 1))
+    INTO v_refund_succeeded, v_refund_repaid, v_refund_id;
+
   IF v_shipment.status IS DISTINCT FROM 'refunded' THEN
     -- The Stripe refund must be recorded as succeeded before the database
     -- records the shipment as refunded (S3), unless it failed and an admin
     -- recorded repaying the buyer by hand (fn_resolve_shipment_cancellation_refund, L11).
-    IF v_operation.refund_status IS DISTINCT FROM 'succeeded'
-       AND NOT COALESCE(v_operation.refund_resolved_at IS NOT NULL
-         AND v_operation.refund_status IN ('failed', 'canceled'), FALSE) THEN
+    IF NOT v_refund_succeeded AND NOT v_refund_repaid THEN
       RAISE EXCEPTION 'REFUND_NOT_SUCCEEDED';
     END IF;
     IF v_shipment.status IS DISTINCT FROM 'completed' THEN
@@ -117,7 +144,7 @@ BEGIN
         'recipient_role', 'buyer'),
       'success',
       'Te devolvimos tu dinero',
-      CASE WHEN v_operation.refund_status = 'succeeded'
+      CASE WHEN v_refund_succeeded
         THEN 'Reembolsamos tu compra a tu método de pago. Puede tardar de 5 a 10 días hábiles en verse en tu estado de cuenta.'
         ELSE 'El reembolso a tu método de pago no se completó, así que te devolvimos el dinero de tu compra por otro medio.'
       END,
@@ -130,7 +157,7 @@ BEGIN
     'shipment_id', p_shipment_id,
     'order_id', v_shipment.order_id,
     'shipment_status', 'refunded',
-    'refund_id', v_operation.refund_id,
+    'refund_id', v_refund_id,
     'refund_amount_cents', (v_operation.refund_request->>'amount')::BIGINT,
     'cancellation_loss_cents', v_operation.cancellation_loss_cents,
     'label_cost_loss_cents', v_operation.label_cost_loss_cents);

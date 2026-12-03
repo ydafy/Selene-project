@@ -589,6 +589,10 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       await tx`UPDATE public.shipment_cancellation_operations
         SET refund_resolved_at = now(), refund_resolved_by = ${ids.admin}, refund_resolution_reference = ${reference}
         WHERE shipment_id = ${ids.shipment}`;
+      // The resolution record, as fn_resolve_shipment_cancellation_refund writes it with the columns (#648 P15).
+      await tx`INSERT INTO public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
+        SELECT ${ids.shipment}, r.id, ${reference}, ${ids.admin}
+        FROM public.refunds r WHERE r.cancellation_operation_id = ${ids.shipment}`;
       await asService(tx);
       assert.deepEqual(await cancelDirect(tx), {
         success: true,

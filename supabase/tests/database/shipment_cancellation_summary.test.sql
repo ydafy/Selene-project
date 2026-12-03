@@ -28,11 +28,16 @@ create function pg_temp.op_ins(p_ship integer, p_source text) returns void langu
   where s.id = pg_temp.mu(p_ship)
 $$;
 
--- Records a Stripe refund status on the operation of p_ship.
+-- Records a Stripe refund status on the operation of p_ship, in the columns and in the
+-- refund record, as fn_record_shipment_cancellation_refund writes both (#648 P15).
 create function pg_temp.refund(p_ship integer, p_status text) returns void language sql as $$
   update public.shipment_cancellation_operations
   set refund_id = 're_test_' || p_ship, refund_status = p_status, refund_status_updated_at = '2026-11-01 12:00:00+00'
-  where shipment_id = pg_temp.mu(p_ship)
+  where shipment_id = pg_temp.mu(p_ship);
+  insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+    cancellation_operation_id, status, status_updated_at)
+  values ('re_test_' || p_ship, 'pi_test_' || p_ship, 10000, 'cancellation', pg_temp.mu(p_ship), pg_temp.mu(p_ship),
+    p_status::public.refund_status, '2026-11-01 12:00:00+00');
 $$;
 
 -- The summary rows p_user gets for p_ship as source|state|updated_at; a NULL
@@ -95,6 +100,8 @@ select pg_temp.refund(9108, 'canceled');
 update public.shipment_cancellation_operations
 set refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(9004), refund_resolution_reference = 'SPEI-9106'
 where shipment_id = pg_temp.mu(9106);
+insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
+select pg_temp.mu(9106), r.id, 'SPEI-9106', pg_temp.mu(9004) from public.refunds r where r.stripe_refund_id = 're_test_9106';
 update public.shipment_cancellation_operations
 set recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found'
 where shipment_id = pg_temp.mu(9109);
