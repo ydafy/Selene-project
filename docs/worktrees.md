@@ -70,7 +70,7 @@ Run it from the main checkout. It reads `supabase stack list` and treats a stack
 - its branch no longer exists locally, or is merged into `origin/main`;
 - it is not running (the CLI reports its owner as `reachable`): stop it first.
 
-It keeps stacks without a recorded branch and prints the reason for every stack it keeps. With `--yes` it runs `supabase stack destroy --stack-id <id> --yes` for each stale stack. Stacks written by an older CLI that `supabase stack list` cannot decode get their own section: their branch comes from `state.json`, the same rules apply, a stack with running Docker containers is kept, and a stale one is deleted as a folder, because the CLI cannot read it. A stack that fails to go is named, and the command exits with code 1.
+It keeps stacks without a recorded branch and prints the reason for every stack it keeps. With `--yes` it runs `supabase stack destroy --stack <id> --yes` for each stale stack. Stacks written by an older CLI that `supabase stack list` cannot decode get their own section: their branch comes from `state.json`, the same rules apply, a stack with running Docker containers is kept, and a stale one is deleted as a folder, because the CLI cannot read it. A stack that fails to go is named, and the command exits with code 1.
 
 ## Docker while other sessions work in parallel
 

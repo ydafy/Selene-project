@@ -18,7 +18,7 @@ A package below `1.0.0` can break on a minor. Treat its minor like a major.
 ## Follow the cadence
 
 - **Weekly, automatic.** The `Dependency audit` workflow (`.github/workflows/dependency-audit.yml`) runs `bun audit --audit-level=high` every Sunday. It fails on high or critical vulnerabilities.
-- **Monthly, by hand.** Apply the report with "Run the dependency routine" below. It owns the steps for the in-range updates, the Expo-pinned fixes, and the majors. `bun outdated --filter @selene/frontend` and `bun outdated --filter admin-web` list the same packages without the report. Check Node and Bun too ("Keep Node and Bun current"), and update Docker Desktop ("Keep the Supabase CLI and Docker current"). The monthly routine in `docs/maintenance.md` runs these steps with you.
+- **Monthly, by hand.** Apply the report with "Run the dependency routine" below. It owns the steps for the in-range updates, the Expo-pinned fixes, and the majors. `bun outdated --filter @selene/frontend` and `bun outdated --filter admin-web` list the same packages without the report. Check Node and Bun too ("Keep Node and Bun current"), and update Docker Desktop ("Keep the Supabase CLI and Docker current"). The monthly routine in `docs/maintenance.md` checks Node, Bun, the Supabase CLI, and Docker with you ("G. Slow-moving risks"). It does not apply package updates.
 - **Expo SDK, 4 to 8 weeks after a release.** Upgrade one SDK at a time, in its own worktree. Merge to `main` only when the whole upgrade passes. Follow `odd/tasks/expo-sdk-upgrade.md` and run its device checklist (L12, updated by L21) on a new development build.
 
 **The weekly report does the looking for you.** The `Dependency report` workflow (`.github/workflows/dependency-report.yml`) runs every Sunday after the audit. It runs `bun scripts/ci/dependency-report.ts` and writes the result into one open issue, **Reporte de dependencias**, then comments a one-line summary so you get an email. The report lists safe updates, majors with changelog links, majors held back on purpose with the reason, the Expo SDK status, packages off the SDK, Expo-pinned packages with a newer major (they move with the SDK upgrade, not one by one; the pin list is `apps/frontend/node_modules/expo/bundledNativeModules.json`), the Node and Bun runtimes, the Supabase CLI, the Stripe API version against the pinned SDK, the GitHub Actions pins, and the audit. It never opens pull requests. Run the script locally for the same report, or start the workflow from the **Actions** tab.
@@ -155,7 +155,7 @@ The Supabase CLI and Docker Desktop run the local stack that every SQL, Edge Fun
 
 ### Supabase CLI
 
-The source of truth is the `version:` of the Supabase setup-cli step in `.github/workflows/ci.yml` (job `db-test`). `.github/workflows/deploy-staging.yml` pins the same version. Your machine runs the same version, installed with Scoop. Check it with `supabase --version`. Run `scoop hold supabase` once, so `scoop update *` never moves the CLI to a new major behind your back.
+The source of truth is the `version:` of the Supabase setup-cli step in `.github/workflows/ci.yml` (job `db-test`). `.github/workflows/deploy-staging.yml` and `.github/workflows/verify-harnesses-weekly.yml` pin the same version. Your machine runs the same version, installed with Scoop. Check it with `supabase --version`. Run `scoop hold supabase` once, so `scoop update *` never moves the CLI to a new major behind your back.
 
 The weekly report's **Supabase CLI** section compares the pin with the latest release on npm. It flags a release once it is 3 days old, links its release notes, and marks a new major. It fails when no setup-cli step pins an exact version, or when two steps pin different ones.
 
@@ -164,7 +164,7 @@ To change the CLI version:
 1. Read the release notes. For a major, also read the migration guide the notes link, and do the upgrade in its own worktree and commit.
 2. Search the repository for every command and flag the notes change: `git grep -n "supabase "`. Fix the scripts and docs in the same commit.
 3. For a major, run `supabase stop` in every worktree first. A major can rename the local containers, and the old stack would keep running beside the new one.
-4. Change the `version:` in `.github/workflows/ci.yml` and `.github/workflows/deploy-staging.yml`.
+4. Change the `version:` in every setup-cli step: `git grep -n "supabase/setup-cli" .github` lists them (`.github/workflows/ci.yml`, `.github/workflows/deploy-staging.yml`, and `.github/workflows/verify-harnesses-weekly.yml` today).
 5. Install the same version locally: `scoop unhold supabase`, `scoop update supabase`, `scoop hold supabase`. If the latest release is newer than the one you pinned, run `scoop uninstall supabase` and `scoop install supabase@<version>` instead.
 6. Run `supabase start`, `supabase db reset` and `bun run test:db`. CI's `db-test` job proves the pin on the pull request.
 

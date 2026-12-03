@@ -544,11 +544,11 @@ function cleanStaleStacks(apply: boolean) {
 
   const problems: string[] = [];
   for (const { stack } of plan.stale) {
-    const destroy = ['stack', 'destroy', '--stack-id', stack.id, '--yes'];
+    const destroy = ['stack', 'destroy', '--stack', stack.id, '--yes'];
     const destroyed = run(['supabase', ...destroy]);
     if (!destroyed.ok)
       problems.push(
-        `supabase stack destroy --stack-id ${stack.id}: ${destroyed.err || destroyed.out}`,
+        `supabase stack destroy --stack ${stack.id}: ${destroyed.err || destroyed.out}`,
       );
   }
   for (const { stack } of plan.undecodableStale) {
@@ -809,7 +809,7 @@ async function finishLeftover(target: string) {
     const containers = run(['docker', 'ps', '-q', '--filter', filter]);
     const problem =
       !containers.ok || containers.out !== ''
-        ? `${dir} may still have running containers: run supabase stack destroy --stack-id ${basename(dir)} --yes`
+        ? `${dir} may still have running containers: run supabase stack destroy --stack ${basename(dir)} --yes`
         : removeDir(dir);
     if (problem) problems.push(problem);
   }
