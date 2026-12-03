@@ -4,12 +4,24 @@
 // changes a critical path without a stamp for the pushed diff, because the
 // rule "run the CLI before a critical pull request" alone was skipped (#808).
 //
+// When a stamp exists for an earlier commit of the branch, the review covers
+// only the commits since that stamp's head (`--base-commit`), and the stamp
+// counts the round, so the CLI round cap in docs/worktrees.md shows up.
+//
 // Usage:
-//   bun run review:local           review HEAD against origin/main and stamp it
+//   bun run review:local           review HEAD and stamp it (incremental when it can)
+//   bun run review:local --full    review HEAD against origin/main and stamp it
 //   bun scripts/dev/review-local.ts --pre-push   check Git's pushed refs (stdin)
 // CODERABBIT_CLI_SKIP="<reason>" skips the pre-push check and prints the reason.
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import {
@@ -52,7 +64,11 @@ const BYPASS = [
 // newer critical files as the branch's.
 const STALE_BASE =
   'The paths come from a comparison with origin/main; if it is behind, run `git fetch origin main` and push again.';
-const USAGE = 'usage: bun scripts/dev/review-local.ts [--pre-push]';
+const USAGE = 'usage: bun scripts/dev/review-local.ts [--pre-push | --full]';
+// From this round on, review:local points to the CLI round cap.
+const ROUND_CAP_FROM = 3;
+const ROUND_CAP = (round: number) =>
+  `${PREFIX} this is CLI round ${round} of this branch; past round 2 the round cap applies (docs/worktrees.md, "Merge while other sessions work in parallel", step 1)`;
 
 // Hooks export GIT_DIR and friends (#775): git must use the repository at cwd.
 const GIT_ENV = withoutGitVariables();
@@ -70,6 +86,13 @@ function git(cwd: string, args: string[]): string {
   return run.stdout.toString().trim();
 }
 
+function gitLines(cwd: string, args: string[]): string[] {
+  return git(cwd, args)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -78,9 +101,77 @@ function fingerprintOf(cwd: string, sha: string): string {
   return patchIdAt(cwd, BASE, sha, reviewExcludesAt(cwd, BASE));
 }
 
-function stampPath(cwd: string, fingerprint: string): string {
+function stampDir(cwd: string): string {
   const common = resolve(cwd, git(cwd, ['rev-parse', '--git-common-dir']));
-  return join(common, 'coderabbit-cli', `${fingerprint}.json`);
+  return join(common, 'coderabbit-cli');
+}
+
+function stampPath(cwd: string, fingerprint: string): string {
+  return join(stampDir(cwd), `${fingerprint}.json`);
+}
+
+// A stamp counts only when it parses and names the fingerprint it is filed
+// under: a truncated or foreign file does not let a push through (#809).
+// Both hasStamp and priorStamp read stamps through this check.
+type Stamp = { fingerprint: string; head?: unknown; round?: unknown };
+
+function validStamp(path: string, fingerprint: string): Stamp | undefined {
+  if (!existsSync(path)) return undefined;
+  try {
+    const stamp = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+    return !!stamp &&
+      typeof stamp === 'object' &&
+      (stamp as { fingerprint?: unknown }).fingerprint === fingerprint
+      ? (stamp as Stamp)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function hasStamp(cwd: string, fingerprint: string): boolean {
+  return validStamp(stampPath(cwd, fingerprint), fingerprint) !== undefined;
+}
+
+type PriorStamp = { head: string; round: number; distance: number };
+
+// The stamp of a commit of this branch with the fewest commits to HEAD: its
+// head is HEAD or an ancestor of HEAD and not of origin/main, which is the
+// set `git rev-list HEAD ^origin/main` lists (one spawn instead of two
+// `merge-base --is-ancestor` per stamp). A stamp for HEAD itself (origin/main
+// moved and changed the fingerprint) counts for the round, and review() runs
+// the full review instead of a review of zero commits. On equal distance the
+// higher round wins, so readdir order does not change the round. A stamp
+// counts only when validStamp accepts it for its file name: a truncated,
+// foreign or hand-made file is neither a base nor a round. Stamps with no
+// head are skipped, and those written before `round` existed count as
+// round 1.
+function priorStamp(cwd: string, head: string): PriorStamp | undefined {
+  const dir = stampDir(cwd);
+  if (!existsSync(dir)) return undefined;
+  const branch = new Set(gitLines(cwd, ['rev-list', head, `^${BASE}`]));
+  let best: PriorStamp | undefined;
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue;
+    const stamp = validStamp(join(dir, name), name.slice(0, -'.json'.length));
+    if (!stamp) continue;
+    const { head: stampHead, round } = stamp;
+    if (typeof stampHead !== 'string' || !branch.has(stampHead)) continue;
+    const distance =
+      stampHead === head
+        ? 0
+        : Number(git(cwd, ['rev-list', '--count', `${stampHead}..${head}`]));
+    const stampRound =
+      Number.isInteger(round) && (round as number) > 0 ? (round as number) : 1;
+    if (
+      best &&
+      (best.distance < distance ||
+        (best.distance === distance && best.round >= stampRound))
+    )
+      continue;
+    best = { head: stampHead, round: stampRound, distance };
+  }
+  return best;
 }
 
 type Finding = {
@@ -125,7 +216,7 @@ function formatFinding(finding: Finding): string {
   return `[${finding.severity ?? 'unknown'}] ${finding.fileName ?? '?'}${lines} ${finding.title ?? ''}`.trimEnd();
 }
 
-function review(deps: Deps): number {
+function review(deps: Deps, full: boolean): number {
   const { cwd, out, err } = deps;
   if (git(cwd, ['status', '--porcelain', '--untracked-files=no']) !== '') {
     err(
@@ -140,19 +231,51 @@ function review(deps: Deps): number {
     return 0;
   }
   const stamp = stampPath(cwd, fingerprint);
-  if (existsSync(stamp)) {
+  // --full reviews again and overwrites the stamp (atomically, below).
+  if (!full && hasStamp(cwd, fingerprint)) {
     out(
       `${PREFIX} the diff of ${head} (${fingerprint}) already has a CodeRabbit CLI review`,
     );
     return 0;
   }
 
+  const prior = priorStamp(cwd, head);
+  const round = prior ? prior.round + 1 : 1;
+  const merges = prior
+    ? gitLines(cwd, ['rev-list', '--merges', `${prior.head}..${head}`])
+    : [];
+  const baseCommit =
+    prior && prior.head !== head && merges.length === 0 && !full
+      ? prior.head
+      : undefined;
+  if (baseCommit !== undefined)
+    out(
+      `${PREFIX} incremental review (round ${round}) of the commits since ${baseCommit}`,
+    );
+  else
+    out(
+      `${PREFIX} full review (round ${round}): ${
+        full
+          ? '--full was passed'
+          : !prior
+            ? 'no usable stamp from an earlier commit of this branch'
+            : prior.head === head
+              ? 'the fingerprint changed but HEAD did not (base moved)'
+              : `merge commit since ${prior.head}`
+      }`,
+    );
+  if (round >= ROUND_CAP_FROM) out(ROUND_CAP(round));
+  const args =
+    baseCommit === undefined
+      ? CLI_ARGS
+      : ['review', '--agent', '--committed', '--base-commit', baseCommit];
+
   out(
-    `${PREFIX} running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fingerprint})`,
+    `${PREFIX} running coderabbit ${args.join(' ')} on ${head} (${fingerprint})`,
   );
   let result: CliResult;
   try {
-    result = deps.runCli(CLI_ARGS, cwd);
+    result = deps.runCli(args, cwd);
   } catch (error) {
     err(`${PREFIX} coderabbit could not start (${message(error)})`);
     BYPASS.forEach((line) => err(line));
@@ -197,19 +320,26 @@ function review(deps: Deps): number {
     return 1;
   }
   mkdirSync(join(stamp, '..'), { recursive: true });
+  // Write and rename, so an interrupted write never leaves a partial stamp
+  // (#809). The temporary name does not end in .json, so priorStamp skips it.
+  const partial = `${stamp}.${process.pid}.tmp`;
   writeFileSync(
-    stamp,
+    partial,
     `${JSON.stringify(
       {
         fingerprint,
         findings: findings.length,
         reviewedAt: (deps.now?.() ?? new Date()).toISOString(),
         head,
+        mode: baseCommit === undefined ? 'full' : 'incremental',
+        ...(baseCommit === undefined ? {} : { baseCommit }),
+        round,
       },
       null,
       2,
     )}\n`,
   );
+  renameSync(partial, stamp);
   out(`${PREFIX} stamp written for ${fingerprint}`);
   return 0;
 }
@@ -238,7 +368,7 @@ function prePush(deps: Deps): number {
         out(`${PREFIX} ${branch}: nothing for CodeRabbit to review`);
         continue;
       }
-      if (existsSync(stampPath(cwd, fingerprint))) {
+      if (hasStamp(cwd, fingerprint)) {
         out(
           `${PREFIX} ${branch}: CodeRabbit CLI reviewed this diff (${fingerprint})`,
         );
@@ -266,12 +396,13 @@ function prePush(deps: Deps): number {
 
 export function main(argv: string[], deps: Deps): number {
   if (argv.length === 1 && argv[0] === '--pre-push') return prePush(deps);
-  if (argv.length > 0) {
+  const full = argv.length === 1 && argv[0] === '--full';
+  if (argv.length > 0 && !full) {
     deps.err(USAGE);
     return 2;
   }
   try {
-    return review(deps);
+    return review(deps, full);
   } catch (error) {
     deps.err(`${PREFIX} ${message(error)}`);
     return 1;
