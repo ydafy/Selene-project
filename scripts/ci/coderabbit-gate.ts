@@ -43,6 +43,10 @@ export const CRITICAL_PATHS = [
   'bunfig.toml',
   'scripts/ci/**',
   'scripts/guards/**',
+  // The pre-push guard .husky/pre-push runs, and the Git environment the hook
+  // scripts and this gate use: a change to them can weaken a control (#821).
+  'scripts/dev/review-local.ts',
+  'scripts/dev/git-env.ts',
 ];
 
 const LABEL = 'coderabbit';

@@ -209,6 +209,10 @@ describe('critical paths (S1)', () => {
       'bunfig.toml',
       'scripts/ci/check-commit-msg.ts',
       'scripts/guards/script-paths.ts',
+      // The pre-push guard .husky/pre-push runs, and the Git environment the
+      // hook scripts and the gate use (#821).
+      'scripts/dev/review-local.ts',
+      'scripts/dev/git-env.ts',
     ],
   };
   const notCritical = [
@@ -220,6 +224,8 @@ describe('critical paths (S1)', () => {
     'docs/specs/auth.md',
     'design/system.html',
     '.agents/skills/zod/SKILL.md',
+    'scripts/dev/issue-new.ts',
+    'scripts/dev/review-local.test.ts',
   ];
 
   for (const [category, paths] of Object.entries(critical)) {
