@@ -25,12 +25,15 @@ BEGIN
     WHERE shipment_id = p_shipment_id;
   IF v_operation.source = 'preparing_timeout'
      AND (
-       (v_operation.carrier_cancellation_outcome IS DISTINCT FROM 'accepted'
-        AND v_operation.review_resolution IS DISTINCT FROM 'refund_approved')
+       (NOT EXISTS (SELECT 1 FROM public.shipment_carrier_cancellations
+          WHERE shipment_id = p_shipment_id AND outcome = 'accepted')
+        AND NOT EXISTS (SELECT 1 FROM public.shipment_cancellation_reviews
+          WHERE shipment_id = p_shipment_id AND resolution = 'refund_approved'))
        -- Resolutions are final: an operation marked for review needs the approval even when
        -- the outcome is accepted, so a live token cannot refund while pending or after closing.
-       OR (v_operation.review_required_at IS NOT NULL
-           AND v_operation.review_resolution IS DISTINCT FROM 'refund_approved')
+       -- Every review of the operation must be approved, however many there are.
+       OR EXISTS (SELECT 1 FROM public.shipment_cancellation_reviews
+          WHERE shipment_id = p_shipment_id AND resolution IS DISTINCT FROM 'refund_approved')
      ) THEN
     RAISE EXCEPTION 'CARRIER_CANCELLATION_NOT_CONFIRMED';
   END IF;
