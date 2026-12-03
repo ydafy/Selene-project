@@ -197,6 +197,11 @@ update public.shipment_cancellation_operations o
 set late_carrier_activity_at = now() - v.ago, late_carrier_activity_event_type = 'in_transit'
 from (values (12111, interval '2 hours'), (12114, interval '1 hour')) v(n, ago)
 where o.shipment_id = pg_temp.mu(v.n);
+-- The acknowledgement reads shipment_late_carrier_activities, which fn_record_tracking_event
+-- fills with the same values while both copies exist (#648).
+insert into public.shipment_late_carrier_activities (shipment_id, first_activity_at, event_type)
+select shipment_id, late_carrier_activity_at, late_carrier_activity_event_type
+from public.shipment_cancellation_operations where shipment_id in (pg_temp.mu(12111), pg_temp.mu(12114));
 
 create function pg_temp.ack(p_ship integer, p_admin uuid, p_note text) returns jsonb language sql as $$
   select public.fn_acknowledge_shipment_late_carrier_activity(pg_temp.mu(p_ship), p_admin, p_note)
