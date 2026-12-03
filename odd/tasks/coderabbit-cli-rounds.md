@@ -30,11 +30,14 @@ On #818 an agent needed four CodeRabbit CLI rounds for a small change: the round
 - T1 [S1, S2] docs-only round cap for CLI rounds, plus a decision-log entry. Route: inline. Commit: 21a1be90.
 - T2 [S3-S7] incremental review in `scripts/dev/review-local.ts` with tests and docs. Route: gentle-ai-worker (context backstop). Control change: own commit and a native review. Commit: 922be537 (RED observed by the parent: 15 fail on the old code, 27 pass).
 - T3 [S8] #809: atomic stamp write and a cross-worktree test. Route: the same worker, after T2. Commit: 7364cf8d (RED: 3 fail before the fix; the cross-worktree pin fails with `--git-dir`).
-- T4 [S9] #789: copy the useful facts from CodeRabbit's skills into our docs; no skill is adopted. Route: inline, after T3. Commit: pending.
+- T4 [S9] #789: copy the useful facts from CodeRabbit's skills into our docs; no skill is adopted. Route: inline, after T3. Commit: 3f4bcb00.
+- T5 [S5] native review advisories (round kept when the base moves; ties pick the higher round). Route: the same worker. Commit: 38bb8958 (RED: 2 fail before the fix).
+- T6 [S9] CodeRabbit learnings line in `docs/worktrees.md`, from the #648 session's feedback (L5). Route: inline. Commit: this docs commit.
 
 ## Log
 
 - L1 (2026-12-03, maintainer, choosing between options): "1 y 2 ahora". Option 1 was "Extiendo el tope de 2 rondas a la CLI en docs (PR chico)". Option 2 was "review incremental en review-local.ts y el pre-push (toca un control: commit propio y review nativa)".
 - L2 (maintainer, earlier in the session): "si se me hizo ecesivo que te gastaras 4 revisiones del cli en un cambio entre comillas facil".
 - L4 (2026-12-03, maintainer): "aprovecha y lee los issues y a intentar meterlos de una vez aqui. Los que toquen coderabbit". #809 joins this branch. The gate findings (#786, #781, #779) are on `ci/coderabbit-gate-followups`.
+- L5 (2026-12-03, the #648 session, at the maintainer's request): CLI runs are not deterministic (the same diff gave 2 findings, then 7), a docs-only fix costs a full run, and the same finding came back from native review, the CLI and the pull request. Its proposal to exempt docs-only changes from the stamp is not adopted: AGENTS.md and the security rules are Markdown too, and the incremental review makes such a run small.
 - L3 (evidence): `coderabbit review --help` lists `--base-commit <commit>   Git base commit on current branch for comparison` and `--agent --gate major`. CodeRabbit's pull request reviews are incremental by default (https://docs.coderabbit.ai/configuration/guides/reduce-noise). The cap today is in `docs/worktrees.md` step 1 and covers only pull request reviews.
