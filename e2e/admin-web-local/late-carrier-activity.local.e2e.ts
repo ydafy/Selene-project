@@ -7,8 +7,9 @@
 //   bun run test:e2e:local
 //
 // Expects the seeded local database (`supabase db reset`). afterAll removes the
-// tracking events, notifications and audit rows, also when the test fails. The refund
-// and the carrier cancellation are history that is never deleted, so the operation,
+// tracking events, notifications and audit rows, also when the test fails. The refund,
+// the carrier cancellation and the late carrier activity are history that is never
+// deleted, so the operation,
 // its shipment and its order stay until the next `supabase db reset` (see
 // deleteCancellationOperations). The ids differ from the other specs' so the kept rows
 // never block them.
@@ -263,6 +264,26 @@ test('admin sees carrier activity after the refund started and marks it reviewed
   void late_carrier_activity_acknowledged_by;
   void late_carrier_activity_acknowledged_note;
   expect(unchanged).toEqual(operationBefore);
+  // While both copies exist (#648), the late activity row holds the same values.
+  const activities = ownerQuery<Record<string, unknown>>(
+    stack,
+    `SELECT a.first_activity_at = o.late_carrier_activity_at AS same_at,
+            a.event_type = o.late_carrier_activity_event_type AS same_type,
+            a.acknowledged_at = o.late_carrier_activity_acknowledged_at AS same_ack_at,
+            a.acknowledged_by, a.acknowledged_note
+       FROM public.shipment_late_carrier_activities a
+       JOIN public.shipment_cancellation_operations o ON o.shipment_id = a.shipment_id
+      WHERE a.shipment_id = ${sqlText(shipmentId)}`,
+  );
+  expect(activities).toEqual([
+    {
+      same_at: true,
+      same_type: true,
+      same_ack_at: true,
+      acknowledged_by: adminId,
+      acknowledged_note: note,
+    },
+  ]);
 
   const shipment = await ok(
     db.from('shipments').select('status').eq('id', shipmentId).single(),

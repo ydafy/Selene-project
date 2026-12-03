@@ -3,9 +3,8 @@
 -- public.shipment_late_carrier_activities holds the first carrier scan after a
 -- cancellation refund started, once per shipment, and its acknowledgement.
 -- Only the acknowledgement columns change, once; a row is never deleted and
--- the table cannot be truncated. Rows are written directly as the owner here:
--- fn_record_tracking_event and fn_acknowledge_shipment_late_carrier_activity
--- do not write this table yet.
+-- the table cannot be truncated. Rows are written directly as the owner here;
+-- shipment_late_carrier_activity_history.test.sql covers the writers.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
 select plan(24);

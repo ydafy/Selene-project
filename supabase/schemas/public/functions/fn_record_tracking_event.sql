@@ -20,6 +20,8 @@ DECLARE
   v_status public.order_status;
   v_event_id UUID;
   v_refund_started BOOLEAN;
+  v_late_at TIMESTAMPTZ;
+  v_now TIMESTAMPTZ;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN
     RAISE EXCEPTION 'UNAUTHORIZED';
@@ -69,12 +71,22 @@ BEGIN
 
   IF p_dispute_id IS NULL AND v_refund_started THEN
     -- No status change. The first scan that would have moved the shipment is recorded once on
-    -- the operation so an admin can review the package that moved.
+    -- the operation so an admin can review the package that moved. While both copies exist
+    -- (#648) it also goes to shipment_late_carrier_activities with the same values; the
+    -- operation is locked after the shipment and before its late activity row.
     IF v_status IN ('preparing', 'shipped') AND p_transition IN ('shipped', 'delivered') THEN
-      UPDATE public.shipment_cancellation_operations
-      SET late_carrier_activity_at = clock_timestamp(),
-          late_carrier_activity_event_type = p_event_type
-      WHERE shipment_id = p_shipment_id AND late_carrier_activity_at IS NULL;
+      SELECT late_carrier_activity_at INTO v_late_at
+        FROM public.shipment_cancellation_operations
+        WHERE shipment_id = p_shipment_id FOR UPDATE;
+      IF v_late_at IS NULL THEN
+        v_now := clock_timestamp();
+        UPDATE public.shipment_cancellation_operations
+        SET late_carrier_activity_at = v_now,
+            late_carrier_activity_event_type = p_event_type
+        WHERE shipment_id = p_shipment_id;
+        INSERT INTO public.shipment_late_carrier_activities (shipment_id, first_activity_at, event_type)
+        VALUES (p_shipment_id, v_now, p_event_type);
+      END IF;
     END IF;
   ELSIF p_dispute_id IS NULL AND v_status = 'preparing' AND p_transition = 'shipped' THEN
     UPDATE public.shipments
