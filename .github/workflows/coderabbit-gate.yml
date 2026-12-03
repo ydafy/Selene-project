@@ -68,8 +68,9 @@ jobs:
       github.event.check_run.app.slug == 'coderabbitai' &&
       github.event.check_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    # Room to wait for a running gate run (its own limit is 5 minutes).
-    timeout-minutes: 15
+    # The waits in `Re-run the gate` stop after 18 minutes in all; the other
+    # 2 minutes are for setup and the API calls.
+    timeout-minutes: 20
     permissions:
       actions: write
       contents: read
@@ -81,7 +82,12 @@ jobs:
       # the others; the job fails at the end. Each gh call in the loop reads
       # /dev/null, so none can consume the list of pull requests.
       # A gate run still running may have read the check runs before this review
-      # finished (#779): the job waits for it to finish, then decides.
+      # finished (#779): the job waits for it to finish, then decides. Each wait
+      # stops after 6 minutes (WAIT_EACH): a gate run's own limit is 5, plus a
+      # minute in the queue. All waits stop after 18 minutes (WAIT_ALL), room for
+      # three pull requests on one commit and inside the job's limit, so every
+      # pull request still gets a decision or an error line. A pull request
+      # whose gate run is still running then fails the job.
       - name: Re-run the gate
         env:
           GH_TOKEN: ${{ github.token }}
@@ -92,6 +98,8 @@ jobs:
           prs="$(gh api "repos/$GH_REPO/commits/$CHECK_SHA/pulls" \
             --jq '.[] | select(.state == "open") | "\(.number) \(.head.sha)"')"
           failed=0
+          wait_each="${WAIT_EACH:-360}"
+          deadline=$((SECONDS + ${WAIT_ALL:-1080}))
           while read -r pr head; do
             [[ -n "$pr" ]] || continue
             runs="repos/$GH_REPO/actions/workflows/coderabbit-gate.yml/runs?event=pull_request&head_sha=$head&per_page=1"
@@ -101,9 +109,15 @@ jobs:
               failed=1
               continue
             fi
-            if [[ -n "$running" ]]; then
-              echo "waiting for coderabbit-gate run $running of #$pr to finish"
-              gh run watch "$running" --repo "$GH_REPO" --interval 10 > /dev/null < /dev/null || true
+            left=$((deadline - SECONDS))
+            if [[ -n "$running" ]] && ((left > 0)); then
+              limit=$((left < wait_each ? left : wait_each))
+              echo "waiting up to ${limit}s for coderabbit-gate run $running of #$pr to finish"
+              if timeout "$limit" gh run watch "$running" --repo "$GH_REPO" --interval 10 > /dev/null < /dev/null; then
+                :
+              else
+                echo "watching coderabbit-gate run $running of #$pr stopped with exit code $?"
+              fi
             fi
             if ! run="$(gh api "$runs" \
               --jq '.workflow_runs[] | select(.status == "completed" and .conclusion != "success") | .id' < /dev/null)"; then

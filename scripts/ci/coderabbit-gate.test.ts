@@ -903,6 +903,8 @@ describe('the rerun-gate job', () => {
     *) echo "unexpected call: $*" >&2; return 1 ;;
   esac
 }
+# coreutils timeout would run the real gh: pass the command to the fake.
+timeout() { shift; "$@"; }
 `;
     const run = Bun.spawnSync(['bash', '-c', fake + script], {
       env: { ...process.env, CALLS: calls, GH_REPO: 'o/r', CHECK_SHA: 'abc' },
@@ -969,6 +971,8 @@ describe('the rerun-gate job', () => {
     *) echo "unexpected call: $*" >&2; return 1 ;;
   esac
 }
+# coreutils timeout cannot run a shell function: pass the command through.
+timeout() { shift; "$@"; }
 `;
     const run = Bun.spawnSync(['bash', '-c', fake + script], {
       env: { ...process.env, CALLS: calls, GH_REPO: 'o/r', CHECK_SHA: 'abc' },
@@ -1025,6 +1029,108 @@ describe('the rerun-gate job', () => {
       exitCode: 0,
       runCalls: ['gh run rerun 101 --repo o/r'],
       stderr: '',
+    });
+  });
+
+  // Two open pull requests, each with a running gate run. #2's run 102 fails
+  // while the job waits, so the job re-runs it. #1's run 101 meets `fault`
+  // (R3-002, R4-001 of the native review). `timeout` records its limit and
+  // runs the command, or stops it with 124 when `fault` is `timeout`.
+  type Fault =
+    | 'unfinished read'
+    | 'recheck read'
+    | 'watch fails'
+    | 'timeout'
+    | 'no time left';
+  function waitFault(fault: Fault) {
+    const calls = join(tempDir('coderabbit-gate-rerun-'), 'calls').replaceAll(
+      '\\',
+      '/',
+    );
+    const fake = `gh() {
+  echo "gh $*" >> "$CALLS"
+  case "$*" in
+    "api repos/o/r/commits/abc/pulls "*) printf '1 h1\\n2 h2\\n' ;;
+    *"head_sha=h1&"*'.status != "completed"'*)
+      case "$FAULT" in
+        "unfinished read") return 1 ;;
+        "recheck read") [[ -f "$CALLS.read" ]] && return 1; touch "$CALLS.read" ;;
+      esac
+      echo 101 ;;
+    *"head_sha=h1&"*'.status == "completed"'*) ;;
+    *"head_sha=h2&"*'.status != "completed"'*) [[ -f "$CALLS.102" ]] || echo 102 ;;
+    *"head_sha=h2&"*'.status == "completed"'*) [[ -f "$CALLS.102" ]] && echo 102; true ;;
+    "run watch 101 "*) [[ "$FAULT" == "watch fails" ]] && return 1; true ;;
+    "run watch 102 "*) touch "$CALLS.102" ;;
+    "run rerun 102 "*) ;;
+    *) echo "unexpected call: $*" >&2; return 1 ;;
+  esac
+}
+timeout() {
+  echo "timeout $1" >> "$CALLS"
+  [[ "$FAULT" == timeout && "$3 $4" == "run watch" && "$5" == 101 ]] && return 124
+  shift; "$@"
+}
+`;
+    const run = Bun.spawnSync(['bash', '-c', fake + script], {
+      env: {
+        ...process.env,
+        CALLS: calls,
+        FAULT: fault,
+        GH_REPO: 'o/r',
+        CHECK_SHA: 'abc',
+        ...(fault === 'no time left' ? { WAIT_ALL: '0' } : {}),
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    return {
+      exitCode: run.exitCode,
+      calls: readFileSync(calls, 'utf8')
+        .split('\n')
+        .filter((call) => /^(gh run|timeout)/.test(call)),
+      errors: run.stdout
+        .toString()
+        .split('\n')
+        .filter((line) => line.startsWith('::error::')),
+    };
+  }
+  const STILL_RUNNING =
+    '::error::coderabbit-gate run 101 of #1 is still running; re-run it when it finishes';
+  const READ_FAILED = '::error::reading the coderabbit-gate runs of #1 failed';
+  const SECOND = [
+    'timeout 360',
+    'gh run watch 102 --repo o/r --interval 10',
+    'gh run rerun 102 --repo o/r',
+  ];
+  const WATCH_101 = [
+    'timeout 360',
+    'gh run watch 101 --repo o/r --interval 10',
+  ];
+
+  for (const [fault, calls, error] of [
+    ['unfinished read', [], READ_FAILED],
+    ['recheck read', WATCH_101, READ_FAILED],
+    ['watch fails', WATCH_101, STILL_RUNNING],
+    ['timeout', ['timeout 360'], STILL_RUNNING],
+  ] as [Fault, string[], string][]) {
+    it(`fails the job on a ${fault} for one pull request and goes on to the next`, () => {
+      expect(waitFault(fault)).toEqual({
+        exitCode: 1,
+        calls: [...calls, ...SECOND],
+        errors: [error],
+      });
+    });
+  }
+
+  it('stops waiting once the time for all waits is spent, with an error for each pull request', () => {
+    expect(waitFault('no time left')).toEqual({
+      exitCode: 1,
+      calls: [],
+      errors: [
+        STILL_RUNNING,
+        '::error::coderabbit-gate run 102 of #2 is still running; re-run it when it finishes',
+      ],
     });
   });
 
