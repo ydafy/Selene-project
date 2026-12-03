@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { patchIdAt, reviewExcludesAt } from '../ci/coderabbit-gate';
+import { scratchGit } from './git-env';
 import { main, type CliResult, type Deps } from './review-local';
 
 // source-text: reads only the stamp files main() writes; their JSON is the contract S1 defines.
@@ -21,12 +22,6 @@ import { main, type CliResult, type Deps } from './review-local';
 const GIT_TIMEOUT_MS = 30_000;
 const it = (name: string, fn: () => void | Promise<void>) =>
   bunIt(name, fn, GIT_TIMEOUT_MS);
-
-// Hooks export GIT_DIR and friends, and `bun test` runs inside the pre-push
-// hook (#775): git here must use the throwaway repository.
-const ENV: Record<string, string> = {};
-for (const [key, value] of Object.entries(process.env))
-  if (value !== undefined && !key.startsWith('GIT_')) ENV[key] = value;
 
 const ZERO = '0000000000000000000000000000000000000000';
 const STALE_BASE =
@@ -44,26 +39,7 @@ afterEach(() => {
 });
 
 function git(cwd: string, ...args: string[]) {
-  const run = Bun.spawnSync(
-    [
-      'git',
-      '-c',
-      'user.name=Test',
-      '-c',
-      'user.email=test@example.com',
-      '-c',
-      'commit.gpgsign=false',
-      '-c',
-      'core.autocrlf=false',
-      '-c',
-      `core.hooksPath=${join(cwd, '.no-hooks')}`,
-      ...args,
-    ],
-    { cwd, env: ENV, stdout: 'pipe', stderr: 'pipe' },
-  );
-  if (run.exitCode !== 0)
-    throw new Error(`git ${args.join(' ')}: ${run.stderr.toString()}`);
-  return run.stdout.toString().trim();
+  return scratchGit(cwd, args).trim();
 }
 
 function commit(cwd: string, files: Record<string, string>) {

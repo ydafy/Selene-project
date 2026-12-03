@@ -18,6 +18,7 @@ import {
   patchIdAt,
   reviewExcludesAt,
 } from '../ci/coderabbit-gate';
+import { withoutGitVariables } from './git-env';
 
 export type CliResult = { exitCode: number; stdout: string; stderr: string };
 
@@ -54,9 +55,7 @@ const STALE_BASE =
 const USAGE = 'usage: bun scripts/dev/review-local.ts [--pre-push]';
 
 // Hooks export GIT_DIR and friends (#775): git must use the repository at cwd.
-const GIT_ENV: Record<string, string> = {};
-for (const [key, value] of Object.entries(process.env))
-  if (value !== undefined && !key.startsWith('GIT_')) GIT_ENV[key] = value;
+const GIT_ENV = withoutGitVariables();
 
 function git(cwd: string, args: string[]): string {
   const run = Bun.spawnSync(['git', ...args], {
