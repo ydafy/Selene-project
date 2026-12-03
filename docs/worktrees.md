@@ -58,7 +58,7 @@ bun run worktree:clean --stale-stacks --yes  # destroys the stale ones
 
 Run it from the main checkout when no worktree is ready to remove; `worktree:clean <folder name>` runs the same pass. It reads `supabase stack list` and only considers stacks of this repository: projects whose root is the main checkout or a folder under `<main checkout>-worktrees` (for example `C:/dev/School-portal-worktrees`). Stacks of other projects on the same machine are never listed. It checks each stack in this order and stops at the first rule that applies:
 
-1. The stack of the branch a worktree (or the main checkout) has checked out now: kept.
+1. The stack of the branch a worktree (or the main checkout) has checked out now: kept, unless that worktree's folder is gone.
 2. A running stack: kept ("running: stop it first"). A stack runs when the CLI reports its owner as `reachable` or `docker ps` shows a container with its `com.supabase.stack` label. When Docker does not answer, every stack counts as running.
 3. Its worktree folder no longer exists: stale, whatever its branch.
 4. No recorded branch: kept.

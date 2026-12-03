@@ -13,12 +13,12 @@ Read the open issues and the draft Security Advisories related to the work, and 
 ```bash
 gh issue view <N> -R ydafy/Selene-project --comments
 gh api --paginate repos/ydafy/Selene-project/issues/<N>/timeline --jq '.[] | select(.event == "cross-referenced") | .source.issue.number'
-gh issue list -R ydafy/Selene-project --label area:<area>
-gh issue list -R ydafy/Selene-project --search "<file, script, or command>"
+gh issue list -R ydafy/Selene-project --label area:<area> --limit 200
+gh issue list -R ydafy/Selene-project --search "<file, script, or command>" --limit 200
 gh api repos/ydafy/Selene-project/security-advisories
 ```
 
-Pass `-R ydafy/Selene-project`: without it, `gh` can resolve another repository and return its issues.
+Pass `-R ydafy/Selene-project`: without it, `gh` can resolve another repository and return its issues. Pass `--limit`: `gh issue list` stops at 30 issues by default and does not say it cut the list.
 
 When an open issue changes the same code as your work, propose bundling it in the same branch, with the reason and its rough size; the maintainer decides. A fix that would turn into a dangerous one once your change lands (for example a warning in code you are about to automate) is a strong candidate. Do not bundle an issue only because it is in the same area.
 

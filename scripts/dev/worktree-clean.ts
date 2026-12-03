@@ -208,7 +208,9 @@ export function planStaleStacks(input: StaleInput): StalePlan {
       (wt) =>
         wt.branch !== null &&
         wt.branch === stack.branch &&
-        samePath(wt.path, stack.projectRoot),
+        samePath(wt.path, stack.projectRoot) &&
+        // git lists a deleted worktree folder until it is pruned
+        input.folderExists(wt.path),
     );
     if (current)
       return { stale: false, reason: `current branch of ${current.path}` };

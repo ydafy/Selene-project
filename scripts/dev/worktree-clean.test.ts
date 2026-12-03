@@ -401,6 +401,25 @@ describe('planStaleStacks', () => {
     ]);
   });
 
+  it('does not protect the stack of a listed worktree whose folder is gone', () => {
+    // git still lists a worktree whose folder was deleted until it is pruned.
+    const prunable = 'C:/dev/School-portal-worktrees/deleted';
+    const result = planStaleStacks({
+      mainRoot: MAIN,
+      worktrees: [
+        ...parseWorktrees(PORCELAIN),
+        { path: prunable, head: 'ddd', branch: 'feat/wip' },
+      ],
+      stacks: [listed('prunable', DELETED, 'feat/wip')],
+      undecodable: [],
+      folderExists: (path) => !samePath(path, DELETED),
+      branchState: (branch) => branches[branch] ?? 'missing',
+    });
+    expect(result.stale.map((d) => [d.stack.id, d.reason])).toEqual([
+      ['prunable', 'worktree folder deleted'],
+    ]);
+  });
+
   it('protects a detached worktree only through the branch rules', () => {
     const spike = 'C:/dev/School-portal-worktrees/spike';
     const result = plan([listed('spike-old', spike, 'fix/old')]);
