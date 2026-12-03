@@ -337,6 +337,14 @@ update public.shipment_cancellation_operations o set review_required_at = now() 
 from (values (8101, interval '1 hour'), (8102, interval '3 hours'), (8113, interval '2 hours'),
   (8115, interval '30 minutes'), (8116, interval '2 hours')) v(n, ago)
 where o.shipment_id = pg_temp.mu(v.n);
+-- The list reads the review records (#648, P17); their guard refuses moving required_at,
+-- so it is off for this backdating only.
+alter table public.shipment_cancellation_reviews disable trigger trg_shipment_cancellation_reviews_final;
+update public.shipment_cancellation_reviews r set required_at = now() - v.ago
+from (values (8101, interval '1 hour'), (8102, interval '3 hours'), (8113, interval '2 hours'),
+  (8115, interval '30 minutes'), (8116, interval '2 hours')) v(n, ago)
+where r.shipment_id = pg_temp.mu(v.n) and r.resolution is null;
+alter table public.shipment_cancellation_reviews enable trigger trg_shipment_cancellation_reviews_final;
 update public.shipments set tracking_number = 'TRK8102', carrier = 'dhl' where id = pg_temp.mu(8102);
 select is(
   (select array_agg(l.shipment_id) from public.fn_list_shipment_cancellation_reviews() l where l.seller_id = pg_temp.mu(8001)),
