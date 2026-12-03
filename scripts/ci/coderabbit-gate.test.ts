@@ -1027,6 +1027,70 @@ describe('the rerun-gate job', () => {
       stderr: '',
     });
   });
+
+  // The step's jq filters, run with the real jq on saved API responses (#781).
+  // `gh api --jq` prints strings raw, as `jq -r` does. Without jq the tests
+  // skip locally and fail in CI, whose ubuntu runners ship it.
+  describe('jq filters', () => {
+    const JQ = Bun.which('jq');
+    const skip = !JQ && !process.env.CI;
+    const quoted = [...(script ?? '').matchAll(/'([^']*)'/g)].map(
+      ([, text]) => text,
+    );
+    const filter = (start: string) =>
+      quoted.find((text) => text.startsWith(start));
+    const OPEN = filter('.[] | select(.state == "open")');
+    const UNFINISHED = filter(
+      '.workflow_runs[] | select(.status != "completed")',
+    );
+    const FAILED = filter(
+      '.workflow_runs[] | select(.status == "completed" and .conclusion != "success")',
+    );
+    function jq(text: string | undefined, fixture: string): string[] {
+      if (!JQ)
+        throw new Error(
+          'jq is not on PATH: the rerun-gate jq filter tests need it in CI',
+        );
+      if (text === undefined)
+        throw new Error('the filter is not in coderabbit-gate.yml');
+      const run = Bun.spawnSync(
+        [
+          JQ,
+          '-r',
+          text,
+          join(import.meta.dir, 'fixtures', 'coderabbit-gate', fixture),
+        ],
+        { stdout: 'pipe', stderr: 'pipe' },
+      );
+      expect(run.stderr.toString()).toBe('');
+      expect(run.exitCode).toBe(0);
+      return run.stdout.toString().split(/\r?\n/).filter(Boolean);
+    }
+
+    it('finds every filter in the workflow', () => {
+      expect({ OPEN, UNFINISHED, FAILED }).toEqual({
+        OPEN: '.[] | select(.state == "open") | "\\(.number) \\(.head.sha)"',
+        UNFINISHED: '.workflow_runs[] | select(.status != "completed") | .id',
+        FAILED:
+          '.workflow_runs[] | select(.status == "completed" and .conclusion != "success") | .id',
+      });
+    });
+
+    it.skipIf(skip)('lists the open pull requests with their heads', () => {
+      expect(jq(OPEN, 'commit-pulls.json')).toEqual([
+        `11 ${'1'.repeat(40)}`,
+        `13 ${'3'.repeat(40)}`,
+      ]);
+    });
+
+    it.skipIf(skip)('picks the gate runs still queued or running', () => {
+      expect(jq(UNFINISHED, 'gate-runs.json')).toEqual(['201', '202']);
+    });
+
+    it.skipIf(skip)('picks the completed gate runs that did not pass', () => {
+      expect(jq(FAILED, 'gate-runs.json')).toEqual(['203', '205', '206']);
+    });
+  });
 });
 
 // Findings of CodeRabbit's review of #776 (odd/tasks/coderabbit-critical-gate.md, L13).
