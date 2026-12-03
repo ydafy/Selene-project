@@ -4,12 +4,23 @@
 // changes a critical path without a stamp for the pushed diff, because the
 // rule "run the CLI before a critical pull request" alone was skipped (#808).
 //
+// When a stamp exists for an earlier commit of the branch, the review covers
+// only the commits since that stamp's head (`--base-commit`), and the stamp
+// counts the round, so the CLI round cap in docs/worktrees.md shows up.
+//
 // Usage:
-//   bun run review:local           review HEAD against origin/main and stamp it
+//   bun run review:local           review HEAD and stamp it (incremental when it can)
+//   bun run review:local --full    review HEAD against origin/main and stamp it
 //   bun scripts/dev/review-local.ts --pre-push   check Git's pushed refs (stdin)
 // CODERABBIT_CLI_SKIP="<reason>" skips the pre-push check and prints the reason.
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import {
@@ -52,7 +63,11 @@ const BYPASS = [
 // newer critical files as the branch's.
 const STALE_BASE =
   'The paths come from a comparison with origin/main; if it is behind, run `git fetch origin main` and push again.';
-const USAGE = 'usage: bun scripts/dev/review-local.ts [--pre-push]';
+const USAGE = 'usage: bun scripts/dev/review-local.ts [--pre-push | --full]';
+// From this round on, review:local points to the CLI round cap.
+const ROUND_CAP_FROM = 3;
+const ROUND_CAP = (round: number) =>
+  `${PREFIX} this is CLI round ${round} of this branch; past round 2 the round cap applies (docs/worktrees.md, "Merge while other sessions work in parallel", step 1)`;
 
 // Hooks export GIT_DIR and friends (#775): git must use the repository at cwd.
 const GIT_ENV = withoutGitVariables();
@@ -70,6 +85,13 @@ function git(cwd: string, args: string[]): string {
   return run.stdout.toString().trim();
 }
 
+function gitLines(cwd: string, args: string[]): string[] {
+  return git(cwd, args)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -78,9 +100,57 @@ function fingerprintOf(cwd: string, sha: string): string {
   return patchIdAt(cwd, BASE, sha, reviewExcludesAt(cwd, BASE));
 }
 
-function stampPath(cwd: string, fingerprint: string): string {
+function stampDir(cwd: string): string {
   const common = resolve(cwd, git(cwd, ['rev-parse', '--git-common-dir']));
-  return join(common, 'coderabbit-cli', `${fingerprint}.json`);
+  return join(common, 'coderabbit-cli');
+}
+
+function stampPath(cwd: string, fingerprint: string): string {
+  return join(stampDir(cwd), `${fingerprint}.json`);
+}
+
+type PriorStamp = { head: string; round: number; distance: number };
+
+// The stamp of an earlier commit of this branch with the fewest commits to
+// HEAD: its head is an ancestor of HEAD and not of origin/main, which is the
+// set `git rev-list HEAD ^origin/main` lists (one spawn instead of two
+// `merge-base --is-ancestor` per stamp). HEAD itself is left out: a review
+// of zero commits has nothing to review. Stamps that fail to parse, have no
+// head, or were written before `round` existed (round 1) are handled here.
+function priorStamp(cwd: string, head: string): PriorStamp | undefined {
+  const dir = stampDir(cwd);
+  if (!existsSync(dir)) return undefined;
+  const branch = new Set(gitLines(cwd, ['rev-list', head, `^${BASE}`]));
+  let best: PriorStamp | undefined;
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith('.json')) continue;
+    let stamp: unknown;
+    try {
+      stamp = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!stamp || typeof stamp !== 'object') continue;
+    const { head: stampHead, round } = stamp as {
+      head?: unknown;
+      round?: unknown;
+    };
+    if (typeof stampHead !== 'string' || stampHead === head) continue;
+    if (!branch.has(stampHead)) continue;
+    const distance = Number(
+      git(cwd, ['rev-list', '--count', `${stampHead}..${head}`]),
+    );
+    if (best && best.distance <= distance) continue;
+    best = {
+      head: stampHead,
+      round:
+        Number.isInteger(round) && (round as number) > 0
+          ? (round as number)
+          : 1,
+      distance,
+    };
+  }
+  return best;
 }
 
 type Finding = {
@@ -125,7 +195,7 @@ function formatFinding(finding: Finding): string {
   return `[${finding.severity ?? 'unknown'}] ${finding.fileName ?? '?'}${lines} ${finding.title ?? ''}`.trimEnd();
 }
 
-function review(deps: Deps): number {
+function review(deps: Deps, full: boolean): number {
   const { cwd, out, err } = deps;
   if (git(cwd, ['status', '--porcelain', '--untracked-files=no']) !== '') {
     err(
@@ -147,12 +217,39 @@ function review(deps: Deps): number {
     return 0;
   }
 
+  const prior = priorStamp(cwd, head);
+  const round = prior ? prior.round + 1 : 1;
+  const merges = prior
+    ? gitLines(cwd, ['rev-list', '--merges', `${prior.head}..${head}`])
+    : [];
+  const baseCommit =
+    prior && merges.length === 0 && !full ? prior.head : undefined;
+  if (baseCommit !== undefined)
+    out(
+      `${PREFIX} incremental review (round ${round}) of the commits since ${baseCommit}`,
+    );
+  else
+    out(
+      `${PREFIX} full review (round ${round}): ${
+        full
+          ? '--full was passed'
+          : prior
+            ? `merge commit since ${prior.head}`
+            : 'no usable stamp from an earlier commit of this branch'
+      }`,
+    );
+  if (round >= ROUND_CAP_FROM) out(ROUND_CAP(round));
+  const args =
+    baseCommit === undefined
+      ? CLI_ARGS
+      : ['review', '--agent', '--committed', '--base-commit', baseCommit];
+
   out(
-    `${PREFIX} running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fingerprint})`,
+    `${PREFIX} running coderabbit ${args.join(' ')} on ${head} (${fingerprint})`,
   );
   let result: CliResult;
   try {
-    result = deps.runCli(CLI_ARGS, cwd);
+    result = deps.runCli(args, cwd);
   } catch (error) {
     err(`${PREFIX} coderabbit could not start (${message(error)})`);
     BYPASS.forEach((line) => err(line));
@@ -205,6 +302,9 @@ function review(deps: Deps): number {
         findings: findings.length,
         reviewedAt: (deps.now?.() ?? new Date()).toISOString(),
         head,
+        mode: baseCommit === undefined ? 'full' : 'incremental',
+        ...(baseCommit === undefined ? {} : { baseCommit }),
+        round,
       },
       null,
       2,
@@ -266,12 +366,13 @@ function prePush(deps: Deps): number {
 
 export function main(argv: string[], deps: Deps): number {
   if (argv.length === 1 && argv[0] === '--pre-push') return prePush(deps);
-  if (argv.length > 0) {
+  const full = argv.length === 1 && argv[0] === '--full';
+  if (argv.length > 0 && !full) {
     deps.err(USAGE);
     return 2;
   }
   try {
-    return review(deps);
+    return review(deps, full);
   } catch (error) {
     deps.err(`${PREFIX} ${message(error)}`);
     return 1;

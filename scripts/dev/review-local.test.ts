@@ -27,6 +27,8 @@ const ZERO = '0000000000000000000000000000000000000000';
 const STALE_BASE =
   'The paths come from a comparison with origin/main; if it is behind, run `git fetch origin main` and push again.';
 const CLI_ARGS = ['review', '--agent', '--committed', '--base', 'origin/main'];
+const FIRST_ROUND =
+  'review-local: full review (round 1): no usable stamp from an earlier commit of this branch';
 const BYPASS = [
   'If `coderabbit doctor` fails or the CLI quota is spent, push with:',
   '  CODERABBIT_CLI_SKIP="<reason>" git push ...',
@@ -147,6 +149,7 @@ describe('review:local (S1-S4)', () => {
     expect(result.calls).toEqual([{ args: CLI_ARGS, cwd }]);
     expect(result.err).toEqual([]);
     expect(result.out).toEqual([
+      FIRST_ROUND,
       `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
       'review-local: 0 findings',
       `review-local: stamp written for ${fp}`,
@@ -159,6 +162,8 @@ describe('review:local (S1-S4)', () => {
       findings: 0,
       reviewedAt: NOW.toISOString(),
       head,
+      mode: 'full',
+      round: 1,
     });
 
     // A merge of main keeps the fingerprint: the stamp still counts.
@@ -241,6 +246,7 @@ describe('review:local (S1-S4)', () => {
     expect(result.code).toBe(1);
     expect(result.calls).toHaveLength(1);
     expect(result.out).toEqual([
+      FIRST_ROUND,
       `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
       'review-local: 0 findings',
     ]);
@@ -271,6 +277,7 @@ describe('review:local (S1-S4)', () => {
     expect(result.code).toBe(1);
     expect(result.calls).toHaveLength(1);
     expect(result.out).toEqual([
+      FIRST_ROUND,
       `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
     ]);
     expect(result.err).toEqual([
@@ -296,6 +303,7 @@ describe('review:local (S1-S4)', () => {
     expect(result.code).toBe(1);
     expect(result.calls).toHaveLength(1);
     expect(result.out).toEqual([
+      FIRST_ROUND,
       `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
     ]);
     expect(result.err).toEqual([
@@ -322,6 +330,7 @@ describe('review:local (S1-S4)', () => {
     expect(result.code).toBe(1);
     expect(result.calls).toHaveLength(1);
     expect(result.out).toEqual([
+      FIRST_ROUND,
       `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
     ]);
     expect(result.err).toEqual([
@@ -349,6 +358,7 @@ describe('review:local (S1-S4)', () => {
 
     expect(result.code).toBe(1);
     expect(result.out).toEqual([
+      FIRST_ROUND,
       `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
     ]);
     expect(result.err).toEqual([
@@ -371,6 +381,7 @@ describe('review:local (S1-S4)', () => {
     expect(result.code).toBe(1);
     expect(result.calls).toHaveLength(1);
     expect(result.out).toEqual([
+      FIRST_ROUND,
       `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
     ]);
     expect(result.err).toEqual([
@@ -417,6 +428,7 @@ describe('review:local (S1-S4)', () => {
     expect(result.calls).toHaveLength(1);
     expect(result.err).toEqual([]);
     expect(result.out).toEqual([
+      FIRST_ROUND,
       `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
       '[minor] notes/readme.txt:1-2 Typo in heading',
       '[major] notes/readme.txt:3 Missing check',
@@ -623,6 +635,253 @@ describe('review-local --pre-push (S5)', () => {
     expect(result.err).toHaveLength(1 + BYPASS.length);
     expect(result.err[0]).toStartWith('review-local: git merge-base failed: ');
     expect(result.err.slice(1)).toEqual(BYPASS);
+    expect(stamps(cwd)).toEqual([]);
+  });
+});
+
+describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => {
+  const incrementalArgs = (base: string) => [
+    'review',
+    '--agent',
+    '--committed',
+    '--base-commit',
+    base,
+  ];
+  const CAP = (round: number) =>
+    `review-local: this is CLI round ${round} of this branch; past round 2 the round cap applies (docs/worktrees.md, "Merge while other sessions work in parallel", step 1)`;
+
+  function writeStamp(cwd: string, name: string, stamp: object | string) {
+    mkdirSync(stampDir(cwd), { recursive: true });
+    writeFileSync(
+      join(stampDir(cwd), `${name}.json`),
+      typeof stamp === 'string' ? stamp : JSON.stringify(stamp),
+    );
+  }
+
+  function readStamp(cwd: string, fp: string): unknown {
+    return JSON.parse(readFileSync(join(stampDir(cwd), `${fp}.json`), 'utf8'));
+  }
+
+  it('S3/S5: a stamp for an earlier commit reviews only the commits since its head', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    const firstFp = fingerprint(cwd);
+    expect(run(cwd, [], { cli: completeCli }).code).toBe(0);
+    const head = commit(cwd, { 'notes/readme.txt': 'two\n' });
+    const fp = fingerprint(cwd);
+
+    const result = run(cwd, [], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: incrementalArgs(first), cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      `review-local: incremental review (round 2) of the commits since ${first}`,
+      `review-local: running coderabbit ${incrementalArgs(first).join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(stamps(cwd).sort()).toEqual(
+      [`${firstFp}.json`, `${fp}.json`].sort(),
+    );
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'incremental',
+      baseCommit: first,
+      round: 2,
+    });
+  });
+
+  it('S3/S5: with several usable stamps it picks the one with the fewest commits to HEAD, and round 3 points to the cap', () => {
+    const cwd = repo();
+    const zero = commit(cwd, { 'notes/0.txt': '0\n' });
+    const a = commit(cwd, { 'notes/a.txt': 'a\n' });
+    const b = commit(cwd, { 'notes/b.txt': 'b\n' });
+    const head = commit(cwd, { 'notes/c.txt': 'c\n' });
+    const fp = fingerprint(cwd);
+    // The closest stamp sorts between the other two, so neither the first
+    // nor the last file read wins by accident.
+    writeStamp(cwd, 'a-oldest', { head: zero, mode: 'full', round: 1 });
+    writeStamp(cwd, 'z-older', { head: a, mode: 'full', round: 1 });
+    writeStamp(cwd, 'm-newest', {
+      head: b,
+      mode: 'incremental',
+      baseCommit: a,
+      round: 2,
+    });
+
+    const result = run(cwd, [], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: incrementalArgs(b), cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      `review-local: incremental review (round 3) of the commits since ${b}`,
+      CAP(3),
+      `review-local: running coderabbit ${incrementalArgs(b).join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'incremental',
+      baseCommit: b,
+      round: 3,
+    });
+  });
+
+  it('S4: stamps of origin/main, of another branch, or that fail to parse are not usable', () => {
+    const cwd = repo();
+    const base = git(cwd, 'rev-parse', 'origin/main');
+    git(cwd, 'checkout', '-q', '-b', 'other');
+    const other = commit(cwd, { 'notes/other.txt': 'other\n' });
+    git(cwd, 'checkout', '-q', 'feature');
+    const head = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    const fp = fingerprint(cwd);
+    writeStamp(cwd, 'main', { head: base, mode: 'full', round: 4 });
+    writeStamp(cwd, 'other', { head: other, mode: 'full', round: 4 });
+    writeStamp(cwd, 'broken', '{ not json');
+
+    const result = run(cwd, [], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: CLI_ARGS, cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      FIRST_ROUND,
+      `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'full',
+      round: 1,
+    });
+  });
+
+  it('S4: a merge commit since the stamp head falls back to the full review', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    writeStamp(cwd, 'first', { head: first, mode: 'full', round: 1 });
+    git(cwd, 'checkout', '-q', 'main');
+    const newMain = commit(cwd, { 'other.txt': 'main moved\n' });
+    git(cwd, 'update-ref', 'refs/remotes/origin/main', newMain);
+    git(cwd, 'checkout', '-q', 'feature');
+    git(cwd, 'merge', '-q', '--no-edit', 'main');
+    const head = commit(cwd, { 'notes/readme.txt': 'two\n' });
+    const fp = fingerprint(cwd);
+
+    const result = run(cwd, [], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: CLI_ARGS, cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      `review-local: full review (round 2): merge commit since ${first}`,
+      `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'full',
+      round: 2,
+    });
+  });
+
+  it('S4: --full runs the full review even with a usable stamp', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    writeStamp(cwd, 'first', { head: first, mode: 'full', round: 2 });
+    const head = commit(cwd, { 'notes/readme.txt': 'two\n' });
+    const fp = fingerprint(cwd);
+
+    const result = run(cwd, ['--full'], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: CLI_ARGS, cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      'review-local: full review (round 3): --full was passed',
+      CAP(3),
+      `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'full',
+      round: 3,
+    });
+  });
+
+  it('S6: a stamp written before this change (no mode or round) is usable as round 1', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    writeStamp(cwd, 'old', {
+      fingerprint: 'old',
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head: first,
+    });
+    const head = commit(cwd, { 'notes/readme.txt': 'two\n' });
+    const fp = fingerprint(cwd);
+
+    const result = run(cwd, [], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: incrementalArgs(first), cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      `review-local: incremental review (round 2) of the commits since ${first}`,
+      `review-local: running coderabbit ${incrementalArgs(first).join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'incremental',
+      baseCommit: first,
+      round: 2,
+    });
+  });
+
+  it('S4: --full together with --pre-push or another argument prints the usage', () => {
+    const cwd = repo();
+    commit(cwd, { 'notes/readme.txt': 'one\n' });
+
+    for (const argv of [
+      ['--full', '--pre-push'],
+      ['--pre-push', '--full'],
+      ['--fast'],
+    ]) {
+      const result = run(cwd, argv, { cli: completeCli });
+      expect(result.code).toBe(2);
+      expect(result.calls).toEqual([]);
+      expect(result.out).toEqual([]);
+      expect(result.err).toEqual([
+        'usage: bun scripts/dev/review-local.ts [--pre-push | --full]',
+      ]);
+    }
     expect(stamps(cwd)).toEqual([]);
   });
 });
