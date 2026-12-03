@@ -262,6 +262,51 @@ describe('the CodeRabbit review signal (S4)', () => {
       isCompletedReview({ ...real, app: { slug: 'github-actions' } }),
     ).toBe(false);
   });
+
+  // Each case changes one field of a completed review, so dropping any one
+  // condition of isCompletedReview fails it (#781).
+  const [completed] = RUNS['767'];
+  const cases: [string, Partial<CheckRun>][] = [
+    ['another check name', { name: 'CodeRabbit (other)' }],
+    ['a run still in progress', { status: 'in_progress' }],
+    ['a conclusion other than success', { conclusion: 'neutral' }],
+    [
+      'a summary that does not start with the completed result',
+      {
+        output: {
+          title: 'Finished',
+          summary: 'Result: Skipped - Review completed',
+        },
+      },
+    ],
+    ['no summary', { output: { title: 'Finished', summary: null } }],
+  ];
+  it('counts the unchanged completed review', () => {
+    expect(isCompletedReview(completed)).toBe(true);
+  });
+  for (const [name, change] of cases)
+    it(`refuses ${name}`, () => {
+      expect(isCompletedReview({ ...completed, ...change })).toBe(false);
+    });
+
+  // A real completed CodeRabbit check run of #776, whole, with its run id and
+  // link scope replaced (#786).
+  it('counts a real completed check run as it comes from the API', () => {
+    const run: CheckRun = JSON.parse(
+      readFileSync(
+        join(
+          import.meta.dir,
+          'fixtures',
+          'coderabbit-gate',
+          'completed-review.json',
+        ),
+        'utf8',
+      ),
+    );
+    expect(isCompletedReview(run)).toBe(true);
+    expect(linksPullRequest(run, 776)).toBe(true);
+    expect(linksPullRequest(run, 77)).toBe(false);
+  });
 });
 
 describe('decideGate', () => {
@@ -1434,6 +1479,43 @@ describe('runLive reading the review history', () => {
       WAITING(head),
     ]);
   });
+
+  // An extglob group Git cannot read: the gate checks its literal folder
+  // before it calls the review stale (#786).
+  it('keeps a review when a dropped extglob exclusion has a literal folder no changed path is in', () => {
+    const { cwd, reviewed, head } = droppedExclusion('docs/+(a|b)/**');
+    const { gh } = liveGh({
+      commits: [reviewed, head],
+      runs: { [head]: [], [reviewed]: [done(reviewed)] },
+    });
+    expect(runLive(gh, cwd, options(head))).toEqual({
+      exitCode: 0,
+      lines: [
+        `CodeRabbit reviewed ${reviewed}, and the pull request's changes are the same at ${head}`,
+      ],
+      errors: [],
+    });
+  });
+
+  for (const [exclude, extra] of [
+    ['gen/+(a|b)/**', 'gen/c/x.txt'],
+    ['gen/+(a|b)/**', 'Gen/a/x.txt'],
+    ['+(a|b).txt', 'other.txt'],
+    ['/docs/+(a|b)/**', 'other.txt'],
+    ['docs/../gen/+(a|b)/**', 'other.txt'],
+  ]) {
+    it(`refuses a review for the dropped extglob exclusion ${exclude} when ${extra} changed`, () => {
+      const { cwd, reviewed, head } = droppedExclusion(exclude, extra);
+      const { gh } = liveGh({
+        commits: [reviewed, head],
+        runs: { [head]: [], [reviewed]: [done(reviewed)] },
+      });
+      expect(runLive(gh, cwd, options(head)).lines).toEqual([
+        `CodeRabbit reviewed ${reviewed} under .coderabbit.yaml exclusions the base has since dropped`,
+        WAITING(head),
+      ]);
+    });
+  }
 
   it('keeps reading older commits when the newer review does not cover the head (G5)', () => {
     const cwd = tempDir('coderabbit-gate-git-');

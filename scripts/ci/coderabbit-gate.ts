@@ -491,8 +491,23 @@ function readReviews(
   // dropped one matters only when it may match a path the commit changed.
   // CodeRabbit's glob dialect is not Git's, so a pattern counts as matching
   // when any reading matches: Git's glob, Bun's (with braces), Bun's on the
-  // file name alone for a pattern without a folder, or extglob groups Git
-  // cannot read at all.
+  // file name alone for a pattern without a folder. An extglob group Git
+  // cannot read at all counts as matching unless the pattern's literal folder
+  // (`docs/` in `docs/+(a|b)/**`) holds no changed path in any letter case. A
+  // pattern with no literal folder, or one with an empty, `.` or `..` folder
+  // name, counts as matching.
+  const extglobMayMatch = (pattern: string, changed: string[]) => {
+    const literal = pattern.split(/[*?[\]{}()!+@\\]/)[0];
+    const prefix = literal.slice(0, literal.lastIndexOf('/') + 1);
+    const folders = prefix.split('/').slice(0, -1);
+    if (
+      folders.length === 0 ||
+      folders.some((f) => ['', '.', '..'].includes(f))
+    )
+      return true;
+    const lower = prefix.toLowerCase();
+    return changed.some((path) => path.toLowerCase().startsWith(lower));
+  };
   const isStale = (sha: string) => {
     const mergeBase = must(
       git(['merge-base', base, sha]),
@@ -509,7 +524,7 @@ function readReviews(
       .split('\0')
       .filter(Boolean);
     return dropped.some((pattern) => {
-      if (/[()]/.test(pattern)) return true;
+      if (/[()]/.test(pattern)) return extglobMayMatch(pattern, changed);
       const glob = new Bun.Glob(pattern);
       const byName = !pattern.includes('/');
       return (

@@ -1,0 +1,13 @@
+{
+  "app": { "slug": "coderabbitai" },
+  "conclusion": "success",
+  "head_sha": "f6a61495815a060734d8c8682505caadcd7b9464",
+  "id": 142321806387,
+  "name": "CodeRabbit",
+  "output": {
+    "summary": "Result: Success - Review completed\nRun ID: `00000000-0000-0000-0000-000000000000`\nCodeRabbit Review: [Open CodeRabbit Review](https://app.coderabbit.ai/change-stack/ydafy/Selene-project/pull/776?scope=REDACTED)\n\n| Step | Status | Time |\n| --- | --- | --- |\n| Prepare review scope | Completed | 11s 114ms |\n| Prepare repository workspace | Completed | 339ms |\n| Run analysis checks | Completed | 1m 5s 638ms |\n| Generate review feedback | Completed | 6m 14s 510ms |\n| Publish review results | Completed | 10s 350ms |\n| Time taken | | 7m 42s 198ms |\n| Recorded elapsed | | 7m 46s 408ms |\n\nRecorded elapsed is measured from the earliest recorded dispatch or receipt of this review request until this status was prepared. It includes earlier attempts and waits, but excludes time before that point and delivery of this update.",
+    "title": "Finished"
+  },
+  "started_at": "2026-12-01T01:25:52Z",
+  "status": "completed"
+}
