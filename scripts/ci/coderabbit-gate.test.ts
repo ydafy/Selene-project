@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { scratchGit, scratchGitEnv } from '../dev/git-env';
+import { scratchGit, scratchGitEnv, withoutGitVariables } from '../dev/git-env';
 
 import {
   CRITICAL_PATHS,
@@ -122,10 +122,11 @@ function runCli(input: GateState, extra: string[] = []) {
 // Without the GIT_* variables a hook exports (#775) and the user's Git config.
 const CLEAN_ENV = scratchGitEnv();
 
+// Reads the real repository, so it keeps the user's Git config (safe.directory).
 function trackedFiles(paths: string[]): string[] {
   const run = Bun.spawnSync(['git', 'ls-files', '--', ...paths], {
     cwd: REPO_ROOT,
-    env: CLEAN_ENV,
+    env: withoutGitVariables(),
     stdout: 'pipe',
   });
   return run.stdout.toString().split('\n').filter(Boolean).sort();

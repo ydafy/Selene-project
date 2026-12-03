@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -94,7 +100,6 @@ describe('scratchGitEnv', () => {
     const scratch = tempDir('git-env-scratch-');
     scratchGit(scratch, ['init', '-q']);
     scratchGit(scratch, ['commit', '-q', '--allow-empty', '-m', 'x']);
-    scratchGit(scratch, ['config', '--global', 'user.name', 'Changed']);
 
     expect(scratchGit(scratch, ['log', '-1', '--format=%an <%ae>'])).toBe(
       'Scratch <scratch@example.com>',
@@ -105,19 +110,23 @@ describe('scratchGitEnv', () => {
     expect(readFileSync(userConfig, 'utf8')).toBe(userText);
   });
 
-  it('lets a repository value and `extra` override the scratch defaults', () => {
-    const scratch = tempDir('git-env-scratch-');
-    scratchGit(scratch, ['init', '-q']);
-    scratchGit(scratch, ['config', 'user.name', 'Local']);
-    const date = '2026-11-29T09:00:00Z';
-    scratchGit(scratch, ['commit', '-q', '--allow-empty', '-m', 'x'], {
-      GIT_COMMITTER_DATE: date,
+  // A new process, because this one already wrote the file on first use.
+  it('rewrites a scratch config an earlier run changed', () => {
+    const config = scratchGitEnv().GIT_CONFIG_GLOBAL;
+    writeFileSync(config, '[user]\n\tname = Stale\n');
+    const code = [
+      `import { scratchGit } from ${JSON.stringify(join(import.meta.dir, 'git-env.ts'))};`,
+      `console.log(scratchGit(process.argv[1], ['config', '--global', 'user.name']));`,
+    ].join('\n');
+    const child = Bun.spawnSync(['bun', '-e', code, tempDir('git-env-cwd-')], {
+      env: withoutGitVariables(),
+      stdout: 'pipe',
+      stderr: 'pipe',
     });
 
-    expect(scratchGit(scratch, ['log', '-1', '--format=%an %cI'])).toBe(
-      'Local 2026-11-29T09:00:00Z',
-    );
-    expect(scratchGitEnv({ HOME: '/h' }).HOME).toBe('/h');
+    expect(child.exitCode, child.stderr.toString()).toBe(0);
+    expect(child.stdout.toString()).toBe('Scratch\n');
+    expect(readdirSync(join(config, '..'))).toEqual(['gitconfig']);
   });
 });
 
