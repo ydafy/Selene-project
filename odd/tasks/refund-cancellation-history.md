@@ -81,7 +81,11 @@ PR A, the cancellation records (SQL, tests, TLC; no Edge Function changes, becau
   | P27 | Two-session lock-order harness in `scripts/verify/` and its `run-harnesses.ts` entry (L12, test only)                       | 150        |
   | P28 | TLC mapping rows and "Synced against" line, `scripts/verify/test-shipment-lifecycle-model.ts`, `verify-selene` notes (docs) | 60         |
 
-  About 8,500 changed lines in 28 commits, more than the 8,158 of the first build, because each writer is rewritten twice (L14). Stacked PRs to `main` of about 400 authored lines each (L15): A1 P1-P3, A2 P4-P7, A3 P8-P9, A4 P10-P13, A5 P14-P16, A6 P17-P19, A7 P20-P21, A8 P22-P23, A9 P24-P26, A10 P27-P28 (A4 became A4a P10-P11, A4b P12, A4c P13: L38, L43; A5 became P14 only, A6 P15 only, and P16 opens A7: L48, L50). A PR boundary moves when the measured authored lines say so.
+  About 8,500 changed lines in 28 commits, more than the 8,158 of the first build, because each writer is rewritten twice (L14). Stacked PRs to `main` of about 400 authored lines each (L15). A PR boundary moves when the measured authored lines say so.
+
+  - Original plan (L15): A1 P1-P3, A2 P4-P7, A3 P8-P9, A4 P10-P13, A5 P14-P16, A6 P17-P19, A7 P20-P21, A8 P22-P23, A9 P24-P26, A10 P27-P28.
+  - Delivered so far: A1 P1-P3 (#762), A2 P4-P7 (#765), A3 P8-P9 (#774), A4a P10-P11 (#791), A4b P12 (#800), A4c P13 (#811), A5 P14 (#813), A6 P15 (L38, L43, L48, L50).
+  - Next: A7 starts with P16; each later PR holds one writer or reader commit when that commit is over about 400 authored lines, and the PR letters after A7 are assigned as they are opened.
 
 - [ ] T5 S10: PR A as chained PRs: rebuild each commit, native review before the next, edge-case pass, CodeRabbit, merge after approval. Route: inline and `gentle-ai-worker` per commit.
 
