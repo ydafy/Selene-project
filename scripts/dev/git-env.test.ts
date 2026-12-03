@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -9,7 +10,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { scratchGit, scratchGitEnv, withoutGitVariables } from './git-env';
+import {
+  scratchGit,
+  scratchGitEnv,
+  scratchGlobalConfigPath,
+  withoutGitVariables,
+} from './git-env';
 
 // source-text: reads the user's fake global config file to prove it stays unchanged.
 
@@ -110,23 +116,48 @@ describe('scratchGitEnv', () => {
     expect(readFileSync(userConfig, 'utf8')).toBe(userText);
   });
 
-  // A new process, because this one already wrote the file on first use.
+  // A new process with its own temp folder: this process already wrote its
+  // file, and the shared file is read by any bun test running on the machine.
   it('rewrites a scratch config an earlier run changed', () => {
-    const config = scratchGitEnv().GIT_CONFIG_GLOBAL;
+    const tmp = tempDir('git-env-tmp-');
+    const config = scratchGlobalConfigPath(tmp);
+    mkdirSync(join(config, '..'), { recursive: true });
     writeFileSync(config, '[user]\n\tname = Stale\n');
     const code = [
-      `import { scratchGit } from ${JSON.stringify(join(import.meta.dir, 'git-env.ts'))};`,
+      `import { scratchGit, scratchGitEnv } from ${JSON.stringify(join(import.meta.dir, 'git-env.ts'))};`,
+      `console.log(scratchGitEnv().GIT_CONFIG_GLOBAL);`,
       `console.log(scratchGit(process.argv[1], ['config', '--global', 'user.name']));`,
     ].join('\n');
     const child = Bun.spawnSync(['bun', '-e', code, tempDir('git-env-cwd-')], {
-      env: withoutGitVariables(),
+      env: { ...withoutGitVariables(), TMPDIR: tmp, TMP: tmp, TEMP: tmp },
       stdout: 'pipe',
       stderr: 'pipe',
     });
 
     expect(child.exitCode, child.stderr.toString()).toBe(0);
-    expect(child.stdout.toString()).toBe('Scratch\n');
+    expect(child.stdout.toString()).toBe(`${config}\nScratch\n`);
     expect(readdirSync(join(config, '..'))).toEqual(['gitconfig']);
+  });
+
+  it('lets a repository value and `extra` override the scratch defaults', () => {
+    const scratch = tempDir('git-env-scratch-');
+    scratchGit(scratch, ['init', '-q']);
+    scratchGit(scratch, ['config', 'user.name', 'Local']);
+    scratchGit(scratch, ['commit', '-q', '--allow-empty', '-m', 'x'], {
+      GIT_COMMITTER_DATE: '2026-11-29T09:00:00Z',
+    });
+
+    expect(scratchGit(scratch, ['log', '-1', '--format=%an %cI'])).toBe(
+      'Local 2026-11-29T09:00:00Z',
+    );
+    expect(scratchGitEnv({ HOME: '/h' }).HOME).toBe('/h');
+  });
+
+  it('keeps one scratch config folder per user', () => {
+    const path = scratchGlobalConfigPath('/tmp');
+    expect(path).toStartWith(join('/tmp', 'selene-scratch-git-'));
+    expect(path).toEndWith('gitconfig');
+    expect(path).not.toBe(join('/tmp', 'selene-scratch-git-', 'gitconfig'));
   });
 });
 

@@ -13,8 +13,8 @@
 // To reproduce a hook failure by hand, set GIT_DIR to a path that does not
 // exist, never to a real git directory.
 
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 
 type Env = Record<string, string | undefined>;
@@ -50,23 +50,45 @@ const SCRATCH_GLOBAL_CONFIG = `[user]
 	hooksPath = no-hooks
 `;
 
-// One fixed file in the temp folder, rewritten on first use in each process,
-// so nothing accumulates there (`bun test` fires no exit event to clean up)
-// and a stray change from an earlier run does not last. Every scratch command
-// reads it: a test must not run `git config --global`; it sets the value in
-// its scratch repository or passes `-c` instead.
-const GLOBAL_CONFIG = join(tmpdir(), 'selene-scratch-git', 'gitconfig');
-let globalConfigWritten = false;
-function scratchGlobalConfig(): string {
-  if (!globalConfigWritten) {
-    mkdirSync(join(GLOBAL_CONFIG, '..'), { recursive: true });
-    // Write and rename, so a parallel process never reads a partial file.
-    const partial = `${GLOBAL_CONFIG}.${process.pid}`;
-    writeFileSync(partial, SCRATCH_GLOBAL_CONFIG);
-    renameSync(partial, GLOBAL_CONFIG);
-    globalConfigWritten = true;
+// One fixed file per user in the temp folder (`/tmp` is shared between users
+// on Linux), checked on first use in each process and rewritten only when it
+// differs. Nothing accumulates there (`bun test` fires no exit event to clean
+// up), and a stray change from an earlier run does not last. Every scratch
+// command on the machine reads it: a test must not run `git config --global`
+// or write the file; it sets the value in its scratch repository or passes
+// `-c` instead.
+export function scratchGlobalConfigPath(tmp: string = tmpdir()): string {
+  let user: string;
+  try {
+    user = userInfo().username;
+  } catch {
+    user = String(process.getuid?.() ?? 'user');
   }
-  return GLOBAL_CONFIG;
+  const safeUser = user.replace(/[^A-Za-z0-9._-]/g, '_') || 'user';
+  return join(tmp, `selene-scratch-git-${safeUser}`, 'gitconfig');
+}
+
+let globalConfig: string | undefined;
+function scratchGlobalConfig(): string {
+  if (globalConfig === undefined) {
+    const path = scratchGlobalConfigPath();
+    let current: string | undefined;
+    try {
+      current = readFileSync(path, 'utf8');
+    } catch {
+      current = undefined;
+    }
+    // Write and rename only when needed: renaming over a file another git
+    // process has open fails on Windows, and a reader never sees a partial file.
+    if (current !== SCRATCH_GLOBAL_CONFIG) {
+      mkdirSync(join(path, '..'), { recursive: true });
+      const partial = `${path}.${process.pid}`;
+      writeFileSync(partial, SCRATCH_GLOBAL_CONFIG);
+      renameSync(partial, path);
+    }
+    globalConfig = path;
+  }
+  return globalConfig;
 }
 
 // The environment for tests that run git in a scratch repository: no inherited
