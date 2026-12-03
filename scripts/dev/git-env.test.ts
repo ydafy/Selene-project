@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
-  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
+  ensureScratchGlobalConfig,
   scratchGit,
   scratchGitEnv,
-  scratchGlobalConfigPath,
   withoutGitVariables,
 } from './git-env';
 
@@ -116,26 +116,17 @@ describe('scratchGitEnv', () => {
     expect(readFileSync(userConfig, 'utf8')).toBe(userText);
   });
 
-  // A new process with its own temp folder: this process already wrote its
-  // file, and the shared file is read by any bun test running on the machine.
-  it('rewrites a scratch config an earlier run changed', () => {
-    const tmp = tempDir('git-env-tmp-');
-    const config = scratchGlobalConfigPath(tmp);
-    mkdirSync(join(config, '..'), { recursive: true });
+  it('rewrites a scratch config an earlier run changed, and leaves a current one alone', () => {
+    const config = join(tempDir('git-env-cache-'), 'nested', 'gitconfig');
+    ensureScratchGlobalConfig(config);
+    const fresh = readFileSync(config, 'utf8');
     writeFileSync(config, '[user]\n\tname = Stale\n');
-    const code = [
-      `import { scratchGit, scratchGitEnv } from ${JSON.stringify(join(import.meta.dir, 'git-env.ts'))};`,
-      `console.log(scratchGitEnv().GIT_CONFIG_GLOBAL);`,
-      `console.log(scratchGit(process.argv[1], ['config', '--global', 'user.name']));`,
-    ].join('\n');
-    const child = Bun.spawnSync(['bun', '-e', code, tempDir('git-env-cwd-')], {
-      env: { ...withoutGitVariables(), TMPDIR: tmp, TMP: tmp, TEMP: tmp },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
 
-    expect(child.exitCode, child.stderr.toString()).toBe(0);
-    expect(child.stdout.toString()).toBe(`${config}\nScratch\n`);
+    ensureScratchGlobalConfig(config);
+    expect(readFileSync(config, 'utf8')).toBe(fresh);
+    const before = statSync(config).mtimeMs;
+    ensureScratchGlobalConfig(config);
+    expect(statSync(config).mtimeMs).toBe(before);
     expect(readdirSync(join(config, '..'))).toEqual(['gitconfig']);
   });
 
@@ -153,11 +144,20 @@ describe('scratchGitEnv', () => {
     expect(scratchGitEnv({ HOME: '/h' }).HOME).toBe('/h');
   });
 
-  it('keeps one scratch config folder per user', () => {
-    const path = scratchGlobalConfigPath('/tmp');
-    expect(path).toStartWith(join('/tmp', 'selene-scratch-git-'));
-    expect(path).toEndWith('gitconfig');
-    expect(path).not.toBe(join('/tmp', 'selene-scratch-git-', 'gitconfig'));
+  // Not in the temp folder: a predictable path in a shared /tmp lets another
+  // user plant a config that runs code.
+  it("keeps the scratch config in the checkout's node_modules/.cache", () => {
+    expect(scratchGitEnv().GIT_CONFIG_GLOBAL).toBe(
+      join(
+        import.meta.dir,
+        '..',
+        '..',
+        'node_modules',
+        '.cache',
+        'selene-scratch-git',
+        'gitconfig',
+      ),
+    );
   });
 });
 
