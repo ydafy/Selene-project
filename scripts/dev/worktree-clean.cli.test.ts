@@ -355,8 +355,8 @@ describe('worktree:clean against a real repository', () => {
     expect(run.out).toContain('[worktree-clean] done');
     expect(run.code).toBe(0);
     expect(stubs.calls()).toEqual([
-      'supabase stack destroy --stack-id s-merged --yes',
-      'supabase stack destroy --stack-id s-gone --yes',
+      'supabase stack destroy --stack s-merged --yes',
+      'supabase stack destroy --stack s-gone --yes',
     ]);
     expect(existsSync(oldGone)).toBe(false);
     expect(existsSync(oldMain)).toBe(true);
@@ -405,7 +405,7 @@ describe('worktree:clean against a real repository', () => {
     ]);
     expect(run.code).toBe(1);
     expect(run.out).toContain(
-      `failed: ${stackDir} may still have running containers: run supabase stack destroy --stack-id busy-stack --yes`,
+      `failed: ${stackDir} may still have running containers: run supabase stack destroy --stack busy-stack --yes`,
     );
     expect(existsSync(wt)).toBe(false);
     expect(existsSync(stackDir)).toBe(true);
