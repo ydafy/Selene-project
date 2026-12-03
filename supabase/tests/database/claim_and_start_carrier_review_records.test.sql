@@ -170,8 +170,9 @@ select is(pg_temp.start(8), 'CARRIER_CANCELLATION_NOT_CONFIRMED',
   'a closed review holds the refund even beside an approved one');
 select is(pg_temp.start(9), 'ok', 'several reviews, all approved, start the refund');
 select is(pg_temp.ops(array[1, 2, 3, 4, 5, 6, 7, 8, 9],
-    'o.external_started_at is not null and o.refund_request is not null'),
-  '01:false 02:true 03:false 04:true 05:true 06:false 07:false 08:false 09:true',
+    '(o.external_started_at is not null)::text || ''/'' || (o.refund_request is not null)::text'),
+  '01:false/false 02:true/true 03:false/false 04:true/true 05:true/true 06:false/false '
+    || '07:false/false 08:false/false 09:true/true',
   'every refused start leaves its operation unstarted, every accepted one starts it');
 
 -- The overdue payout claim of a completed shipment. -----------------------------------

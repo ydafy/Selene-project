@@ -85,7 +85,7 @@ PR A, the cancellation records (SQL, tests, TLC; no Edge Function changes, becau
 
   - Original plan (L15): A1 P1-P3, A2 P4-P7, A3 P8-P9, A4 P10-P13, A5 P14-P16, A6 P17-P19, A7 P20-P21, A8 P22-P23, A9 P24-P26, A10 P27-P28.
   - Delivered so far: A1 P1-P3 (#762), A2 P4-P7 (#765), A3 P8-P9 (#774), A4a P10-P11 (#791), A4b P12 (#800), A4c P13 (#811), A5 P14 (#813), A6 P15 (#815), A7 P16 (L38, L43, L48, L50, L51, L52).
-  - Next: A7 starts with P16; each later PR holds one writer or reader commit when that commit is over about 400 authored lines, and the PR letters after A7 are assigned as they are opened.
+  - Next: P17 opens the PR after A7; each later PR holds one writer or reader commit when that commit is over about 400 authored lines, and the PR letters after A7 are assigned as they are opened.
 
 - [ ] T5 S10: PR A as chained PRs: rebuild each commit, native review before the next, edge-case pass, CodeRabbit, merge after approval. Route: inline and `gentle-ai-worker` per commit.
 
