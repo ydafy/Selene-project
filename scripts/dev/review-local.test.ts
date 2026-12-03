@@ -868,6 +868,72 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     });
   });
 
+  it('S5: a stamp for HEAD under an older fingerprint keeps the round but runs the full review', () => {
+    const cwd = repo();
+    const head = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    const fp = fingerprint(cwd);
+    // origin/main moved since this stamp: same head, another fingerprint.
+    writeStamp(cwd, 'base-moved', {
+      fingerprint: 'base-moved',
+      head,
+      mode: 'full',
+      round: 2,
+    });
+
+    const result = run(cwd, [], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: CLI_ARGS, cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      'review-local: full review (round 3): the fingerprint changed but HEAD did not (base moved)',
+      CAP(3),
+      `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'full',
+      round: 3,
+    });
+  });
+
+  it('S5: usable stamps at the same distance from HEAD pick the higher round', () => {
+    const cwd = repo();
+    const b = commit(cwd, { 'notes/b.txt': 'b\n' });
+    const head = commit(cwd, { 'notes/c.txt': 'c\n' });
+    const fp = fingerprint(cwd);
+    // The lower round sorts first, so the first file read must not win.
+    writeStamp(cwd, 'a-lower', { head: b, mode: 'full', round: 1 });
+    writeStamp(cwd, 'z-higher', { head: b, mode: 'full', round: 2 });
+
+    const result = run(cwd, [], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: incrementalArgs(b), cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      `review-local: incremental review (round 3) of the commits since ${b}`,
+      CAP(3),
+      `review-local: running coderabbit ${incrementalArgs(b).join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'incremental',
+      baseCommit: b,
+      round: 3,
+    });
+  });
+
   it('S4: --full together with --pre-push or another argument prints the usage', () => {
     const cwd = repo();
     commit(cwd, { 'notes/readme.txt': 'one\n' });

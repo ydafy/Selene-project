@@ -129,12 +129,15 @@ function hasStamp(cwd: string, fingerprint: string): boolean {
 
 type PriorStamp = { head: string; round: number; distance: number };
 
-// The stamp of an earlier commit of this branch with the fewest commits to
-// HEAD: its head is an ancestor of HEAD and not of origin/main, which is the
+// The stamp of a commit of this branch with the fewest commits to HEAD: its
+// head is HEAD or an ancestor of HEAD and not of origin/main, which is the
 // set `git rev-list HEAD ^origin/main` lists (one spawn instead of two
-// `merge-base --is-ancestor` per stamp). HEAD itself is left out: a review
-// of zero commits has nothing to review. Stamps that fail to parse, have no
-// head, or were written before `round` existed (round 1) are handled here.
+// `merge-base --is-ancestor` per stamp). A stamp for HEAD itself (origin/main
+// moved and changed the fingerprint) counts for the round, and review() runs
+// the full review instead of a review of zero commits. On equal distance the
+// higher round wins, so readdir order does not change the round. Stamps that
+// fail to parse, have no head, or were written before `round` existed
+// (round 1) are handled here.
 function priorStamp(cwd: string, head: string): PriorStamp | undefined {
   const dir = stampDir(cwd);
   if (!existsSync(dir)) return undefined;
@@ -153,20 +156,20 @@ function priorStamp(cwd: string, head: string): PriorStamp | undefined {
       head?: unknown;
       round?: unknown;
     };
-    if (typeof stampHead !== 'string' || stampHead === head) continue;
-    if (!branch.has(stampHead)) continue;
-    const distance = Number(
-      git(cwd, ['rev-list', '--count', `${stampHead}..${head}`]),
-    );
-    if (best && best.distance <= distance) continue;
-    best = {
-      head: stampHead,
-      round:
-        Number.isInteger(round) && (round as number) > 0
-          ? (round as number)
-          : 1,
-      distance,
-    };
+    if (typeof stampHead !== 'string' || !branch.has(stampHead)) continue;
+    const distance =
+      stampHead === head
+        ? 0
+        : Number(git(cwd, ['rev-list', '--count', `${stampHead}..${head}`]));
+    const stampRound =
+      Number.isInteger(round) && (round as number) > 0 ? (round as number) : 1;
+    if (
+      best &&
+      (best.distance < distance ||
+        (best.distance === distance && best.round >= stampRound))
+    )
+      continue;
+    best = { head: stampHead, round: stampRound, distance };
   }
   return best;
 }
@@ -241,7 +244,9 @@ function review(deps: Deps, full: boolean): number {
     ? gitLines(cwd, ['rev-list', '--merges', `${prior.head}..${head}`])
     : [];
   const baseCommit =
-    prior && merges.length === 0 && !full ? prior.head : undefined;
+    prior && prior.head !== head && merges.length === 0 && !full
+      ? prior.head
+      : undefined;
   if (baseCommit !== undefined)
     out(
       `${PREFIX} incremental review (round ${round}) of the commits since ${baseCommit}`,
@@ -251,9 +256,11 @@ function review(deps: Deps, full: boolean): number {
       `${PREFIX} full review (round ${round}): ${
         full
           ? '--full was passed'
-          : prior
-            ? `merge commit since ${prior.head}`
-            : 'no usable stamp from an earlier commit of this branch'
+          : !prior
+            ? 'no usable stamp from an earlier commit of this branch'
+            : prior.head === head
+              ? 'the fingerprint changed but HEAD did not (base moved)'
+              : `merge commit since ${prior.head}`
       }`,
     );
   if (round >= ROUND_CAP_FROM) out(ROUND_CAP(round));
