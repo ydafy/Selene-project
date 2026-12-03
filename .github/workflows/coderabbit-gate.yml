@@ -36,8 +36,10 @@ jobs:
       # GitHub refuses with HTTP 403 unless pull-requests is write too.
       issues: write
       pull-requests: write
+    # One group per head: a re-run of an earlier head's gate (rerun-gate) must
+    # not cancel the gate of a newer head of the same pull request.
     concurrency:
-      group: coderabbit-gate-${{ github.event.pull_request.number }}
+      group: coderabbit-gate-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
       cancel-in-progress: true
     steps:
       # Full history: the gate diffs reviewed commits against the base branch.

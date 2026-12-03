@@ -887,6 +887,17 @@ describe('the rerun-gate job', () => {
     (step) => step.name === 'Re-run the gate',
   )?.run;
 
+  // A re-run of an earlier head's gate must not cancel the gate of a newer
+  // head of the same pull request (CodeRabbit review of #823).
+  it("keys the gate's concurrency group by pull request and head commit", () => {
+    const gate = (
+      workflow.jobs as Record<string, { concurrency?: { group?: string } }>
+    )['coderabbit-gate'];
+    expect(gate.concurrency?.group).toBe(
+      'coderabbit-gate-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}',
+    );
+  });
+
   // Runs the step with a gh function that lists three open pull requests on
   // the commit, gives each a failed gate run, and records every call. The
   // re-runs named in `failing` fail.
