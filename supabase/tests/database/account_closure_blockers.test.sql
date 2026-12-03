@@ -121,6 +121,13 @@ insert into public.shipment_cancellation_operations (
   'd0000000-0000-4000-8000-0000000c0006', 'd0000000-0000-4000-8000-0000000b0006', 'buyer',
   'd0000000-0000-4000-8000-000000000016', 'test cancellation', gen_random_uuid(), now(),
   now(), 're_test_pending', 'pending', now());
+-- The refund record the writers keep next to those columns (#648).
+insert into public.refunds (
+  stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+  cancellation_operation_id, status, status_updated_at
+) values (
+  're_test_pending', 'pi_test_blockers_16', 100000, 'cancellation', 'd0000000-0000-4000-8000-0000000c0006',
+  'd0000000-0000-4000-8000-0000000c0006', 'pending', now());
 
 -- 17: buyer of a cancelled order whose payment is still being compensated.
 select pg_temp.make_sale(7, 'd0000000-0000-4000-8000-000000000017', 'd0000000-0000-4000-8000-000000000018', 'cancelled', null);
@@ -205,6 +212,11 @@ update public.shipment_cancellation_operations set
   refund_status = 'failed', refund_resolved_at = now(),
   refund_resolved_by = 'd0000000-0000-4000-8000-000000000018', refund_resolution_reference = 'manual-ref-1'
 where shipment_id = 'd0000000-0000-4000-8000-0000000c0006';
+update public.refunds set status = 'failed', failure_reason = 'card_lost', status_updated_at = now()
+where stripe_refund_id = 're_test_pending';
+insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
+select 'd0000000-0000-4000-8000-0000000c0006', r.id, 'manual-ref-1', 'd0000000-0000-4000-8000-000000000018'
+from public.refunds r where r.stripe_refund_id = 're_test_pending';
 -- 17: the compensation finished.
 update public.orders set compensation_state = 'refunded' where id = 'd0000000-0000-4000-8000-0000000b0007';
 

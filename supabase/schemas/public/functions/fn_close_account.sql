@@ -107,9 +107,11 @@ BEGIN
     RETURN jsonb_build_object('status', 'blocked', 'reason', 'pending_payouts');
   END IF;
 
-  -- Refunds in flight: a started shipment cancellation whose refund is not
-  -- settled (pending, failed or canceled and not resolved by an admin, or the
-  -- cancellation itself unfinished) and orders still compensating a payment.
+  -- Refunds in flight: a started shipment cancellation with no admin resolution
+  -- whose refund is not settled (it has refunds and none succeeded: pending,
+  -- requires_action, or only failed and canceled ones), or whose cancellation is
+  -- unfinished; and orders still compensating a payment. The refund and its
+  -- resolution are read from their records (#648).
   IF EXISTS (
     SELECT 1
     FROM public.shipment_cancellation_operations c
@@ -117,9 +119,22 @@ BEGIN
     JOIN public.orders o ON o.id = c.order_id
     WHERE (o.buyer_id = p_user_id OR s.seller_id = p_user_id)
       AND c.external_started_at IS NOT NULL
-      AND c.refund_resolved_at IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM public.shipment_refund_resolutions x
+        WHERE x.shipment_id = c.shipment_id
+      )
       AND (
-        c.refund_status IN ('pending', 'requires_action', 'failed', 'canceled')
+        (
+          EXISTS (
+            SELECT 1 FROM public.refunds r
+            WHERE r.cancellation_operation_id = c.shipment_id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM public.refunds r
+            WHERE r.cancellation_operation_id = c.shipment_id
+              AND r.status = 'succeeded'
+          )
+        )
         OR s.status NOT IN ('cancelled', 'refunded')
       )
   ) OR EXISTS (

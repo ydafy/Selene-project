@@ -8,7 +8,7 @@
 -- (docs/specs/money-core.md, "Carrier cancellation, review, and late carrier activity").
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(40);
+select plan(42);
 \ir ../fixtures/money.psql
 
 -- Users: 74001 seller, 74002 buyer, 74003 admin, 74004 plain user.
@@ -60,8 +60,14 @@ create function pg_temp.state(p_ship integer) returns text language sql as $$
     || (select count(*) from public.shipment_tracking_events e where e.shipment_id = pg_temp.mu(p_ship)) || ' # '
     || (select count(*) from public.notifications n where n.event_payload ->> 'shipment_id' = pg_temp.mu(p_ship)::text)
 $$;
+-- Activity rows of this file's shipments (74101 to 74109) only.
 create function pg_temp.total() returns bigint language sql as $$
-  select count(*) from public.shipment_late_carrier_activities
+  select count(*) from public.shipment_late_carrier_activities a
+  where a.shipment_id in (select pg_temp.mu(n) from generate_series(74101, 74109) n)
+$$;
+-- Where p_pattern (a regular expression) first matches the definition of p_fn, or 0.
+create function pg_temp.at(p_fn regprocedure, p_pattern text) returns integer language sql as $$
+  select regexp_instr(pg_get_functiondef(p_fn), p_pattern)
 $$;
 
 -- 74101 preparing, started: in_transit then delivered; 74102 shipped, started: delivered;
@@ -86,26 +92,25 @@ select is(
     || 'p_event_at timestamp with time zone, p_raw_status text, p_location text, p_status_description text, '
     || 'p_carrier_name text, p_webhook_delivery_id uuid, p_polling_run_id uuid, p_transition order_status) jsonb',
   'both RPCs keep one signature and RETURNS jsonb');
+-- Each lock is the row read with FOR UPDATE, so removing a FOR UPDATE fails the test.
 select ok(
-  (select strpos(d, 'FROM public.shipments WHERE id = p_shipment_id FOR UPDATE') > 0
-     and strpos(d, 'FROM public.shipments WHERE id = p_shipment_id FOR UPDATE')
-       < strpos(d, 'WHERE shipment_id = p_shipment_id FOR UPDATE')
-     and strpos(d, 'WHERE shipment_id = p_shipment_id FOR UPDATE')
-       < strpos(d, 'UPDATE public.shipment_cancellation_operations')
-     and strpos(d, 'UPDATE public.shipment_cancellation_operations')
-       < strpos(d, 'INSERT INTO public.shipment_late_carrier_activities')
-   from pg_get_functiondef('public.fn_record_tracking_event(uuid, uuid, public.shipment_tracking_event_type, timestamptz, text, text, text, text, uuid, uuid, public.order_status)'::regprocedure) d),
-  'scan: locks the shipment, then the operation, then writes the old columns and the activity row');
+  (select s > 0 and s < o and o < u and u < i
+   from (select
+     pg_temp.at(f, 'FROM public\.shipments\s+WHERE id = p_shipment_id\s+FOR UPDATE') as s,
+     pg_temp.at(f, 'FROM public\.shipment_cancellation_operations\s+WHERE shipment_id = p_shipment_id\s+FOR UPDATE') as o,
+     pg_temp.at(f, 'UPDATE public\.shipment_cancellation_operations') as u,
+     pg_temp.at(f, 'INSERT INTO public\.shipment_late_carrier_activities') as i
+     from (select 'public.fn_record_tracking_event(uuid, uuid, public.shipment_tracking_event_type, timestamptz, text, text, text, text, uuid, uuid, public.order_status)'::regprocedure as f) x) p),
+  'scan: locks the shipment, then the operation FOR UPDATE, then writes the old columns and the activity row');
 select ok(
-  (select strpos(d, 'FROM public.shipments WHERE id = p_shipment_id FOR UPDATE') > 0
-     and strpos(d, 'FROM public.shipments WHERE id = p_shipment_id FOR UPDATE')
-       < strpos(d, 'FROM public.shipment_cancellation_operations')
-     and strpos(d, 'FROM public.shipment_cancellation_operations')
-       < strpos(d, 'FROM public.shipment_late_carrier_activities')
-     and strpos(d, 'FROM public.shipment_late_carrier_activities')
-       < strpos(d, 'UPDATE public.shipment_late_carrier_activities')
-   from pg_get_functiondef('public.fn_acknowledge_shipment_late_carrier_activity(uuid, uuid, text)'::regprocedure) d),
-  'ack: locks the shipment, then the operation, then the activity row, before it writes');
+  (select s > 0 and s < o and o < a and a < u
+   from (select
+     pg_temp.at(f, 'FROM public\.shipments\s+WHERE id = p_shipment_id\s+FOR UPDATE') as s,
+     pg_temp.at(f, 'FROM public\.shipment_cancellation_operations\s+WHERE shipment_id = p_shipment_id\s+FOR UPDATE') as o,
+     pg_temp.at(f, 'FROM public\.shipment_late_carrier_activities\s+WHERE shipment_id = p_shipment_id\s+FOR UPDATE') as a,
+     pg_temp.at(f, 'UPDATE public\.shipment_(cancellation_operations|late_carrier_activities)') as u
+     from (select 'public.fn_acknowledge_shipment_late_carrier_activity(uuid, uuid, text)'::regprocedure as f) x) p),
+  'ack: locks the shipment, then the operation and then the activity row FOR UPDATE, before it writes');
 
 -- 2. A late scan writes both copies with the same values ------------------------------
 create table pg_temp.scanned (n integer primary key, r jsonb);
@@ -122,6 +127,10 @@ select ok((select a.first_activity_at between transaction_timestamp() and clock_
   'scan: the activity time is when the scan was recorded, not the carrier event time');
 select is((select r - 'event_id' from pg_temp.scanned where n = 74101),
   '{"inserted": true, "shipment_status": "preparing"}'::jsonb, 'scan: the response keeps its keys and values');
+select is((select (r ->> 'event_id')::uuid from pg_temp.scanned where n = 74101),
+  (select e.id from public.shipment_tracking_events e where e.shipment_id = pg_temp.mu(74101) and e.raw_status = 'first'),
+  'scan: the response event_id is the tracking event it inserted');
+select isnt((select r ->> 'event_id' from pg_temp.scanned where n = 74101), null, 'scan: the response event_id is set');
 select is(pg_temp.total(), 2::bigint, 'two late scans wrote two activity rows');
 
 -- 3. Later and refused scans write nothing to either copy -----------------------------
@@ -159,12 +168,16 @@ select is(pg_temp.scan(74105, 'in_transit', 'shipped', 'first') ->> 'shipment_st
   'no operation: preparing moves to shipped');
 select is(pg_temp.scan(74106, 'delivered', 'delivered', 'first') ->> 'shipment_status', 'delivered',
   'no operation: shipped moves to delivered');
+-- status:shipped_at:delivered_at:events:notices, each time compared as timestamptz with
+-- the carrier event time ('-' when NULL).
 select is(
-  (select string_agg(right(n::text, 5) || ':' || split_part(pg_temp.state(n), ' # ', 3) || ':'
+  (select string_agg(right(n::text, 5) || ':' || s.status::text || ':'
+     || coalesce((s.shipped_at = '2026-10-24 10:00:00+00'::timestamptz)::text, '-') || ':'
+     || coalesce((s.delivered_at = '2026-10-24 10:00:00+00'::timestamptz)::text, '-') || ':'
      || split_part(pg_temp.state(n), ' # ', 4) || ':' || split_part(pg_temp.state(n), ' # ', 5), ' ' order by n)
-   from unnest(array[74103, 74105, 74106]) n),
-  '74103:shipped|2026-10-24 10:00:00+00|-:1:1 74105:shipped|2026-10-24 10:00:00+00|-:1:1 '
-    || '74106:delivered|-|2026-10-24 10:00:00+00:1:1',
+   from unnest(array[74103, 74105, 74106]) n
+   join public.shipments s on s.id = pg_temp.mu(n)),
+  '74103:shipped:true:-:1:1 74105:shipped:true:-:1:1 74106:delivered:-:true:1:1',
   'moved: the event time is stored, one tracking event and one milestone notice each');
 select is(
   (select string_agg(n.event_kind::text, ',' order by n.event_kind) from public.notifications n
