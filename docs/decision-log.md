@@ -446,3 +446,16 @@ The repository is public because CodeRabbit's free plan reviews public repositor
 **Decision (maintainer, 2026-12-02):** `bun run review:local` runs the CLI on the committed branch and, only when the review completes, records the branch's diff fingerprint (the patch id `coderabbit-gate` already uses) under the clone's Git directory. The pre-push hook refuses a push that changes a critical path when that fingerprint has no record. `CODERABBIT_CLI_SKIP="<reason>"` bypasses the check when `coderabbit doctor` fails or the CLI quota is spent; the hook prints the reason. The CLI does not replace the pull request review: the first review of every critical pull request, and every fix round, still goes through `coderabbit-gate`.
 
 **Consequence:** An agent can no longer forget the CLI on a fix round. A merge of `main` into the branch keeps the fingerprint, so `gh pr update-branch` needs no new run; any change to the branch's own diff needs one. The check is a barrier for honest agents, not a lock: the bypass exists, and the record is a local file.
+
+## 2026-12-03: CodeRabbit Essentials Raises the Review Quota
+
+**Context:** On the free open-source plan, all sessions shared one counter of pull request reviews per rolling hour, and the CLI had its own allowance of 3 reviews per hour ("2026-11-29: CodeRabbit Reviews Only Critical Pull Requests", "2026-12-01: Run the CodeRabbit CLI Before a Critical Pull Request"). Sessions that finished critical pull requests at the same time waited for capacity.
+
+**Decision (maintainer, 2026-12-03):** The maintainer paid for CodeRabbit Essentials on 2026-12-03, month to month. Essentials gives 5 pull request reviews per hour and 5 CLI reviews per hour. Every session of the same account shares both counters.
+
+**Consequence:** This supersedes only the quota figures of earlier entries:
+
+- In "2026-11-29: CodeRabbit Reviews Only Critical Pull Requests", the bullet "PR reviews are limited to 1 to 10 per developer per rolling hour, depending on star count" and the sentence "A paid plan (Essentials, USD 24 per developer per month, billed yearly) raises the limit but keeps the gate".
+- In "2026-12-01: Run the CodeRabbit CLI Before a Critical Pull Request", the phrases "costs about one hour of capacity" and "3 reviews per hour on the free and OSS plans".
+
+The rules stay. Only critical pull requests get a CodeRabbit review, the CLI runs before a critical push, the pre-push hook requires its record ("2026-12-02: The Pre-Push Hook Requires a CodeRabbit CLI Review"), and `coderabbit-gate` stays required. Sessions still share the quota, so they rarely need to wait, and `@coderabbitai rate limit` still shows when the next review is available. It is not yet confirmed whether Essentials reviews private repositories. Confirm it before the repository goes private (`docs/go-live.md`, "Status").
