@@ -22,14 +22,19 @@ On #818 an agent needed four CodeRabbit CLI rounds for a small change: the round
   - the pre-push check, the `CODERABBIT_CLI_SKIP` bypass, the `review_completed` status rule and the HEAD-moved check are unchanged;
   - a stamp written before this change (no `mode` or `round`) counts as `full`, round 1.
 - S7. `docs/decision-log.md` records the decision, and `docs/worktrees.md` step 1 describes the incremental review and `--full`.
+- S9 (#789): neither `coderabbit-review` nor `coderabbit-config` is adopted. `docs/worktrees.md` step 1 lists the CLI severity values (`critical`, `major`, `minor`, `trivial`, `info`, `none`) and says the label is a hint, not the round cap's test (a `major` on #818 only made a test depend on the Git version), `coderabbit usage --agent` to check the CLI quota, and `coderabbit config validate .coderabbit.yaml --agent` (no login) before a pull request that changes `.coderabbit.yaml`, which is V2 (no `version`), so V3 fields such as `reviews.behavior.*` do not belong in it. Both commands work with CLI 0.9.7 (checked 2026-12-03).
+- S8 (#809): "A test runs `review:local` in one linked worktree (`git worktree add`) and `--pre-push` in another and the push passes; the stamp is written to a temporary file and renamed, or the check reads the stamp and requires its `fingerprint` field to match."
 
 ## Tasks
 
-- T1 [S1, S2] docs-only round cap for CLI rounds. Route: inline. Commit: 59bdf9f0.
-- T2 [S3-S7] incremental review in `scripts/dev/review-local.ts` with tests and docs. Route: inline (the parent had context left). Control change: own commit and a native review. Commit: 16009bdf.
+- T1 [S1, S2] docs-only round cap for CLI rounds, plus a decision-log entry. Route: inline. Commit: 21a1be90.
+- T2 [S3-S7] incremental review in `scripts/dev/review-local.ts` with tests and docs. Route: gentle-ai-worker (context backstop). Control change: own commit and a native review. Commit: 922be537 (RED observed by the parent: 15 fail on the old code, 27 pass).
+- T3 [S8] #809: atomic stamp write and a cross-worktree test. Route: the same worker, after T2. Commit: 7364cf8d (RED: 3 fail before the fix; the cross-worktree pin fails with `--git-dir`).
+- T4 [S9] #789: copy the useful facts from CodeRabbit's skills into our docs; no skill is adopted. Route: inline, after T3. Commit: pending.
 
 ## Log
 
 - L1 (2026-12-03, maintainer, choosing between options): "1 y 2 ahora". Option 1 was "Extiendo el tope de 2 rondas a la CLI en docs (PR chico)". Option 2 was "review incremental en review-local.ts y el pre-push (toca un control: commit propio y review nativa)".
 - L2 (maintainer, earlier in the session): "si se me hizo ecesivo que te gastaras 4 revisiones del cli en un cambio entre comillas facil".
+- L4 (2026-12-03, maintainer): "aprovecha y lee los issues y a intentar meterlos de una vez aqui. Los que toquen coderabbit". #809 joins this branch. The gate findings (#786, #781, #779) are on `ci/coderabbit-gate-followups`.
 - L3 (evidence): `coderabbit review --help` lists `--base-commit <commit>   Git base commit on current branch for comparison` and `--agent --gate major`. CodeRabbit's pull request reviews are incremental by default (https://docs.coderabbit.ai/configuration/guides/reduce-noise). The cap today is in `docs/worktrees.md` step 1 and covers only pull request reviews.
