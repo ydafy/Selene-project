@@ -13,12 +13,15 @@ This branch closes the open findings on the `coderabbit-gate` required check (`s
 - S6 (#781): "The jq filters of the `rerun-gate` job in `.github/workflows/coderabbit-gate.yml`: the tests fake `gh`, so the filters that pick the pull requests and their latest gate run never run." Run the filters with real `jq` on saved API responses.
 - S7 (#779): "When CodeRabbit finishes its review while a `coderabbit-gate` run is still running, that run decides from check runs it read before the review finished, and fails. The `rerun-gate` job re-runs only a gate run whose status is `completed`, so it skips the running one." Fix: "wait in `rerun-gate` for the running gate to finish before deciding whether to re-run it, or read the head's check runs again just before the gate exits." The maintainer approved the CI workflow change (2026-12-03).
 - S8: existing gate behavior holds. Every existing test passes unchanged. The gate still fails closed. No change makes a review count that does not count today, except S3's narrower staleness for exclusions whose literal prefix matches no changed path.
+- S9 (found on #821): `scripts/dev/review-local.ts` (the CodeRabbit CLI guard `.husky/pre-push` runs) and `scripts/dev/git-env.ts` (the Git environment of the hook scripts) are critical paths in `CRITICAL_PATHS`. A pull request that changes them needs a CodeRabbit review. Other `scripts/dev/` files, and `review-local.test.ts`, stay non-critical.
 
 ## Tasks
 
 - T1 [S1, S2] docs. Route: gentle-ai-worker. Commit: e6b1c501.
 - T2 [S3, S4, S5, S6] gate code and tests. Route: gentle-ai-worker. Control change: own commit and a native review. Commits: 3062cee7 (S3-S5; RED observed for S3, S5 proven by removing each condition), e931f001 (S6; jq tests skip locally without jq and fail in CI without it).
 - T3 [S7] rerun-gate workflow. Route: gentle-ai-worker. CI change, approved: own commit and a native review. Commit: 992be127 (RED: 3 of 5 new tests failed before the change).
+- T4 [S9] add the pre-push guard and git-env to `CRITICAL_PATHS`. Route: inline. Control change: native review and an independent verifier (assess, item 2). Commit: dae5c5d8 (RED: `marks delivery and CI as critical` failed before the change).
+- T5 bounded rerun-gate wait (native review advisories R4-001, R3-001, R3-002). Route: gentle-ai-worker. Commit: 7ea31a37.
 
 ## Log
 
@@ -28,3 +31,4 @@ This branch closes the open findings on the `coderabbit-gate` required check (`s
   - #785 "Cerrarlo como riesgo aceptado (recomendado)". Closed as not planned.
   - #789 "Sí, evaluá y traé lo útil (recomendado)". Handled separately.
 - L3: the CLI-side work (#809, round cap, incremental review) is on branch `ci/coderabbit-cli-rounds` (`odd/tasks/coderabbit-cli-rounds.md`). This branch does not touch `scripts/dev/review-local.ts`.
+- L4 (2026-12-03): the gate called #821 "not a critical pull request" although it changed the pre-push guard `scripts/dev/review-local.ts`. `.husky/**` was critical, and the script it runs was not.
