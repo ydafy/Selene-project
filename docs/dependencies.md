@@ -164,7 +164,7 @@ To change the CLI version:
 1. Read the release notes. For a major, also read the migration guide the notes link, and do the upgrade in its own worktree and commit.
 2. Search the repository for every command and flag the notes change: `git grep -n "supabase "`. Fix the scripts and docs in the same commit.
 3. For a major, run `supabase stop` in every worktree first. A major can rename the local containers, and the old stack would keep running beside the new one.
-4. Change the `version:` in every setup-cli step: `git grep -n "supabase/setup-cli" .github` lists them (`ci.yml`, `deploy-staging.yml`, and `verify-harnesses-weekly.yml` today).
+4. Change the `version:` in every setup-cli step: `git grep -n "supabase/setup-cli" .github` lists them (`.github/workflows/ci.yml`, `.github/workflows/deploy-staging.yml`, and `.github/workflows/verify-harnesses-weekly.yml` today).
 5. Install the same version locally: `scoop unhold supabase`, `scoop update supabase`, `scoop hold supabase`. If the latest release is newer than the one you pinned, run `scoop uninstall supabase` and `scoop install supabase@<version>` instead.
 6. Run `supabase start`, `supabase db reset` and `bun run test:db`. CI's `db-test` job proves the pin on the pull request.
 
