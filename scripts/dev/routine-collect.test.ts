@@ -790,8 +790,13 @@ describe('collectSecurity', () => {
   });
 });
 
-const MAIN_RUNS =
-  'gh run list --branch main --created >=2026-11-23 --limit 200 --json databaseId,workflowName,displayTitle,createdAt,conclusion';
+// Runs started by issues or check_run events also report head branch main, so
+// the section lists only the events a change on main or a schedule starts.
+const mainRunsBy = (event: string) =>
+  `gh run list --branch main --event ${event} --created >=2026-11-23 --limit 200 --json databaseId,workflowName,displayTitle,createdAt,conclusion`;
+const PUSH_RUNS = mainRunsBy('push');
+const SCHEDULE_RUNS = mainRunsBy('schedule');
+const DISPATCH_RUNS = mainRunsBy('workflow_dispatch');
 
 function mainRuns(...items: [number, string, string, string, string][]) {
   return JSON.stringify(
@@ -829,14 +834,20 @@ describe('collectAppHealth', () => {
     const section = await collectAppHealth(
       fakeRun({
         [PERFORMANCE_ADVISORS]: PERFORMANCE_FINDINGS,
-        [MAIN_RUNS]: mainRuns(
-          [38, 'Release', 'r', '2026-11-28T12:00:00Z', 'cancelled'],
-          [37, 'Release', 'r', '2026-11-28T10:00:00Z', 'startup_failure'],
-          [36, 'Backup', 'b', '2026-11-27T12:00:00Z', 'timed_out'],
+        [PUSH_RUNS]: mainRuns(
           [35, 'CI', 'chore: z', '2026-11-27T10:00:00Z', ''],
           [34, 'CI', 'fix: x', '2026-11-26T12:00:00Z', 'success'],
           [33, 'CI', 'fix: x', '2026-11-26T10:00:00Z', 'failure'],
           [32, 'Deploy staging', 'feat: y', '2026-11-25T10:00:00Z', 'failure'],
+        ),
+        [SCHEDULE_RUNS]: mainRuns(
+          [38, 'Release', 'r', '2026-11-28T12:00:00Z', 'cancelled'],
+          [37, 'Release', 'r', '2026-11-28T10:00:00Z', 'startup_failure'],
+          [36, 'Backup', 'b', '2026-11-27T12:00:00Z', 'timed_out'],
+        ),
+        // A manual run counts as the later green run of a failed push run.
+        [DISPATCH_RUNS]: mainRuns(
+          [39, 'Deploy staging', 'feat: y', '2026-11-25T12:00:00Z', 'success'],
           [31, 'Deploy staging', 'feat: w', '2026-11-24T10:00:00Z', 'success'],
         ),
       }),
@@ -846,10 +857,34 @@ describe('collectAppHealth', () => {
     expect(section.failed).toBe(false);
     expect(section.lines).toEqual([
       'Failed runs on main since 2026-11-23 (4):',
-      '- Deploy staging: run 32 failed (2026-11-25T10:00:00Z, "feat: y"); no later run succeeded. Needs a decision; read gh run view 32 --log-failed.',
+      '- Deploy staging: run 32 failed (2026-11-25T10:00:00Z, "feat: y"); run 39 succeeded later (2026-11-25T12:00:00Z).',
       '- CI: run 33 failed (2026-11-26T10:00:00Z, "fix: x"); run 34 succeeded later (2026-11-26T12:00:00Z).',
       '- Backup: run 36 failed (2026-11-27T12:00:00Z, "b"); no later run succeeded. Needs a decision; read gh run view 36 --log-failed.',
       '- Release: run 37 failed (2026-11-28T10:00:00Z, "r"); no later run succeeded. Needs a decision; read gh run view 37 --log-failed.',
+      ...PERFORMANCE_LINES,
+    ]);
+  });
+
+  it('lists no failed runs while one event list is missing, so a green run it holds cannot be lost', async () => {
+    const section = await collectAppHealth(
+      fakeRun({
+        [PUSH_RUNS]: mainRuns([
+          33,
+          'CI',
+          'x',
+          '2026-11-26T10:00:00Z',
+          'failure',
+        ]),
+        [SCHEDULE_RUNS]: new Error('exit 1: HTTP 502'),
+        [DISPATCH_RUNS]: mainRuns(),
+        [PERFORMANCE_ADVISORS]: PERFORMANCE_FINDINGS,
+      }),
+      DATES,
+      ACCEPTED,
+    );
+    expect(section.failed).toBe(true);
+    expect(section.lines).toEqual([
+      `Could not check: ${SCHEDULE_RUNS}: exit 1: HTTP 502`,
       ...PERFORMANCE_LINES,
     ]);
   });
@@ -869,7 +904,9 @@ describe('collectAppHealth', () => {
     );
     const limited = await collectAppHealth(
       fakeRun({
-        [MAIN_RUNS]: full,
+        [PUSH_RUNS]: full,
+        [SCHEDULE_RUNS]: mainRuns(),
+        [DISPATCH_RUNS]: mainRuns(),
         [PERFORMANCE_ADVISORS]: PERFORMANCE_FINDINGS,
       }),
       DATES,
@@ -877,20 +914,22 @@ describe('collectAppHealth', () => {
     );
     expect(limited.failed).toBe(true);
     expect(limited.lines).toEqual([
-      `Could not check: ${MAIN_RUNS}: the list reached its limit of 200; raise --limit.`,
+      `Could not check: ${PUSH_RUNS}: the list reached its limit of 200; raise --limit.`,
       ...PERFORMANCE_LINES,
     ]);
 
     const failing = await collectAppHealth(
       fakeRun({
-        [MAIN_RUNS]: new Error('exit 1: HTTP 502'),
+        [PUSH_RUNS]: new Error('exit 1: HTTP 502'),
+        [SCHEDULE_RUNS]: mainRuns(),
+        [DISPATCH_RUNS]: mainRuns(),
         [PERFORMANCE_ADVISORS]: new Error('exit 1: Unauthorized'),
       }),
       DATES,
       ACCEPTED,
     );
     expect(failing.lines).toEqual([
-      `Could not check: ${MAIN_RUNS}: exit 1: HTTP 502`,
+      `Could not check: ${PUSH_RUNS}: exit 1: HTTP 502`,
       `Could not check: ${PERFORMANCE_ADVISORS}: exit 1: Unauthorized`,
     ]);
   });
@@ -1134,7 +1173,9 @@ const allResponses = (overrides: Record<string, string | Error> = {}) => ({
   ...dependencyResponses(),
   ...securityResponses(),
   ...backlogResponses(),
-  [MAIN_RUNS]: '[]',
+  [PUSH_RUNS]: '[]',
+  [SCHEDULE_RUNS]: '[]',
+  [DISPATCH_RUNS]: '[]',
   [PERFORMANCE_ADVISORS]: PERFORMANCE_FINDINGS,
   ...workflowResponses(),
   ...worktreeResponses(),
