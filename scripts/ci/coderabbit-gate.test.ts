@@ -970,6 +970,8 @@ timeout() { shift; "$@"; }
   [[ -f "$CALLS.watched" ]] && state=${after}
   case "$*" in
     "api repos/o/r/commits/abc/pulls "*) printf '1 h1\\n' ;;
+    *'workflow_runs[0]'*)
+      case $state in running) echo "running 101" ;; failure) echo 101 ;; esac ;;
     *'.status != "completed"'*) [[ $state == running ]] && echo 101; true ;;
     *'.status == "completed"'*) [[ $state == failure ]] && echo 101; true ;;
     "run watch 101 "*) touch "$CALLS.watched" ;;
@@ -1044,7 +1046,7 @@ timeout() { shift; "$@"; }
   // runs the command, or stops it with 124 when `fault` is `timeout`.
   type Fault =
     | 'unfinished read'
-    | 'recheck read'
+    | 'snapshot read'
     | 'watch fails'
     | 'timeout'
     | 'no time left';
@@ -1057,13 +1059,19 @@ timeout() { shift; "$@"; }
   echo "gh $*" >> "$CALLS"
   case "$*" in
     "api repos/o/r/commits/abc/pulls "*) printf '1 h1\\n2 h2\\n' ;;
-    *"head_sha=h1&"*'.status != "completed"'*)
-      case "$FAULT" in
-        "unfinished read") return 1 ;;
-        "recheck read") [[ -f "$CALLS.read" ]] && return 1; touch "$CALLS.read" ;;
-      esac
-      echo 101 ;;
-    *"head_sha=h1&"*'.status == "completed"'*) ;;
+    *"head_sha=h1&"*)
+      # The first read of #1's runs comes before the wait, the second after it.
+      local n=1
+      [[ -f "$CALLS.read" ]] && n=2
+      touch "$CALLS.read"
+      [[ "$FAULT" == "unfinished read" && $n == 1 ]] && return 1
+      [[ "$FAULT" == "snapshot read" && $n == 2 ]] && return 1
+      case "$*" in
+        *'workflow_runs[0]'*) echo "running 101" ;;
+        *'.status != "completed"'*) echo 101 ;;
+      esac ;;
+    *"head_sha=h2&"*'workflow_runs[0]'*)
+      if [[ -f "$CALLS.102" ]]; then echo 102; else echo "running 102"; fi ;;
     *"head_sha=h2&"*'.status != "completed"'*) [[ -f "$CALLS.102" ]] || echo 102 ;;
     *"head_sha=h2&"*'.status == "completed"'*) [[ -f "$CALLS.102" ]] && echo 102; true ;;
     "run watch 101 "*) [[ "$FAULT" == "watch fails" ]] && return 1; true ;;
@@ -1116,7 +1124,7 @@ timeout() {
 
   for (const [fault, calls, error] of [
     ['unfinished read', [], READ_FAILED],
-    ['recheck read', WATCH_101, READ_FAILED],
+    ['snapshot read', WATCH_101, READ_FAILED],
     ['watch fails', WATCH_101, STILL_RUNNING],
     ['timeout', ['timeout 360'], STILL_RUNNING],
   ] as [Fault, string[], string][]) {
@@ -1140,6 +1148,79 @@ timeout() {
     });
   });
 
+  // Gate run 101 is running when the job starts, and finishes with a failure
+  // after the first `flip` reads that follow the wait. Whenever it finishes,
+  // the step either re-runs it or says it is still running; it is never left
+  // red in silence (CodeRabbit CLI review, round 1).
+  function race(flip: number) {
+    const calls = join(tempDir('coderabbit-gate-rerun-'), 'calls').replaceAll(
+      '\\',
+      '/',
+    );
+    const fake = `gh() {
+  echo "gh $*" >> "$CALLS"
+  local n=0 state=running
+  if [[ -f "$CALLS.watched" ]]; then
+    n=$(cat "$CALLS.reads" 2>/dev/null || echo 0)
+    ((n >= FLIP)) && state=failure
+  fi
+  case "$*" in
+    "api repos/o/r/commits/abc/pulls "*) printf '1 h1\\n' ;;
+    "run watch 101 "*) touch "$CALLS.watched" ;;
+    "run rerun 101 "*) ;;
+    *"head_sha=h1&"*)
+      [[ -f "$CALLS.watched" ]] && echo $((n + 1)) > "$CALLS.reads"
+      case "$*" in
+        *'workflow_runs[0]'*)
+          if [[ $state == running ]]; then echo "running 101"; else echo 101; fi ;;
+        *'.status != "completed"'*) [[ $state == running ]] && echo 101; true ;;
+        *'.status == "completed"'*) [[ $state == failure ]] && echo 101; true ;;
+      esac ;;
+    *) echo "unexpected call: $*" >&2; return 1 ;;
+  esac
+}
+timeout() { shift; "$@"; }
+`;
+    const run = Bun.spawnSync(['bash', '-c', fake + script], {
+      env: {
+        ...process.env,
+        CALLS: calls,
+        FLIP: String(flip),
+        GH_REPO: 'o/r',
+        CHECK_SHA: 'abc',
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    return {
+      exitCode: run.exitCode,
+      reruns: readFileSync(calls, 'utf8')
+        .split('\n')
+        .filter((call) => call.startsWith('gh run rerun')),
+      errors: run.stdout
+        .toString()
+        .split('\n')
+        .filter((line) => line.startsWith('::error::')),
+    };
+  }
+
+  it('re-runs a gate run whose status after the wait is a failure', () => {
+    expect(race(0)).toEqual({
+      exitCode: 0,
+      reruns: ['gh run rerun 101 --repo o/r'],
+      errors: [],
+    });
+  });
+
+  for (const flip of [1, 2])
+    it(`reports a gate run that finishes after ${flip} read(s) past the wait`, () => {
+      expect(race(flip)).toEqual({
+        exitCode: 1,
+        reruns: [],
+        errors: [STILL_RUNNING],
+      });
+    });
+
   // The step's jq filters, run with the real jq on saved API responses (#781).
   // `gh api --jq` prints strings raw, as `jq -r` does. Without jq the tests
   // skip locally and fail in CI, whose ubuntu runners ship it.
@@ -1155,9 +1236,7 @@ timeout() {
     const UNFINISHED = filter(
       '.workflow_runs[] | select(.status != "completed")',
     );
-    const FAILED = filter(
-      '.workflow_runs[] | select(.status == "completed" and .conclusion != "success")',
-    );
+    const LATEST = filter('.workflow_runs[0]');
     function jq(text: string | undefined, fixture: string): string[] {
       if (!JQ)
         throw new Error(
@@ -1180,11 +1259,11 @@ timeout() {
     }
 
     it('finds every filter in the workflow', () => {
-      expect({ OPEN, UNFINISHED, FAILED }).toEqual({
+      expect({ OPEN, UNFINISHED, LATEST }).toEqual({
         OPEN: '.[] | select(.state == "open") | "\\(.number) \\(.head.sha)"',
         UNFINISHED: '.workflow_runs[] | select(.status != "completed") | .id',
-        FAILED:
-          '.workflow_runs[] | select(.status == "completed" and .conclusion != "success") | .id',
+        LATEST:
+          '.workflow_runs[0] // empty | if .status != "completed" then "running \\(.id)" elif .conclusion != "success" then "\\(.id)" else empty end',
       });
     });
 
@@ -1199,9 +1278,16 @@ timeout() {
       expect(jq(UNFINISHED, 'gate-runs.json')).toEqual(['201', '202']);
     });
 
-    it.skipIf(skip)('picks the completed gate runs that did not pass', () => {
-      expect(jq(FAILED, 'gate-runs.json')).toEqual(['203', '205', '206']);
-    });
+    // Each fixture's first run is the latest; the one after it must not count.
+    for (const [fixture, expected] of [
+      ['gate-run-latest-failure.json', ['203']],
+      ['gate-run-latest-in-progress.json', ['running 201']],
+      ['gate-run-latest-success.json', []],
+      ['gate-run-none.json', []],
+    ] as [string, string[]][])
+      it.skipIf(skip)(`reads the latest gate run of ${fixture}`, () => {
+        expect(jq(LATEST, fixture)).toEqual(expected);
+      });
   });
 });
 

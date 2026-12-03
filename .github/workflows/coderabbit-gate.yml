@@ -119,24 +119,26 @@ jobs:
                 echo "watching coderabbit-gate run $running of #$pr stopped with exit code $?"
               fi
             fi
-            if ! run="$(gh api "$runs" \
-              --jq '.workflow_runs[] | select(.status == "completed" and .conclusion != "success") | .id' < /dev/null)"; then
+            # One read of the latest gate run decides: `running <id>` when it has
+            # not finished, `<id>` when it finished without passing, nothing when
+            # it passed or there is none. Two reads could each miss a run that
+            # finishes between them.
+            if ! latest="$(gh api "$runs" \
+              --jq '.workflow_runs[0] // empty | if .status != "completed" then "running \(.id)" elif .conclusion != "success" then "\(.id)" else empty end' < /dev/null)"; then
               echo "::error::reading the coderabbit-gate runs of #$pr failed"
               failed=1
               continue
             fi
-            if [[ -n "$run" ]]; then
-              echo "re-running coderabbit-gate run $run for #$pr"
-              if ! gh run rerun "$run" --repo "$GH_REPO" < /dev/null; then
-                echo "::error::re-running coderabbit-gate run $run for #$pr failed"
+            if [[ "$latest" == "running "* ]]; then
+              # A run that started after the first read read the finished review.
+              if [[ -n "$running" ]]; then
+                echo "::error::coderabbit-gate run ${latest#running } of #$pr is still running; re-run it when it finishes"
                 failed=1
               fi
-            elif [[ -n "$running" ]]; then
-              if ! still="$(gh api "$runs" --jq "$unfinished" < /dev/null)"; then
-                echo "::error::reading the coderabbit-gate runs of #$pr failed"
-                failed=1
-              elif [[ -n "$still" ]]; then
-                echo "::error::coderabbit-gate run $still of #$pr is still running; re-run it when it finishes"
+            elif [[ -n "$latest" ]]; then
+              echo "re-running coderabbit-gate run $latest for #$pr"
+              if ! gh run rerun "$latest" --repo "$GH_REPO" < /dev/null; then
+                echo "::error::re-running coderabbit-gate run $latest for #$pr failed"
                 failed=1
               fi
             fi

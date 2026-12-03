@@ -1,0 +1,7 @@
+{
+  "total_count": 2,
+  "workflow_runs": [
+    { "id": 203, "status": "completed", "conclusion": "failure" },
+    { "id": 204, "status": "completed", "conclusion": "success" }
+  ]
+}
