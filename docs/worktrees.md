@@ -2,6 +2,8 @@
 
 Features are developed in parallel worktrees under `C:/dev/School-portal-worktrees/`. This page says what a worktree leaves behind and how to remove it when the work is done.
 
+Open the agent session (Gentle Shell) from the worktree folder you work in, not from the main checkout: skills, `odd/tasks/` documents and subagent roots resolve from the folder the session starts in.
+
 ## What a new worktree gets
 
 The Git hooks set up a worktree on their own:
@@ -19,7 +21,7 @@ The Git hooks set up a worktree on their own:
 | Remote branch                                                                                                     | GitHub                                         | Yes, on merge: the repository deletes head branches automatically |
 | Local Supabase stack (stack mode creates one per worktree and branch)                                             | `~/.supabase/stacks/<hash>`, Docker containers | No                                                                |
 
-Stack mode keeps one stack per worktree and branch, so a worktree that stays alive also keeps the stacks of every branch it had before. `bun run worktree:clean --stale-stacks` removes those ([below](#stacks-of-old-branches)).
+Stack mode keeps one stack per worktree and branch, so a worktree that stays alive also keeps the stacks of every branch it had before. Every run of `worktree:clean` lists those stacks too, and destroys them with `--yes` ([below](#stale-stacks)).
 
 ## Clean up a finished worktree
 
@@ -30,7 +32,7 @@ bun run worktree:clean <folder name or path>        # prints the plan, changes n
 bun run worktree:clean <folder name or path> --yes  # runs it
 ```
 
-In order, it stops the worktree's Supabase stack, stops its CodeGraph daemon, removes the worktree, prunes the registration, deletes the local branch with `git branch -D` after checking that the branch is merged into `origin/main` (`-d` would also compare it against its upstream, which can lag behind), prunes remote-tracking branches, and deletes the stack data folders whose `state.json` names the worktree.
+In order, it stops the worktree's Supabase stack, stops its CodeGraph daemon, removes the worktree, prunes the registration, deletes the local branch with `git branch -D` after checking that the branch is merged into `origin/main` (`-d` would also compare it against its upstream, which can lag behind), prunes remote-tracking branches, and then destroys every [stale stack](#stale-stacks) of this repository, the removed worktree's stacks included, with `supabase stack destroy` (which also removes their Docker volumes). The plan lists those stacks computed as if the worktree were already gone; if `supabase stack list` fails, the plan says so in a warning and the removal still runs.
 
 It refuses, and changes nothing, when:
 
@@ -39,38 +41,32 @@ It refuses, and changes nothing, when:
 - git cannot read the worktree's status (it never assumes a worktree is clean);
 - the target is the main checkout or the worktree the command runs in;
 - the path is not a worktree of this repository;
-- the arguments mix a worktree with `--orphans` or `--stale-stacks`, or include an unknown flag.
+- the arguments mix a worktree with `--stale-stacks`, or include an unknown flag (`--orphans` is gone: `--stale-stacks` covers stacks of deleted worktree folders).
 
 The CodeGraph daemon (its lock file `daemon.pid` lives in `.codegraph/`) is stopped because it outlives the terminal and the agent session that started it: on Windows it keeps the index database in `.codegraph/` open for up to five minutes after its last client leaves, which is why a removal used to work only after waiting or restarting the machine. The command stops it only after the daemon answers on its socket with the pid in the lock file, so a stale lock file never kills an unrelated process that reused the pid.
 
 Git removes the worktree with `core.longpaths` on, because `node_modules` holds paths longer than 260 characters. Deleting `node_modules` prints nothing for a few minutes on Windows, so the command announces it first: do not interrupt it (an interrupted run leaves a half-deleted folder that the same command finishes on a rerun). If `git worktree remove` still fails, the command deletes the folder itself (the worktree already passed every check above). If Windows keeps the folder locked (an open terminal, editor, agent session or Docker Desktop), the command stops: close what holds it and run the same command again.
 
-Git drops the registration even when it cannot delete the folder, so before this fix a rerun answered `is not a worktree of this repository`. Now a rerun recognizes the leftover: a folder whose `.git` file points to a missing `.git/worktrees/<name>` of this repository, or a folder the command marked before deleting it. Before every delete the command writes a marker in a `worktree-clean-pending` folder inside the main checkout's git directory and removes it once the folder is gone, because the delete can remove the folder's `.git` file before the rest (an interrupted run then leaves a folder with no `.git` file at all). Its plan warns that git can no longer check the folder for uncommitted work, then it stops the CodeGraph daemon, deletes the folder, prunes, and deletes the stack data that names the folder. It keeps the data of a stack whose containers still run (or when Docker cannot answer), because `supabase stop` cannot run without the worktree, and names the `supabase stack destroy` command to run. A folder whose `.git` file points anywhere else, or one that contains the main checkout or a registered worktree, is still refused. If a later step fails (deleting the branch or a stack folder), the command names it, ends with `finished with problems` and exits with code 1. A `supabase stop` that could not run is reported as a warning: a worktree without a running stack is the normal case.
+Git drops the registration even when it cannot delete the folder, so before this fix a rerun answered `is not a worktree of this repository`. Now a rerun recognizes the leftover: a folder whose `.git` file points to a missing `.git/worktrees/<name>` of this repository, or a folder the command marked before deleting it. Before every delete the command writes a marker in a `worktree-clean-pending` folder inside the main checkout's git directory and removes it once the folder is gone, because the delete can remove the folder's `.git` file before the rest (an interrupted run then leaves a folder with no `.git` file at all). Its plan warns that git can no longer check the folder for uncommitted work, then it stops the CodeGraph daemon, deletes the folder, prunes, and destroys the stale stacks. It keeps a stack whose containers still run (or when Docker cannot answer), because `supabase stop` cannot run without the worktree: stop or destroy it with `supabase stack destroy --stack <id> --yes`. A folder whose `.git` file points anywhere else, or one that contains the main checkout or a registered worktree, is still refused. If a later step fails (deleting the branch or a stack folder), the command names it, ends with `finished with problems` and exits with code 1. A `supabase stop` that could not run is reported as a warning: a worktree without a running stack is the normal case.
 
-## Stack data of worktrees already deleted
-
-```bash
-bun run worktree:clean --orphans        # lists stack data whose worktree folder no longer exists
-bun run worktree:clean --orphans --yes  # deletes it
-```
-
-It only considers stack data of this repository: projects whose root is the main checkout or a folder under `<main checkout>-worktrees` (for example `C:/dev/School-portal-worktrees`). Stack data of other projects on the same machine is never listed, even when their folder is gone.
-
-## Stacks of old branches
+## Stale stacks
 
 ```bash
 bun run worktree:clean --stale-stacks        # lists every stack of this repository and whether it is stale
 bun run worktree:clean --stale-stacks --yes  # destroys the stale ones
 ```
 
-Run it from the main checkout. It reads `supabase stack list` and treats a stack as stale only when all of these hold:
+Run it from the main checkout when no worktree is ready to remove; `worktree:clean <folder name>` runs the same pass. It reads `supabase stack list` and only considers stacks of this repository: projects whose root is the main checkout or a folder under `<main checkout>-worktrees` (for example `C:/dev/School-portal-worktrees`). Stacks of other projects on the same machine are never listed. It checks each stack in this order and stops at the first rule that applies:
 
-- its project root is the main checkout or a folder under `<main checkout>-worktrees`;
-- it is not the stack of the branch a worktree (or the main checkout) has checked out now;
-- its branch no longer exists locally, or is merged into `origin/main`;
-- it is not running (the CLI reports its owner as `reachable`): stop it first.
+1. The stack of the branch a worktree (or the main checkout) has checked out now: kept.
+2. A running stack: kept ("running: stop it first"). A stack runs when the CLI reports its owner as `reachable` or `docker ps` shows a container with its `com.supabase.stack` label. When Docker does not answer, every stack counts as running.
+3. Its worktree folder no longer exists: stale, whatever its branch.
+4. No recorded branch: kept.
+5. Its branch is merged into `origin/main`, or exists neither locally nor on `origin`: stale. A branch that exists only on `origin` is judged by the remote branch, so a stack of unmerged work pushed from another machine is kept.
 
-It keeps stacks without a recorded branch and prints the reason for every stack it keeps. With `--yes` it runs `supabase stack destroy --stack <id> --yes` for each stale stack. Stacks written by an older CLI that `supabase stack list` cannot decode get their own section: their branch comes from `state.json`, the same rules apply, a stack with running Docker containers is kept, and a stale one is deleted as a folder, because the CLI cannot read it. A stack that fails to go is named, and the command exits with code 1.
+It prints the reason for every stack it keeps.
+
+The Supabase CLI has `supabase stack prune` for stacks whose folder is gone, but it destroys them for every project on the machine, so this command does not call it. With `--yes` it runs `supabase stack destroy --stack <id> --yes` for each stale stack. Stacks written by an older CLI that `supabase stack list` cannot decode get their own section: their branch comes from `state.json`, the same rules apply, a stack with running Docker containers is kept, and a stale one is deleted as a folder, because the CLI cannot read it. A stack that fails to go is named, and the command exits with code 1.
 
 ## Docker while other sessions work in parallel
 
