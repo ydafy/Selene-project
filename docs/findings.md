@@ -15,7 +15,7 @@ gh issue view <N> -R ydafy/Selene-project --comments
 gh api --paginate repos/ydafy/Selene-project/issues/<N>/timeline --jq '.[] | select(.event == "cross-referenced") | .source.issue.html_url'
 gh issue list -R ydafy/Selene-project --label area:<area> --limit 200
 gh issue list -R ydafy/Selene-project --search "<file, script, or command>" --limit 200
-gh api repos/ydafy/Selene-project/security-advisories
+gh api --paginate "repos/ydafy/Selene-project/security-advisories?state=draft"
 ```
 
 Pass `-R ydafy/Selene-project`: without it, `gh` can resolve another repository and return its issues. Pass `--limit`: `gh issue list` stops at 30 issues by default and does not say it cut the list.

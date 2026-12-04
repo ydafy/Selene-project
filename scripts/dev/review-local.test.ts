@@ -317,6 +317,37 @@ describe('review:local (S1-S4)', () => {
     expect(stamps(cwd)).toEqual([]);
   });
 
+  it('#826: a complete line with outcome failed writes no stamp and prints its message, whatever the exit code', () => {
+    const cwd = repo();
+    const head = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    const fp = fingerprint(cwd);
+    const failed = {
+      ...COMPLETE(1),
+      outcome: 'failed',
+      message: 'Repository context was unavailable for this review.',
+    };
+
+    for (const exitCode of [1, 0]) {
+      const result = run(cwd, [], {
+        cli: () => ({ exitCode, stdout: jsonLines(failed), stderr: '' }),
+      });
+
+      expect(result.code).toBe(1);
+      expect(result.out).toEqual([
+        FIRST_ROUND,
+        `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
+      ]);
+      expect(result.err).toEqual([
+        'coderabbit: Repository context was unavailable for this review.',
+        ...(exitCode === 0
+          ? []
+          : [`review-local: coderabbit exited with code ${exitCode}`]),
+        'review-local: the CodeRabbit CLI review did not complete; no stamp written',
+      ]);
+      expect(stamps(cwd)).toEqual([]);
+    }
+  });
+
   it('S3: a run without a complete line writes no stamp', () => {
     const cwd = repo();
     const head = commit(cwd, { 'notes/readme.txt': 'one\n' });
@@ -665,6 +696,11 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     );
   }
 
+  // As a push leaves it: the branch on origin at the stamped commit (#826).
+  function pushed(cwd: string, sha: string) {
+    git(cwd, 'update-ref', 'refs/remotes/origin/feature', sha);
+  }
+
   function readStamp(cwd: string, fp: string): unknown {
     return JSON.parse(readFileSync(join(stampDir(cwd), `${fp}.json`), 'utf8'));
   }
@@ -677,6 +713,7 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     const head = commit(cwd, { 'notes/readme.txt': 'two\n' });
     const fp = fingerprint(cwd);
 
+    pushed(cwd, first);
     const result = run(cwd, [], { cli: completeCli });
 
     expect(result.code).toBe(0);
@@ -720,6 +757,7 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
       round: 2,
     });
 
+    pushed(cwd, b);
     const result = run(cwd, [], { cli: completeCli });
 
     expect(result.code).toBe(0);
@@ -740,6 +778,34 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
       mode: 'incremental',
       baseCommit: b,
       round: 3,
+    });
+  });
+
+  it('#826: a stamp head that is not on origin yet falls back to the full review and keeps the round', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    writeStamp(cwd, 'first', { head: first, mode: 'full', round: 1 });
+    const head = commit(cwd, { 'notes/readme.txt': 'two\n' });
+    const fp = fingerprint(cwd);
+
+    const result = run(cwd, [], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: CLI_ARGS, cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      `review-local: full review (round 2): ${first} is not on origin yet, and the CLI compares only with a pushed commit`,
+      `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect(readStamp(cwd, fp)).toEqual({
+      fingerprint: fp,
+      findings: 0,
+      reviewedAt: NOW.toISOString(),
+      head,
+      mode: 'full',
+      round: 2,
     });
   });
 
@@ -850,6 +916,7 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     const head = commit(cwd, { 'notes/readme.txt': 'two\n' });
     const fp = fingerprint(cwd);
 
+    pushed(cwd, first);
     const result = run(cwd, [], { cli: completeCli });
 
     expect(result.code).toBe(0);
@@ -915,6 +982,7 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     writeStamp(cwd, 'a-lower', { head: b, mode: 'full', round: 1 });
     writeStamp(cwd, 'z-higher', { head: b, mode: 'full', round: 2 });
 
+    pushed(cwd, b);
     const result = run(cwd, [], { cli: completeCli });
 
     expect(result.code).toBe(0);
