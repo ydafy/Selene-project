@@ -1,0 +1,4 @@
+# Read by ripgrep and fd, and so by the agents' grep and find tools, which
+# search hidden files. Keeps Git internals out of results, including the
+# stale review snapshots under .git/gentle-ai/candidate-views/.
+.git/
