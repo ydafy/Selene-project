@@ -425,7 +425,7 @@ describe('review:local (S1-S4)', () => {
     expect(stamps(cwd)).toEqual([]);
   });
 
-  it('S4: findings are printed with the count, and the stamp is still written', () => {
+  it('S4: findings are printed with the count, their full text is kept next to the stamp (#834), and the stamp is still written', () => {
     const cwd = repo();
     const head = commit(cwd, { 'notes/readme.txt': 'one\n' });
     const fp = fingerprint(cwd);
@@ -439,6 +439,7 @@ describe('review:local (S1-S4)', () => {
             type: 'finding',
             severity: 'minor',
             title: 'Typo in heading',
+            comment: '**Typo in heading.**\n\nThe heading says "Readme".',
             fileName: 'notes/readme.txt',
             startLine: 1,
             endLine: 2,
@@ -467,9 +468,26 @@ describe('review:local (S1-S4)', () => {
       '[minor] notes/readme.txt:1-2 Typo in heading',
       '[major] notes/readme.txt:3 Missing check',
       'review-local: 2 findings',
+      `review-local: full text of the findings: ${join(stampDir(cwd), `${fp}.findings.md`)}`,
       `review-local: stamp written for ${fp}`,
     ]);
-    expect(stamps(cwd)).toEqual([`${fp}.json`]);
+    expect(stamps(cwd).sort()).toEqual([`${fp}.findings.md`, `${fp}.json`]);
+    expect(readFileSync(join(stampDir(cwd), `${fp}.findings.md`), 'utf8')).toBe(
+      [
+        `# CodeRabbit CLI findings for ${head} (${fp})`,
+        '',
+        '## [minor] notes/readme.txt:1-2 Typo in heading',
+        '',
+        '**Typo in heading.**',
+        '',
+        'The heading says "Readme".',
+        '',
+        '## [major] notes/readme.txt:3 Missing check',
+        '',
+        '(no detail in the CLI output)',
+        '',
+      ].join('\n'),
+    );
     expect(
       JSON.parse(readFileSync(join(stampDir(cwd), `${fp}.json`), 'utf8'))
         .findings,
@@ -1043,7 +1061,7 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     });
   });
 
-  it('S4: --full reviews a diff that already has a stamp and overwrites it', () => {
+  it('S4: --full reviews a diff that already has a stamp and overwrites it, and drops its old findings text', () => {
     const cwd = repo();
     const head = commit(cwd, { 'notes/readme.txt': 'one\n' });
     const fp = fingerprint(cwd);
@@ -1054,6 +1072,8 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
       mode: 'full',
       round: 1,
     });
+    // The full text of the 5 earlier findings must not outlive them (#834).
+    writeFileSync(join(stampDir(cwd), `${fp}.findings.md`), 'old');
 
     const result = run(cwd, ['--full'], { cli: completeCli });
 

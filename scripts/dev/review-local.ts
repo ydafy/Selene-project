@@ -22,6 +22,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -179,6 +180,8 @@ function priorStamp(cwd: string, head: string): PriorStamp | undefined {
 type Finding = {
   severity?: string;
   title?: string;
+  // The full text of the finding, as the CLI reports it (Markdown).
+  comment?: string;
   fileName?: string;
   startLine?: number;
   endLine?: number;
@@ -336,6 +339,28 @@ function review(deps: Deps, full: boolean): number {
     return 1;
   }
   mkdirSync(join(stamp, '..'), { recursive: true });
+  // The one-line summaries above are often not enough to act on or to answer
+  // a finding, and the CLI output is gone after the run (#834). The file ends
+  // in .md, so priorStamp never reads it as a stamp.
+  const details = stamp.replace(/\.json$/, '.findings.md');
+  // A new review of the same diff replaces the old text, or removes it.
+  if (findings.length === 0) rmSync(details, { force: true });
+  else {
+    writeFileSync(
+      details,
+      [
+        `# CodeRabbit CLI findings for ${head} (${fingerprint})`,
+        '',
+        ...findings.flatMap((finding) => [
+          `## ${formatFinding(finding)}`,
+          '',
+          finding.comment?.trim() || '(no detail in the CLI output)',
+          '',
+        ]),
+      ].join('\n'),
+    );
+    out(`${PREFIX} full text of the findings: ${details}`);
+  }
   // Write and rename, so an interrupted write never leaves a partial stamp
   // (#809). The temporary name does not end in .json, so priorStamp skips it.
   const partial = `${stamp}.${process.pid}.tmp`;
