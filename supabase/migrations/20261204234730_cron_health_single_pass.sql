@@ -1,0 +1,72 @@
+SET local check_function_bodies = off;
+
+CREATE OR REPLACE FUNCTION public.fn_cron_health()
+  RETURNS TABLE (
+    jobname             text,
+    schedule            text,
+    active              boolean,
+    last_start          timestamp with time zone,
+    last_status         text,
+    last_http_status    integer,
+    last_http_failed_at timestamp with time zone,
+    last_http_error     text
+  )
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO 'pg_catalog', 'pg_temp'
+  AS $function$
+  -- net._http_response (pg_net) has no index on id and its heap bloats, so it
+  -- is read once, through its created index, instead of once per job (#782).
+  -- One day is the retention of internal.cron_http_requests
+  -- (internal.fn_track_cron_request); pg_net keeps responses for 6 hours.
+  WITH resp AS MATERIALIZED (
+    SELECT
+      t.jobname,
+      t.requested_at,
+      t.request_id,
+      r.status_code,
+      r.created,
+      (r.status_code >= 400 OR r.timed_out IS TRUE OR r.error_msg IS NOT NULL) AS failed,
+      CASE
+        WHEN r.status_code >= 400 THEN 'HTTP ' || r.status_code::text
+        WHEN r.timed_out IS TRUE THEN 'timed out'
+        ELSE r.error_msg
+      END AS error
+    FROM net._http_response AS r
+    JOIN internal.cron_http_requests AS t ON t.request_id = r.id
+    WHERE r.created >= now() - interval '1 day'
+  ),
+  h AS (
+    SELECT DISTINCT ON (resp.jobname) resp.jobname, resp.status_code
+    FROM resp
+    ORDER BY resp.jobname, resp.requested_at DESC, resp.request_id DESC
+  ),
+  f AS (
+    SELECT DISTINCT ON (resp.jobname) resp.jobname, resp.created, resp.error
+    FROM resp
+    WHERE resp.failed
+    ORDER BY resp.jobname, resp.requested_at DESC, resp.request_id DESC
+  )
+  SELECT
+    COALESCE(j.jobname, 'job-' || j.jobid::text)::text,
+    j.schedule::text,
+    j.active,
+    d.start_time,
+    d.status::text,
+    h.status_code,
+    f.created,
+    f.error
+  FROM cron.job AS j
+  LEFT JOIN LATERAL (
+    SELECT r.start_time, r.status
+    FROM cron.job_run_details AS r
+    WHERE r.jobid = j.jobid
+      AND r.start_time IS NOT NULL
+    ORDER BY r.runid DESC
+    LIMIT 1
+  ) AS d ON true
+  LEFT JOIN h ON h.jobname = j.jobname
+  LEFT JOIN f ON f.jobname = j.jobname
+  ORDER BY 1;
+$function$;
