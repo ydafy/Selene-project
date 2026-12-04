@@ -87,10 +87,10 @@ BEGIN
 
   -- Until the operation columns are dropped (#648), both copies get the same
   -- reference, admin and time. The resolution row stores the operation's newest
-  -- refund, read under the operation lock; NULL when none was recorded.
+  -- refund (highest recorded_seq), read under the operation lock; NULL when none was recorded.
   SELECT r.id INTO v_refund_id FROM public.refunds r
     WHERE r.cancellation_operation_id = p_shipment_id
-    ORDER BY r.created_at DESC, r.id DESC LIMIT 1;
+    ORDER BY r.recorded_seq DESC LIMIT 1;
   v_now := clock_timestamp();
   UPDATE public.shipment_cancellation_operations
     SET refund_resolved_at = v_now,

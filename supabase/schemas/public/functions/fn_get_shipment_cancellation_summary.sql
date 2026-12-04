@@ -12,7 +12,7 @@ CREATE OR REPLACE FUNCTION public.fn_get_shipment_cancellation_summary (
   SET search_path TO ''
   AS $function$
   -- One statement, so the operation and its records come from one snapshot. The
-  -- operation's newest refund decides the refund state and time; a resolution
+  -- operation's newest refund (highest recorded_seq) decides the refund state and time; a resolution
   -- record means refunded, and an escalation or an open or closed_no_refund review
   -- record means delayed.
   SELECT o.source,
@@ -33,7 +33,7 @@ CREATE OR REPLACE FUNCTION public.fn_get_shipment_cancellation_summary (
   LEFT JOIN LATERAL (
     SELECT rf.status, rf.status_updated_at FROM public.refunds rf
     WHERE rf.cancellation_operation_id = o.shipment_id
-    ORDER BY rf.created_at DESC, rf.id DESC LIMIT 1
+    ORDER BY rf.recorded_seq DESC LIMIT 1
   ) r ON true
   -- The buyer comes from the order recorded on the operation, not the shipment's current link.
   JOIN public.orders ord ON ord.id = o.order_id

@@ -13,7 +13,7 @@ BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
 
   -- One statement, so the operation and its records come from one snapshot. The
-  -- refund is the operation's newest refund record. NULL without a started operation.
+  -- refund is the operation's newest refund record (highest recorded_seq). NULL without a started operation.
   SELECT jsonb_build_object(
     'operation_key', o.operation_key,
     'order_id', o.order_id,
@@ -31,7 +31,7 @@ BEGIN
   LEFT JOIN LATERAL (
     SELECT rf.stripe_refund_id, rf.status FROM public.refunds rf
     WHERE rf.cancellation_operation_id = o.shipment_id
-    ORDER BY rf.created_at DESC, rf.id DESC LIMIT 1
+    ORDER BY rf.recorded_seq DESC LIMIT 1
   ) r ON true
   LEFT JOIN public.shipment_refund_escalations e ON e.shipment_id = o.shipment_id
   WHERE o.shipment_id = p_shipment_id AND o.external_started_at IS NOT NULL;

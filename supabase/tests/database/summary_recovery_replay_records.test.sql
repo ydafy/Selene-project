@@ -7,7 +7,7 @@
 -- so only a function that reads the records gets every answer right; the writers keep both
 -- copies equal (P8 to P12), and the summary, recovery and overdue hardening tests cover that case.
 -- The rule for an operation's refunds, whatever their number: the summary and the recovery read
--- report the newest refund (created_at, then id); the replay lease is busy once the operation
+-- report the newest refund (the one recorded last, recorded_seq; refund_newest_order.test.sql); the replay lease is busy once the operation
 -- has any refund or a resolution. Dispute refunds of the same shipment are not the operation's.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
@@ -80,7 +80,7 @@ create function pg_temp.new_resolution(p_case integer) returns void language sql
   insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by, resolved_at)
   values (pg_temp.mu(81200 + p_case),
     (select r.id from public.refunds r where r.cancellation_operation_id = pg_temp.mu(81200 + p_case)
-     order by r.created_at desc, r.id desc limit 1),
+     order by r.recorded_seq desc limit 1),
     'SPEI-new', pg_temp.mu(81099), pg_temp.t(-1))
 $$;
 create function pg_temp.new_review(p_case integer, p_resolution text) returns void language sql as $$
@@ -142,7 +142,8 @@ select pg_temp.old_review(9, 'closed_no_refund');
 select pg_temp.new_review(9, 'refund_approved');
 select pg_temp.old_review(10, 'refund_approved');
 select pg_temp.new_review(10, 'closed_no_refund');
--- 11: an older failed refund and a newer succeeded one; 12: an older succeeded one and a newer pending one.
+-- 11: a failed refund, then a succeeded one recorded later; 12: a failed refund, then a pending one recorded
+-- later with an older created_at.
 select pg_temp.new_refund(11, 're_new_11a', 'failed', -6, -9);
 select pg_temp.new_refund(11, 're_new_11b', 'succeeded', -2, -4);
 select pg_temp.new_refund(12, 're_new_12a', 'failed', -6, -4);
@@ -160,8 +161,8 @@ select is(pg_temp.summ(7), 'processing|-', 'summary: a review open only in the c
 select is(pg_temp.summ(8), 'delayed|-', 'summary: an open review record is delayed');
 select is(pg_temp.summ(9), 'processing|-', 'summary: a review record approved for refund is not delayed');
 select is(pg_temp.summ(10), 'delayed|-', 'summary: a review record closed without refund is delayed');
-select is(pg_temp.summ(11) || ' ' || pg_temp.summ(12), 'refunded|' || pg_temp.t(-2) || ' delayed|' || pg_temp.t(-6),
-  'summary: the newest refund record by creation time decides the state and time');
+select is(pg_temp.summ(11) || ' ' || pg_temp.summ(12), 'refunded|' || pg_temp.t(-2) || ' processing|' || pg_temp.t(-2),
+  'summary: the refund recorded last decides the state and time');
 
 -- 2. Recovery read ----------------------------------------------------------------------------------
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
@@ -174,7 +175,7 @@ select pg_temp.new_escalation(21, -2);
 -- 22: a refund and an escalation only in the columns.
 select pg_temp.old_refund(22, 'pending', -5);
 select pg_temp.old_escalation(22, -4);
--- 23: an older failed refund and a newer pending one; 25: a claimed operation that never started.
+-- 23: a failed refund, then a pending one recorded later; 25: a claimed operation that never started.
 select pg_temp.new_refund(23, 're_new_23a', 'failed', -6, -9);
 select pg_temp.new_refund(23, 're_new_23b', 'pending', -2, -4);
 select pg_temp.op(25);
@@ -193,7 +194,7 @@ select is(pg_temp.recovery(22) - array['operation_key', 'order_id', 'source', 'a
   jsonb_build_object('refund_id', null, 'refund_status', null, 'recovery_escalated_at', null),
   'recovery: a refund and an escalation only in the columns read as none');
 select is((pg_temp.recovery(23) ->> 'refund_id') || ':' || (pg_temp.recovery(23) ->> 'refund_status'), 're_new_23b:pending',
-  'recovery: the newest refund record by creation time is the one returned');
+  'recovery: the refund recorded last is the one returned');
 select is(coalesce(pg_temp.recovery(25)::text, 'null'), 'null', 'recovery: an operation that never started still reads as NULL');
 
 -- 3. Replay lease -----------------------------------------------------------------------------------
