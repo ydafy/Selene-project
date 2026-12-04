@@ -118,6 +118,11 @@ async function run() {
         ${schema('public/tables/connect_payout_runs.sql')}
         ${schema('public/tables/connect_payout_run_shipments.sql')}
         ${schema('public/tables/shipment_cancellation_operations.sql')}
+        ${schema('internal/functions/fn_refuse_record_change.sql')}
+        ${schema('internal/functions/fn_refuse_record_truncate.sql')}
+        ${schema('internal/functions/fn_guard_shipment_cancellation_review_mutation.sql')}
+        ${schema('public/tables/shipment_carrier_cancellations.sql')}
+        ${schema('public/tables/shipment_cancellation_reviews.sql')}
         ${schema('public/tables/shipment_payout_hold_notes.sql')}
         ${schema('public/functions/fn_get_connect_account_actionability.sql')}
         ${schema('public/views/admin_connect_payout_release_view.sql')}
@@ -235,7 +240,11 @@ async function run() {
         assert.deepEqual(await snapshot(), before);
       };
       const reset = async () => {
-        await a`TRUNCATE public.shipment_cancellation_operations, public.connect_payout_run_shipments, public.connect_payout_runs CASCADE`;
+        // The claim and the refund start read the carrier and review records,
+        // which refuse TRUNCATE and keep their rows (FK RESTRICT). No case here
+        // writes them, so DELETE clears the operations and fails loudly if one does.
+        await a`DELETE FROM public.shipment_cancellation_operations`;
+        await a`TRUNCATE public.connect_payout_run_shipments, public.connect_payout_runs CASCADE`;
         await a`UPDATE public.shipments SET status = 'completed', completed_at = '2026-01-01', stripe_transfer_id = NULL, stripe_payout_id = NULL, label_generation_state = 'unclaimed'`;
         await a`UPDATE public.profiles_private SET stripe_onboarding_status = 'complete'`;
         await a`DELETE FROM internal.connect_account_actionability`;
