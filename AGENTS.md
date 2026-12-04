@@ -140,7 +140,7 @@ For money, webhook, cron, or order and shipment state work, and for a control (a
 ## External services
 
 - **Stripe.** Read the sandbox (`Selene sandbox`, test mode) through the Stripe MCP instead of asking for Dashboard screenshots: payment intents, charges, refunds, balance, payouts, transfers, and events. It is authorized by OAuth for the sandbox only (not for connected seller accounts), and write and money-moving tools are hidden in the user-level `mcp.json`. Always pass `livemode: false`; never request live-mode access or try to reach hidden write tools.
-- **Sentry.** Project `selene-ze/selene-edge-functions` receives Edge Function errors. Read it through the Sentry MCP (`search_issues`, `search_errors`, `get_sentry_resource`, ...). For a production bug report, search it first, then read the Supabase logs through the Supabase MCP, and reproduce the bug on the local stack before deciding it works. Never resolve, assign, or edit issues.
+- **Sentry.** Project `selene-ze/selene-edge-functions` receives Edge Function errors. Read it through the Sentry MCP (`search_issues`, `search_errors`, `get_sentry_resource`, ...). For a production bug report, search it first, then read the Supabase logs through the Supabase MCP, and reproduce the bug on the local stack before deciding it works. Never resolve, assign, or edit issues. Alert rules, environments and reporting rules: `docs/observability.md`.
 
 ## Git
 
