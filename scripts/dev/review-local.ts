@@ -356,8 +356,11 @@ function review(deps: Deps, full: boolean): number {
   // A new review of the same diff replaces the old text, or removes it.
   if (findings.length === 0) rmSync(details, { force: true });
   else {
+    // Write and rename, like the stamp: an interrupted --full keeps the old
+    // text instead of a truncated file.
+    const partialDetails = `${details}.${process.pid}.tmp`;
     writeFileSync(
-      details,
+      partialDetails,
       [
         `# CodeRabbit CLI findings for ${head} (${fingerprint})`,
         '',
@@ -369,6 +372,7 @@ function review(deps: Deps, full: boolean): number {
         ]),
       ].join('\n'),
     );
+    renameSync(partialDetails, details);
     out(`${PREFIX} full text of the findings: ${details}`);
   }
   // Write and rename, so an interrupted write never leaves a partial stamp
