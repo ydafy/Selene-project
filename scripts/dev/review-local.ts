@@ -6,7 +6,9 @@
 //
 // When a stamp exists for an earlier commit of the branch, the review covers
 // only the commits since that stamp's head (`--base-commit`), and the stamp
-// counts the round, so the CLI round cap in docs/worktrees.md shows up.
+// counts the round, so the CLI round cap in docs/worktrees.md shows up. The
+// CLI reads that commit from the remote, so a stamp head that is not on
+// origin yet gets a full review instead (#826).
 //
 // Usage:
 //   bun run review:local           review HEAD and stamp it (incremental when it can)
@@ -186,6 +188,7 @@ type CliEvent = Finding & {
   type?: string;
   message?: string;
   status?: string;
+  outcome?: string;
 };
 
 // The CLI's `--agent` output: one JSON event per line, among plain text lines
@@ -244,8 +247,15 @@ function review(deps: Deps, full: boolean): number {
   const merges = prior
     ? gitLines(cwd, ['rev-list', '--merges', `${prior.head}..${head}`])
     : [];
+  // The CLI reads --base-commit from the remote: a stamp head that was never
+  // pushed (the pre-push hook refused the first push) fails the review (#826).
+  // Remote-tracking refs are as fresh as the last fetch or push, which is
+  // enough: a push updates them.
+  const pushed =
+    prior !== undefined &&
+    gitLines(cwd, ['branch', '-r', '--contains', prior.head]).length > 0;
   const baseCommit =
-    prior && prior.head !== head && merges.length === 0 && !full
+    prior && prior.head !== head && merges.length === 0 && pushed && !full
       ? prior.head
       : undefined;
   if (baseCommit !== undefined)
@@ -261,7 +271,9 @@ function review(deps: Deps, full: boolean): number {
             ? 'no usable stamp from an earlier commit of this branch'
             : prior.head === head
               ? 'the fingerprint changed but HEAD did not (base moved)'
-              : `merge commit since ${prior.head}`
+              : merges.length > 0
+                ? `merge commit since ${prior.head}`
+                : `${prior.head} is not on origin yet, and the CLI compares only with a pushed commit`
       }`,
     );
   if (round >= ROUND_CAP_FROM) out(ROUND_CAP(round));
@@ -282,11 +294,15 @@ function review(deps: Deps, full: boolean): number {
     return 1;
   }
   const events = parseEvents(result.stdout);
-  const completed = events.some((event) => event.type === 'complete');
-  if (!completed || result.exitCode !== 0) {
+  const complete = events.find((event) => event.type === 'complete');
+  // The CLI can end with status review_completed and outcome failed, for
+  // example when it cannot read the --base-commit from the remote (#826).
+  const failed = complete?.outcome === 'failed';
+  if (!complete || failed || result.exitCode !== 0) {
     for (const event of events)
       if (event.type === 'error')
         err(`coderabbit: ${event.message ?? 'unknown error'}`);
+    if (failed && complete.message) err(`coderabbit: ${complete.message}`);
     const stderr = result.stderr.trim();
     if (stderr !== '') err(`coderabbit: ${stderr}`);
     if (result.exitCode !== 0)
@@ -296,7 +312,7 @@ function review(deps: Deps, full: boolean): number {
     );
     return 1;
   }
-  const status = events.find((event) => event.type === 'complete')?.status;
+  const status = complete.status;
   if (status !== REVIEW_COMPLETED) {
     err(
       `${PREFIX} the CodeRabbit CLI ended with status "${String(status)}", not "${REVIEW_COMPLETED}"; no stamp written`,
