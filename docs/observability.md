@@ -43,20 +43,23 @@ A missing `SENTRY_ENVIRONMENT` must never be read as `production`: a deployed fu
 
 Until go-live, staging is the only deployed project, so the alert rules filter on `staging`. At go-live they switch to `production`, and staging events go to the weekly routine only.
 
+Production does not share a Sentry project with staging. Sentry groups events into issues per project, so in a shared project an issue first seen on staging would absorb the first production event of the same fault: "A new issue is created" would not fire, and the regression rule would not fire while the issue stays unresolved. At go-live, production Edge Functions report to their own project (see the next section), and the first production event of any fault creates a new issue and pages. The one cron monitor the free plan allows moves to production at the same time.
+
 Today:
 
-- `supabase/functions/_shared/sentry.ts` falls back to `production` when `SENTRY_ENVIRONMENT` is missing. Staging does not set it, so every staging event is tagged `production` (checked 2026-12-03 on SELENE-EDGE-FUNCTIONS-32/33/34).
+- `supabase/functions/_shared/sentry.ts` falls back to `production` when `SENTRY_ENVIRONMENT` is missing. Until 2026-12-03 staging did not set it, so its earlier events are tagged `production` (SELENE-EDGE-FUNCTIONS-32/33/34). The maintainer set `SENTRY_ENVIRONMENT=staging` on staging on 2026-12-03; the first event tagged `staging` confirms it.
 - The maintainer's local `supabase/functions/.env` carries the DSN with `SENTRY_ENVIRONMENT=local`, so local runs report to the same Sentry project and open its cron monitor.
 
-Pending: #621 removes the fallback and the local DSN, and opens the cron monitor only on a deployed project. The maintainer sets `SENTRY_ENVIRONMENT=staging` on staging.
+Pending: #621 removes the fallback and the local DSN, and opens the cron monitor only on a deployed project.
 
 ## One Sentry project per app
 
-| App            | Sentry project              | Status                                         |
-| -------------- | --------------------------- | ---------------------------------------------- |
-| Edge Functions | `selene-edge-functions`     | In place                                       |
-| Mobile app     | `selene-mobile` (suggested) | Pending, #685. The project is not created yet. |
-| Admin-web      | None                        | No reporting. Issue to be opened.              |
+| App                        | Sentry project                           | Status                                         |
+| -------------------------- | ---------------------------------------- | ---------------------------------------------- |
+| Edge Functions, staging    | `selene-edge-functions`                  | In place                                       |
+| Edge Functions, production | `selene-edge-functions-prod` (suggested) | Created at go-live (`docs/go-live.md`).        |
+| Mobile app                 | `selene-mobile` (suggested)              | Pending, #685. The project is not created yet. |
+| Admin-web                  | None                                     | No reporting. Pending, #828.                   |
 
 ## 4xx is the client's fault, 5xx is the server's
 
@@ -105,13 +108,13 @@ Today: events carry no release. Pending: #732.
 
 `withSentry` tags each event with `sb.execution_id`, the id Supabase gives the function run. The target is to also return it in a response header and print it in the function logs, so a client report, a Sentry event, and a log line meet on one id.
 
-Today: the Sentry tag only. Pending: issue to be opened.
+Today: the Sentry tag only. Pending: #829.
 
 ## Triage a page
 
 1. Read the Sentry issue: message, tags, and first and last event.
 2. Read the Supabase logs around the event time through the Supabase MCP (`query_logs`).
 3. Reproduce the failure on the local stack.
-4. Fix it with a test, or open a Finding with `bun run issue:new`.
+4. Fix it with a test, or open a Finding with `bun run issue:new`. An unfixed vulnerability never goes in an issue: tell the maintainer and draft a private Security Advisory (`docs/findings.md`, "Report a vulnerability").
 
 Agents read Sentry only through the read-only Sentry MCP. They never resolve, assign, or edit a Sentry issue (`AGENTS.md`, "External services").
