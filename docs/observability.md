@@ -43,7 +43,7 @@ A missing `SENTRY_ENVIRONMENT` must never be read as `production`: a deployed fu
 
 Until go-live, staging is the only deployed project, so the alert rules filter on `staging`. At go-live they switch to `production`, and staging events go to the weekly routine only.
 
-Production does not share a Sentry project with staging. Sentry groups events into issues per project, so in a shared project an issue first seen on staging would absorb the first production event of the same fault: "A new issue is created" would not fire, and the regression rule would not fire while the issue stays unresolved. At go-live, production Edge Functions report to their own project (see the next section), and the first production event of any fault creates a new issue and pages. The one cron monitor the free plan allows moves to production at the same time.
+Production does not share a Sentry project with staging. Sentry groups events into issues per project, so in a shared project an issue first seen on staging would absorb the first production event of the same fault: "A new issue is created" would not fire, and the regression rule would not fire while the issue stays unresolved. At go-live, production Edge Functions report to their own project (see the next section), and the first production event of each issue group creates a new issue and pages. A group is what the fingerprint says ("Group events by identifiers"): `withSentry` groups 5xx answers by function and status, so two different faults that both answer 500 in one function share one issue, and the second pages only through the volume rule. The one cron monitor the free plan allows moves to production at the same time.
 
 Today:
 
