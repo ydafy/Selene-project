@@ -8,15 +8,15 @@ The code is the source of truth for what runs today: `supabase/functions/_shared
 
 The three outputs follow Google SRE, "Monitoring Distributed Systems".
 
-| Output | Meaning                  | Where it goes                                                                                       |
-| ------ | ------------------------ | --------------------------------------------------------------------------------------------------- |
-| Page   | Act now                  | Discord server for Selene, channel `#alerts-prod`. Push notifications are on for that channel only. |
-| Ticket | Act within days          | A GitHub issue (`bun run issue:new`) and the weekly routine (`docs/maintenance.md`, Sentry step).   |
-| Log    | Nobody needs to look now | Sentry events and Supabase logs.                                                                    |
+| Output | Meaning                  | Where it goes                                                                                      |
+| ------ | ------------------------ | -------------------------------------------------------------------------------------------------- |
+| Page   | Act now                  | Sentry alert email, filtered to its own mail label with push notifications on for that label only. |
+| Ticket | Act within days          | A GitHub issue (`bun run issue:new`) and the weekly routine (`docs/maintenance.md`, Sentry step).  |
+| Log    | Nobody needs to look now | Sentry events and Supabase logs.                                                                   |
 
-Email is not an alert feed. The cron monitor also sends email, as a backup for its page.
+Email is not an alert feed: only the four rules below send mail, and a mail filter moves them out of the inbox into the paging label. On the free Developer plan Sentry notifies by email only; Discord and Slack require the Team plan ("Requires Team Plan or above", checked 2026-12-03). When Selene moves to Team, pages go to the Discord server for Selene, channel `#alerts-prod`, already created, and the cron monitor keeps email as its backup.
 
-Today: the Discord channel and the rules below are not set up. Which default Sentry alerts are active is unverified. Pending: launch steps in `docs/go-live.md`, "12. Verification".
+Today: the mail filter and the rules below are not set up. Which default Sentry alerts are active is unverified. Pending: launch steps in `docs/go-live.md`, "12. Verification".
 
 ## Sentry alert rules
 

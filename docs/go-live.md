@@ -305,6 +305,6 @@ The development project's cron jobs sent the anon JWT, or a service-role JWT for
 5. Every cron job shows successful runs in `cron.job_run_details`.
 6. Sentry follows the contract in `docs/observability.md`:
    - The four alert rules of "Sentry alert rules" exist in the Sentry dashboard, each filtered on environment `production` (until go-live they filter on `staging`).
-   - The Selene Discord channel `#alerts-prod` receives the pages, with push notifications on for that channel only. A test alert reaches it.
+   - Pages reach the maintainer's phone: on the free plan, a mail filter moves Sentry alert email to its own label with push notifications on for that label only; on the Team plan, the Discord channel `#alerts-prod`. A test alert reaches it.
    - In the Sentry organization settings, **Prevent Storing of IP Addresses**, **Data Scrubber** and **Use Default Scrubbers** are on.
    - No local env file (`supabase/functions/.env` in the main checkout and every worktree) sets `SENTRY_DSN` (#621).
