@@ -93,6 +93,10 @@ where shipment_id in (select pg_temp.mu(n) from generate_series(9401, 9404) as n
 update public.shipment_cancellation_operations
 set refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(9410), refund_resolution_reference = 'SPEI 0000'
 where shipment_id = pg_temp.mu(9404);
+-- The resolution record, as fn_resolve_shipment_cancellation_refund writes it with the columns (#648 P18);
+-- the operation has no refund to name.
+insert into public.shipment_refund_resolutions (shipment_id, reference, resolved_by)
+values (pg_temp.mu(9404), 'SPEI 0000', pg_temp.mu(9410));
 -- 9408: a buyer cancellation of a paid shipment that started its refund.
 update public.shipments set status = 'paid', delivered_at = null where id = pg_temp.mu(9408);
 insert into public.shipment_cancellation_operations (shipment_id, order_id, source, actor_id, reason, claim_token,
