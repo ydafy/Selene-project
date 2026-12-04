@@ -30,13 +30,14 @@ BEGIN
            s.tracking_number,
            s.carrier,
            s.label_provider_cost_cents,
-           o.review_reason,
-           o.carrier_cancellation_outcome,
-           o.review_required_at
-    FROM public.shipment_cancellation_operations o
+           rv.reason AS review_reason,
+           cc.outcome AS carrier_cancellation_outcome,
+           rv.required_at AS review_required_at
+    FROM public.shipment_cancellation_reviews rv
+    JOIN public.shipment_cancellation_operations o ON o.shipment_id = rv.shipment_id
     JOIN public.shipments s ON s.id = o.shipment_id
-    WHERE o.review_required_at IS NOT NULL
-      AND o.review_resolution IS NULL
+    LEFT JOIN public.shipment_carrier_cancellations cc ON cc.shipment_id = o.shipment_id
+    WHERE rv.resolution IS NULL
   ) p
   ORDER BY p.review_required_at ASC, p.shipment_id ASC;
 END;

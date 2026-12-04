@@ -689,6 +689,14 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         () =>
           tx`UPDATE public.shipment_cancellation_operations SET review_required_at = '2026-10-21T00:00:00Z' WHERE shipment_id = ${ids.shipment}`,
       );
+      // The list reads the review records (#648, P17); their guard refuses moving
+      // required_at, so it is off for this backdating only.
+      await asOwnerFor(tx, async () => {
+        await tx`ALTER TABLE public.shipment_cancellation_reviews DISABLE TRIGGER trg_shipment_cancellation_reviews_final`;
+        await tx`UPDATE public.shipment_cancellation_reviews SET required_at = '2026-10-20T00:00:00Z' WHERE shipment_id = ${ids.second} AND resolution IS NULL`;
+        await tx`UPDATE public.shipment_cancellation_reviews SET required_at = '2026-10-21T00:00:00Z' WHERE shipment_id = ${ids.shipment} AND resolution IS NULL`;
+        await tx`ALTER TABLE public.shipment_cancellation_reviews ENABLE TRIGGER trg_shipment_cancellation_reviews_final`;
+      });
 
       const rows = await list(tx);
       assert.deepEqual(

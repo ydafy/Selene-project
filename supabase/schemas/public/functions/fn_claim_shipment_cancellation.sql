@@ -55,10 +55,12 @@ BEGIN
   IF FOUND THEN
     -- B4.4a: an admin decides first. A pending review or a review closed without refund never
     -- rotates the token; an approved refund claims normally and then passes the start guard.
-    IF v_operation.review_required_at IS NOT NULL AND v_operation.review_resolution IS NULL THEN
+    IF EXISTS (SELECT 1 FROM public.shipment_cancellation_reviews
+      WHERE shipment_id = p_shipment_id AND resolution IS NULL) THEN
       RAISE EXCEPTION 'SHIPMENT_CANCELLATION_UNDER_REVIEW';
     END IF;
-    IF v_operation.review_resolution = 'closed_no_refund' THEN
+    IF EXISTS (SELECT 1 FROM public.shipment_cancellation_reviews
+      WHERE shipment_id = p_shipment_id AND resolution = 'closed_no_refund') THEN
       RAISE EXCEPTION 'SHIPMENT_CANCELLATION_REVIEW_CLOSED';
     END IF;
     -- Later callers cannot change the winning source, actor, reason or key.
