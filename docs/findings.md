@@ -12,7 +12,7 @@ Read the open issues and the draft Security Advisories related to the work, and 
 
 ```bash
 gh issue view <N> -R ydafy/Selene-project --comments
-gh api --paginate repos/ydafy/Selene-project/issues/<N>/timeline --jq '.[] | select(.event == "cross-referenced") | .source.issue.number'
+gh api --paginate repos/ydafy/Selene-project/issues/<N>/timeline --jq '.[] | select(.event == "cross-referenced") | .source.issue.html_url'
 gh issue list -R ydafy/Selene-project --label area:<area> --limit 200
 gh issue list -R ydafy/Selene-project --search "<file, script, or command>" --limit 200
 gh api repos/ydafy/Selene-project/security-advisories

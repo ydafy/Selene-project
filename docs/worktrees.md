@@ -64,7 +64,7 @@ Run it from the main checkout when no worktree is ready to remove; `worktree:cle
 4. No recorded branch: kept.
 5. Its branch is merged into `origin/main`, or exists neither locally nor on `origin`: stale. A branch that exists only on `origin` is judged by the remote branch, so a stack of unmerged work pushed from another machine is kept.
 
-It prints the reason for every stack it keeps.
+It prints the reason for every stack it keeps. It reads the checked-out branches once, before it destroys anything, so a session that switches a worktree to a merged branch while the command runs can lose that branch's stopped stack; `supabase db reset` rebuilds it.
 
 The Supabase CLI has `supabase stack prune` for stacks whose folder is gone, but it destroys them for every project on the machine, so this command does not call it. With `--yes` it runs `supabase stack destroy --stack <id> --yes` for each stale stack. Stacks written by an older CLI that `supabase stack list` cannot decode get their own section: their branch comes from `state.json`, the same rules apply, a stack with running Docker containers is kept, and a stale one is deleted as a folder, because the CLI cannot read it. A stack that fails to go is named, and the command exits with code 1.
 

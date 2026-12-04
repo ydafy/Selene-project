@@ -8,7 +8,7 @@ import {
   parseDaemonLock,
   pendingMarkerName,
   parseStackIdentity,
-  orphanScopes,
+  inRepositoryScope,
   parseArgs,
   parseStackList,
   parseWorktrees,
@@ -93,12 +93,18 @@ describe('parseStackIdentity', () => {
   });
 });
 
-describe('orphanScopes', () => {
-  it('covers only the main checkout and its -worktrees folder', () => {
-    expect(orphanScopes('C:/dev/School-portal')).toEqual([
-      'C:/dev/School-portal',
-      'C:/dev/School-portal-worktrees',
-    ]);
+describe('inRepositoryScope', () => {
+  it('covers the main checkout itself and folders under its -worktrees folder', () => {
+    const main = 'C:/dev/School-portal';
+    expect(inRepositoryScope('C:\\dev\\School-portal', main)).toBe(true);
+    expect(inRepositoryScope('C:/dev/School-portal-worktrees/a', main)).toBe(
+      true,
+    );
+    expect(inRepositoryScope('C:/dev/School-portal/nested', main)).toBe(false);
+    expect(
+      inRepositoryScope('C:/dev/School-portal-worktrees-old/x', main),
+    ).toBe(false);
+    expect(inRepositoryScope('C:/dev/another-app', main)).toBe(false);
   });
 });
 
@@ -399,6 +405,20 @@ describe('planStaleStacks', () => {
     expect(result.kept.map((d) => d.reason)).toEqual([
       'current branch of C:/dev/School-portal-worktrees/auth',
     ]);
+  });
+
+  it('never selects a project nested inside the main checkout', () => {
+    const nested = 'C:\\dev\\School-portal\\another-project';
+    const result = plan(
+      [listed('nested', nested, 'fix/old')],
+      [listed('nested-old', nested, 'fix/gone')],
+    );
+    expect(result).toEqual({
+      stale: [],
+      kept: [],
+      undecodableStale: [],
+      undecodableKept: [],
+    });
   });
 
   it('does not protect the stack of a listed worktree whose folder is gone', () => {

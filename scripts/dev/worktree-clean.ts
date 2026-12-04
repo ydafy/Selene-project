@@ -112,13 +112,13 @@ const isInside = (path: string, dir: string) =>
   normalize(path).startsWith(`${normalize(dir)}/`) || samePath(path, dir);
 
 /**
- * The main checkout and its sibling <main>-worktrees folder (AGENTS.md layout).
- * Stack data anywhere else may belong to another project and is never an orphan here.
+ * The main checkout itself, or a folder under its sibling <main>-worktrees
+ * (AGENTS.md layout). A project nested inside the main checkout, or anywhere
+ * else, may belong to someone else and is never considered here.
  */
-export const orphanScopes = (mainRoot: string) => [
-  mainRoot,
-  `${mainRoot}-worktrees`,
-];
+export const inRepositoryScope = (projectRoot: string, mainRoot: string) =>
+  samePath(projectRoot, mainRoot) ||
+  isInside(projectRoot, `${mainRoot}-worktrees`);
 
 /** A stack as `supabase stack list --output-format json` reports it. */
 export interface ListedStack {
@@ -202,7 +202,6 @@ export const classifyBranch = (
  * gone or its branch is deleted or merged into origin/main.
  */
 export function planStaleStacks(input: StaleInput): StalePlan {
-  const scopes = orphanScopes(input.mainRoot);
   const decide = (stack: ListedStack) => {
     const current = input.worktrees.find(
       (wt) =>
@@ -233,7 +232,7 @@ export function planStaleStacks(input: StaleInput): StalePlan {
     const stale: StackDecision[] = [];
     const kept: StackDecision[] = [];
     for (const stack of stacks) {
-      if (!scopes.some((scope) => isInside(stack.projectRoot, scope))) continue;
+      if (!inRepositoryScope(stack.projectRoot, input.mainRoot)) continue;
       const { stale: isStale, reason } = decide(stack);
       (isStale ? stale : kept).push({ stack, reason });
     }
