@@ -40,8 +40,9 @@ function sh(cmd: string[], cwd: string) {
   return result.stdout.toString().trim();
 }
 
+/** Runs the command with stub supabase and docker that list no stacks. */
 function clean(...args: string[]) {
-  return cleanWith(env, args);
+  return cleanWith(withStubs([]).env, args);
 }
 
 function cleanWith(runEnv: Record<string, string>, args: string[]) {
@@ -111,12 +112,14 @@ function withStubs(stacks: object[]) {
       "const calls = join(import.meta.dir, 'calls');",
       "const order = String(readdirSync(calls).length).padStart(3, '0');",
       "writeFileSync(join(calls, `${order} ${args.join(' ')}`), '');",
-      "if (args[1] === 'stack' && args[2] === 'list')",
+      "if (args[1] === 'stack' && args[2] === 'list') {",
+      '  if (process.env.FAKE_LIST_FAILS) process.exit(1);',
       `  console.log(${JSON.stringify(list)});`,
+      '}',
       '// FAKE_RUNNING names a stack whose containers `docker ps` reports.',
       'const running = process.env.FAKE_RUNNING;',
-      "if (args[1] === 'ps' && running && args.join(' ').includes(running))",
-      "  console.log('c0ffee');",
+      "if (args[1] === 'ps' && args[2] === '--format')",
+      "  console.log(['', running ?? ''].join('\\n'));",
     ].join('\n'),
   );
   for (const name of ['supabase', 'docker']) {
@@ -293,17 +296,105 @@ describe('worktree:clean against a real repository', () => {
     expect(existsSync(join(wt, 'spike.md'))).toBe(true);
   });
 
-  it('deletes orphan stack data of this repository only', () => {
-    const orphan = fakeStack('orphan', join(`${main}-worktrees`, 'deleted'));
-    const foreign = fakeStack('foreign', join(root, 'other-project'));
+  it('destroys the stacks of a deleted worktree folder with --stale-stacks, whatever their branch', () => {
+    const wt = join(`${main}-worktrees`, 'deleted');
+    sh(['git', 'worktree', 'add', '-q', '-b', 'feat/deleted', wt], main);
+    commit(wt, 'deleted.md');
+    // The folder goes, the unmerged branch stays.
+    sh(['git', 'worktree', 'remove', '--force', wt], main);
+    const foreignRoot = join(root, 'other-project-deleted');
+    const stubs = withStubs([
+      listedStack('s-deleted', wt, 'feat/deleted'),
+      listedStack('s-foreign-deleted', foreignRoot, 'feat/gone'),
+    ]);
+    const oldDeleted = fakeStack('u-deleted', wt, 'feat/deleted');
+    const foreign = fakeStack('u-foreign-deleted', foreignRoot);
 
-    const plan = clean('--orphans');
-    expect(plan.out).toContain(orphan);
-    expect(plan.out).not.toContain(foreign);
+    const plan = cleanWith(stubs.env, ['--stale-stacks']);
+    expect(plan.code).toBe(0);
+    expect(plan.out).toContain(
+      `stale s-deleted feat/deleted (${wt}): worktree folder deleted`,
+    );
+    expect(plan.out).toContain(
+      `stale u-deleted feat/deleted (${wt}): worktree folder deleted`,
+    );
+    expect(plan.out).not.toContain('foreign-deleted');
+    expect(stubs.calls()).toEqual([]);
 
-    expect(clean('--orphans', '--yes').code).toBe(0);
-    expect(existsSync(orphan)).toBe(false);
+    const run = cleanWith(stubs.env, ['--stale-stacks', '--yes']);
+    expect(run.out).toContain('[worktree-clean] done');
+    expect(run.code).toBe(0);
+    expect(stubs.calls()).toEqual([
+      'supabase stack destroy --stack s-deleted --yes',
+    ]);
+    expect(existsSync(oldDeleted)).toBe(false);
     expect(existsSync(foreign)).toBe(true);
+  });
+
+  it('plans and destroys the stale stacks of every worktree when it removes one', () => {
+    const wt = mergedWorktree('sweep');
+    const gone = join(`${main}-worktrees`, 'removed-long-ago');
+    const foreignRoot = join(root, 'other-project-sweep');
+    const stubs = withStubs([
+      listedStack('s-sweep', wt, 'feat/sweep'),
+      listedStack('s-long-ago', gone, 'feat/long-ago'),
+      listedStack('s-main', main, 'main'),
+      listedStack('s-foreign-sweep', foreignRoot, 'feat/gone'),
+    ]);
+
+    const plan = cleanWith(stubs.env, ['sweep']);
+    expect(plan.code).toBe(0);
+    expect(plan.out).toContain(
+      "would run: destroy the stale Supabase stacks of this repository, this worktree's included (listed below)",
+    );
+    // Planned as if the worktree were already gone.
+    expect(plan.out).toContain(
+      `stale s-sweep feat/sweep (${wt}): worktree folder deleted`,
+    );
+    expect(plan.out).toContain(
+      `stale s-long-ago feat/long-ago (${gone}): worktree folder deleted`,
+    );
+    expect(plan.out).toContain('keep s-main main');
+    expect(plan.out).not.toContain('s-foreign-sweep');
+    // --yes stops the worktree's own stack first, so a running one is planned
+    // as stale too; another worktree's running stack stays kept.
+    const busy = cleanWith({ ...stubs.env, FAKE_RUNNING: 's-sweep' }, [
+      'sweep',
+    ]);
+    expect(busy.out).toContain(
+      `stale s-sweep feat/sweep (${wt}): worktree folder deleted`,
+    );
+    const otherBusy = cleanWith({ ...stubs.env, FAKE_RUNNING: 's-long-ago' }, [
+      'sweep',
+    ]);
+    expect(otherBusy.out).toContain(
+      `keep s-long-ago feat/long-ago (${gone}): running: stop it first`,
+    );
+    expect(plan.out).toContain('plan only: add --yes to run it');
+    expect(stubs.calls()).toEqual([]);
+    expect(existsSync(wt)).toBe(true);
+
+    const run = cleanWith(stubs.env, ['sweep', '--yes']);
+    expect(run.out).toContain('[worktree-clean] done');
+    expect(run.code).toBe(0);
+    expect(existsSync(wt)).toBe(false);
+    expect(stubs.calls()).toEqual([
+      'supabase stack destroy --stack s-sweep --yes',
+      'supabase stack destroy --stack s-long-ago --yes',
+    ]);
+  });
+
+  it('reports a failed supabase stack list as a warning in the plan', () => {
+    mergedWorktree('nolist');
+    const stubs = withStubs([]);
+    const failing = { ...stubs.env, FAKE_LIST_FAILS: '1' };
+
+    const plan = cleanWith(failing, ['nolist']);
+    expect(plan.code).toBe(0);
+    expect(plan.out).toContain(
+      '[worktree-clean] warning: supabase stack list failed',
+    );
+    expect(plan.out).toContain('plan only: add --yes to run it');
   });
 
   it('destroys only the stacks of deleted or merged branches with --stale-stacks --yes', () => {
@@ -377,25 +468,32 @@ describe('worktree:clean against a real repository', () => {
     expect(existsSync(stackDir)).toBe(false);
   });
 
-  it('keeps the stack data of a leftover folder whose containers still run', () => {
+  it('keeps the stack of a leftover folder whose containers still run', () => {
     const wt = mergedWorktree('busy');
+    const listedDir = fakeStack('busy-listed', wt);
     const stackDir = fakeStack('busy-stack', wt);
     rmSync(join(main, '.git', 'worktrees', 'busy'), {
       recursive: true,
       force: true,
     });
-    const stubs = withStubs([]);
+    const stubs = withStubs([listedStack('busy-listed', wt, 'x')]);
 
     const run = cleanWith({ ...stubs.env, FAKE_RUNNING: 'busy-stack' }, [
       'busy',
       '--yes',
     ]);
-    expect(run.code).toBe(1);
     expect(run.out).toContain(
-      `failed: ${stackDir} may still have running containers: run supabase stack destroy --stack busy-stack --yes`,
+      `keep busy-stack x (${wt}): running: stop it first`,
     );
+    expect(run.out).toContain('[worktree-clean] done');
+    expect(run.code).toBe(0);
     expect(existsSync(wt)).toBe(false);
     expect(existsSync(stackDir)).toBe(true);
+    // The stopped one is destroyed through the CLI, not by deleting its folder.
+    expect(stubs.calls()).toEqual([
+      'supabase stack destroy --stack busy-listed --yes',
+    ]);
+    expect(existsSync(listedDir)).toBe(true);
   });
 
   it('refuses a leftover target that contains a registered worktree', () => {
