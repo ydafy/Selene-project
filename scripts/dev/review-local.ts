@@ -22,6 +22,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -179,6 +180,10 @@ function priorStamp(cwd: string, head: string): PriorStamp | undefined {
 type Finding = {
   severity?: string;
   title?: string;
+  // The full text of the finding, as the CLI reports it (Markdown).
+  comment?: string;
+  // Before CLI 0.9.0 a finding with fix instructions carries no comment.
+  codegenInstructions?: string;
   fileName?: string;
   startLine?: number;
   endLine?: number;
@@ -217,6 +222,14 @@ function formatFinding(finding: Finding): string {
         ? `:${start}`
         : `:${start}-${end}`;
   return `[${finding.severity ?? 'unknown'}] ${finding.fileName ?? '?'}${lines} ${finding.title ?? ''}`.trimEnd();
+}
+
+function findingText(finding: Finding): string[] {
+  const comment = finding.comment?.trim();
+  if (comment) return [comment];
+  const instructions = finding.codegenInstructions?.trim();
+  if (instructions) return ['Fix instructions from the CLI:', '', instructions];
+  return ['(no detail in the CLI output)'];
 }
 
 function review(deps: Deps, full: boolean): number {
@@ -336,6 +349,32 @@ function review(deps: Deps, full: boolean): number {
     return 1;
   }
   mkdirSync(join(stamp, '..'), { recursive: true });
+  // The one-line summaries above are often not enough to act on or to answer
+  // a finding, and the CLI output is gone after the run (#834). The file ends
+  // in .md, so priorStamp never reads it as a stamp.
+  const details = stamp.replace(/\.json$/, '.findings.md');
+  // A new review of the same diff replaces the old text, or removes it.
+  if (findings.length === 0) rmSync(details, { force: true });
+  else {
+    // Write and rename, like the stamp: an interrupted --full keeps the old
+    // text instead of a truncated file.
+    const partialDetails = `${details}.${process.pid}.tmp`;
+    writeFileSync(
+      partialDetails,
+      [
+        `# CodeRabbit CLI findings for ${head} (${fingerprint})`,
+        '',
+        ...findings.flatMap((finding) => [
+          `## ${formatFinding(finding)}`,
+          '',
+          ...findingText(finding),
+          '',
+        ]),
+      ].join('\n'),
+    );
+    renameSync(partialDetails, details);
+    out(`${PREFIX} full text of the findings: ${details}`);
+  }
   // Write and rename, so an interrupted write never leaves a partial stamp
   // (#809). The temporary name does not end in .json, so priorStamp skips it.
   const partial = `${stamp}.${process.pid}.tmp`;

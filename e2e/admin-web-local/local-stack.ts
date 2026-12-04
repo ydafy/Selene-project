@@ -2,13 +2,17 @@
 // Each worktree has its own ports and keys, so they come from `supabase status --env`.
 // Refuses anything that is not a local URL: these specs write data.
 
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 export interface LocalStack {
   apiUrl: string;
   publishableKey: string;
   secretKey: string;
   dbUrl: string;
+  // The project folder `supabase status` read, so owner SQL reaches the same stack.
+  workdir: string;
 }
 
 const isLocalHost = (url: string) => {
@@ -16,7 +20,10 @@ const isLocalHost = (url: string) => {
   return hostname === '127.0.0.1' || hostname === 'localhost';
 };
 
-export function parseLocalStack(statusEnv: string): LocalStack {
+export function parseLocalStack(
+  statusEnv: string,
+  workdir: string,
+): LocalStack {
   const parsed = JSON.parse(statusEnv.trim()) as Record<string, unknown>;
   const read = (key: string) =>
     typeof parsed[key] === 'string' ? (parsed[key] as string) : '';
@@ -29,34 +36,58 @@ export function parseLocalStack(statusEnv: string): LocalStack {
 
   if (!isLocalHost(apiUrl)) throw new Error('LOCAL_API_URL_REQUIRED');
   if (!isLocalHost(dbUrl)) throw new Error('LOCAL_DB_URL_REQUIRED');
-  return { apiUrl, publishableKey, secretKey, dbUrl };
+  return { apiUrl, publishableKey, secretKey, dbUrl, workdir };
+}
+
+const CONFIG_FILES = ['config.toml', 'config.json', 'config.jsonc'];
+
+// The nearest folder, from `start` up, whose supabase/ holds a config: the
+// project `supabase status` would find by itself. Both CLI calls get it as
+// --workdir, so SUPABASE_WORKDIR or a subfolder cannot split them (#511).
+export function findProjectDir(
+  start: string,
+  exists: (path: string) => boolean = existsSync,
+): string {
+  for (let dir = start; ; dir = dirname(dir)) {
+    if (CONFIG_FILES.some((name) => exists(join(dir, 'supabase', name))))
+      return dir;
+    if (dirname(dir) === dir) throw new Error('LOCAL_STACK_PROJECT_NOT_FOUND');
+  }
 }
 
 export function readLocalStack(): LocalStack {
+  const workdir = findProjectDir(process.cwd());
   let output: string;
   try {
-    output = execSync('supabase status --env', {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    output = execFileSync(
+      'supabase',
+      ['status', '--env', '--workdir', workdir],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
   } catch {
     throw new Error(
       'LOCAL_STACK_NOT_RUNNING: run `supabase start` in this worktree.',
     );
   }
-  return parseLocalStack(output);
+  return parseLocalStack(output, workdir);
 }
 
 // Runs one SQL statement as the database owner. service_role has no privilege on the
 // tables only RPCs may reach (shipment_cancellation_operations and the Connect event
 // tables), so fixture cleanup and assertions on them go through this connection.
-// `supabase db query` without `--remote` targets this worktree's local stack (CLI v3).
+// `supabase db query` without `--remote` targets the local stack of its project folder
+// (CLI v3). It cannot take the stack's DB_URL (v3 treats a URL as a remote target), so
+// --workdir pins it to the project `supabase status` read (#511).
 function runOwnerSql(stack: LocalStack, sql: string): string {
   if (!isLocalHost(stack.dbUrl)) throw new Error('LOCAL_DB_URL_REQUIRED');
-  return execFileSync('supabase', ['db', 'query', '-o', 'json', sql], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  return execFileSync(
+    'supabase',
+    ['db', 'query', '--workdir', stack.workdir, '-o', 'json', sql],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  );
 }
 
 export function ownerExec(stack: LocalStack, sql: string): void {
