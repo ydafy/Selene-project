@@ -11,8 +11,10 @@ CREATE TABLE "public"."refunds" (
   "failure_reason"            text,
   "status_updated_at"         timestamp with time zone NOT NULL,
   "created_at"                timestamp with time zone NOT NULL DEFAULT now(),
+  "recorded_seq"              bigint                   GENERATED ALWAYS AS IDENTITY NOT NULL,
   CONSTRAINT "refunds_pkey" PRIMARY KEY (id),
   CONSTRAINT "refunds_stripe_refund_id_key" UNIQUE (stripe_refund_id),
+  CONSTRAINT "refunds_recorded_seq_key" UNIQUE (recorded_seq),
   CONSTRAINT "refunds_amount_cents_check" CHECK ((amount_cents > 0)),
   CONSTRAINT "refunds_failure_reason_only_failed" CHECK (((failure_reason IS NULL) OR (status = 'failed'::public.refund_status))),
   CONSTRAINT "refunds_purpose_owner"
@@ -52,6 +54,8 @@ CREATE TRIGGER trg_refunds_no_truncate
 
 COMMENT ON COLUMN "public"."refunds"."failure_reason" IS 'Stripe failure_reason, set only while status is failed.';
 
+COMMENT ON COLUMN "public"."refunds"."recorded_seq" IS 'Insertion order, assigned by the database and never changed. An operation''s newest refund is the one with the highest recorded_seq, not the newest created_at: created_at is the inserting transaction''s start, so it can be older than an earlier insert''s, and it ties inside one transaction. Every writer of an operation''s refunds takes the operation lock first, so their inserts, and the values they draw, are serialized.';
+
 COMMENT ON COLUMN "public"."refunds"."status" IS 'Projection of internal.refund_events: the to_status of the refund''s last event. Written only by internal.fn_append_refund_event.';
 
 COMMENT ON COLUMN "public"."refunds"."stripe_payment_intent_id" IS 'The PaymentIntent the refund returns money from, as the writer validated it (for a cancellation, the frozen refund_request payment intent).';
@@ -66,3 +70,7 @@ GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON
 -- shipment_cancellation_operations; clients read refund state through
 -- fn_get_shipment_cancellation_summary.
 REVOKE ALL ON TABLE "public"."refunds" FROM PUBLIC, "anon", "authenticated", "service_role";
+
+-- The identity sequence of recorded_seq likewise: no role but its owner may draw from it or
+-- setval it, since a value moved back would reorder an operation's refunds.
+REVOKE ALL ON SEQUENCE "public"."refunds_recorded_seq_seq" FROM PUBLIC, "anon", "authenticated", "service_role";

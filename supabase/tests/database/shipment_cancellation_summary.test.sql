@@ -93,6 +93,16 @@ update public.shipment_cancellation_operations
 set review_resolution = case when shipment_id = pg_temp.mu(9104) then 'refund_approved' else 'closed_no_refund' end,
   review_resolved_at = now(), review_resolved_by = pg_temp.mu(9004), review_resolution_note = 'checked'
 where shipment_id in (pg_temp.mu(9104), pg_temp.mu(9111));
+-- The review records, as fn_mark_shipment_cancellation_review and fn_resolve_shipment_cancellation_review
+-- write them with the columns (#648 P18).
+insert into public.shipment_cancellation_reviews (shipment_id, reason, required_at)
+select o.shipment_id, o.review_reason, o.review_required_at from public.shipment_cancellation_operations o
+where o.shipment_id in (pg_temp.mu(9104), pg_temp.mu(9110), pg_temp.mu(9111));
+update public.shipment_cancellation_reviews rv
+set resolution = o.review_resolution, resolved_at = o.review_resolved_at, resolved_by = o.review_resolved_by,
+  resolution_note = o.review_resolution_note
+from public.shipment_cancellation_operations o
+where o.shipment_id = rv.shipment_id and rv.shipment_id in (pg_temp.mu(9104), pg_temp.mu(9111));
 select pg_temp.op_ins(n, 'paid_timeout') from unnest(array[9105, 9106, 9107, 9108, 9109]) n;
 select pg_temp.refund(9105, 'succeeded');
 select pg_temp.refund(n, 'failed') from unnest(array[9106, 9107]) n;
@@ -105,6 +115,10 @@ select pg_temp.mu(9106), r.id, 'SPEI-9106', pg_temp.mu(9004) from public.refunds
 update public.shipment_cancellation_operations
 set recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found'
 where shipment_id = pg_temp.mu(9109);
+-- The escalation record, as fn_escalate_shipment_cancellation writes it with the columns (#648 P18).
+insert into public.shipment_refund_escalations (shipment_id, reason, escalated_at)
+select shipment_id, recovery_escalation_reason, recovery_escalated_at
+from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(9109);
 select pg_temp.op_ins(9114, 'paid_timeout');
 update public.shipment_cancellation_operations set order_id = pg_temp.mu(9215) where shipment_id = pg_temp.mu(9114);
 

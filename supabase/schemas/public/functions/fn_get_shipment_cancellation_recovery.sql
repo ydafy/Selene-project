@@ -8,29 +8,35 @@ CREATE OR REPLACE FUNCTION public.fn_get_shipment_cancellation_recovery (
   SET search_path TO ''
   AS $function$
 DECLARE
-  v_operation public.shipment_cancellation_operations%ROWTYPE;
+  v_recovery JSONB;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
 
-  SELECT * INTO v_operation FROM public.shipment_cancellation_operations
-    WHERE shipment_id = p_shipment_id;
-  IF NOT FOUND OR v_operation.external_started_at IS NULL THEN
-    RETURN NULL;
-  END IF;
+  -- One statement, so the operation and its records come from one snapshot. The
+  -- refund is the operation's newest refund record (highest recorded_seq). NULL without a started operation.
+  SELECT jsonb_build_object(
+    'operation_key', o.operation_key,
+    'order_id', o.order_id,
+    'source', o.source,
+    'actor_id', o.actor_id,
+    'reason', o.reason,
+    'refund_request', o.refund_request,
+    'cancellation_loss_cents', o.cancellation_loss_cents,
+    'refund_id', r.stripe_refund_id,
+    'refund_status', r.status::text,
+    'external_started_at', o.external_started_at,
+    'recovery_escalated_at', e.escalated_at
+  ) INTO v_recovery
+  FROM public.shipment_cancellation_operations o
+  LEFT JOIN LATERAL (
+    SELECT rf.stripe_refund_id, rf.status FROM public.refunds rf
+    WHERE rf.cancellation_operation_id = o.shipment_id
+    ORDER BY rf.recorded_seq DESC LIMIT 1
+  ) r ON true
+  LEFT JOIN public.shipment_refund_escalations e ON e.shipment_id = o.shipment_id
+  WHERE o.shipment_id = p_shipment_id AND o.external_started_at IS NOT NULL;
 
-  RETURN jsonb_build_object(
-    'operation_key', v_operation.operation_key,
-    'order_id', v_operation.order_id,
-    'source', v_operation.source,
-    'actor_id', v_operation.actor_id,
-    'reason', v_operation.reason,
-    'refund_request', v_operation.refund_request,
-    'cancellation_loss_cents', v_operation.cancellation_loss_cents,
-    'refund_id', v_operation.refund_id,
-    'refund_status', v_operation.refund_status,
-    'external_started_at', v_operation.external_started_at,
-    'recovery_escalated_at', v_operation.recovery_escalated_at
-  );
+  RETURN v_recovery;
 END;
 $function$;
 

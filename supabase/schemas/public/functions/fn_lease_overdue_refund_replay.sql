@@ -10,6 +10,8 @@ DECLARE
   v_shipment_status TEXT;
   v_operation public.shipment_cancellation_operations%ROWTYPE;
   v_expires_at TIMESTAMPTZ;
+  v_escalated BOOLEAN;
+  v_settled BOOLEAN;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
 
@@ -22,14 +24,19 @@ BEGIN
      OR v_operation.external_started_at IS NULL OR v_operation.refund_request IS NULL THEN
     RAISE EXCEPTION 'OVERDUE_REFUND_NOT_STARTED';
   END IF;
+  -- The operation's records in one statement, read under both locks: every writer
+  -- of an escalation, a refund or a resolution takes them first.
+  SELECT EXISTS (SELECT 1 FROM public.shipment_refund_escalations e WHERE e.shipment_id = p_shipment_id),
+         EXISTS (SELECT 1 FROM public.refunds r WHERE r.cancellation_operation_id = p_shipment_id)
+           OR EXISTS (SELECT 1 FROM public.shipment_refund_resolutions x WHERE x.shipment_id = p_shipment_id)
+    INTO v_escalated, v_settled;
   -- Inside Stripe's idempotency window the replay reuses the operation key, so
   -- only the escalated replay past that window needs this lease.
-  IF v_operation.recovery_escalated_at IS NULL THEN RAISE EXCEPTION 'OVERDUE_REFUND_NOT_ESCALATED'; END IF;
+  IF NOT v_escalated THEN RAISE EXCEPTION 'OVERDUE_REFUND_NOT_ESCALATED'; END IF;
 
   -- A refund recorded or repaid by hand meanwhile, or a live lease of another
   -- retry: this retry must not call Stripe. The next retry converges.
-  IF v_operation.refund_id IS NOT NULL OR v_operation.refund_status IS NOT NULL
-     OR v_operation.refund_resolved_at IS NOT NULL OR v_shipment_status = 'refunded'
+  IF v_settled OR v_shipment_status = 'refunded'
      OR v_operation.claim_expires_at > clock_timestamp() THEN
     RETURN jsonb_build_object('status', 'busy');
   END IF;

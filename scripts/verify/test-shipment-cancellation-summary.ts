@@ -98,13 +98,59 @@ async function claim(tx: Tx, source: Source = 'seller') {
   assert.equal(claimed.status, 'claimed');
 }
 
-/** Direct row edits put the operation into each state the cancellation RPCs can leave it in. */
+// The record rows the writers add beside the columns (#648 P18), copied from the
+// operation: its one refund (status projection updated in place), escalation,
+// resolution and review. Records only move forward, as the writers write them.
+const recordCopies = [
+  `INSERT INTO public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+     cancellation_operation_id, status, failure_reason, status_updated_at)
+   SELECT o.refund_id, '${paymentIntent}', 18000, 'cancellation', o.shipment_id, o.shipment_id,
+     o.refund_status::public.refund_status, o.refund_failure_reason, o.refund_status_updated_at
+   FROM public.shipment_cancellation_operations o
+   WHERE o.shipment_id = '${ids.shipment}' AND o.refund_id IS NOT NULL
+   ON CONFLICT (stripe_refund_id) DO UPDATE SET status = EXCLUDED.status,
+     failure_reason = EXCLUDED.failure_reason, status_updated_at = EXCLUDED.status_updated_at`,
+  `INSERT INTO public.shipment_refund_escalations (shipment_id, reason, escalated_at)
+   SELECT o.shipment_id, o.recovery_escalation_reason, o.recovery_escalated_at
+   FROM public.shipment_cancellation_operations o
+   WHERE o.shipment_id = '${ids.shipment}' AND o.recovery_escalated_at IS NOT NULL
+   ON CONFLICT (shipment_id) DO NOTHING`,
+  `INSERT INTO public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by, resolved_at)
+   SELECT o.shipment_id, r.id, o.refund_resolution_reference, o.refund_resolved_by, o.refund_resolved_at
+   FROM public.shipment_cancellation_operations o LEFT JOIN public.refunds r ON r.stripe_refund_id = o.refund_id
+   WHERE o.shipment_id = '${ids.shipment}' AND o.refund_resolved_at IS NOT NULL
+   ON CONFLICT (shipment_id) DO NOTHING`,
+  `INSERT INTO public.shipment_cancellation_reviews (shipment_id, reason, required_at, resolution, resolved_at,
+     resolved_by, resolution_note)
+   SELECT o.shipment_id, o.review_reason, o.review_required_at, o.review_resolution, o.review_resolved_at,
+     o.review_resolved_by, o.review_resolution_note
+   FROM public.shipment_cancellation_operations o
+   WHERE o.shipment_id = '${ids.shipment}' AND o.review_required_at IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM public.shipment_cancellation_reviews rv WHERE rv.shipment_id = o.shipment_id)`,
+  `UPDATE public.shipment_cancellation_reviews rv SET resolution = o.review_resolution,
+     resolved_at = o.review_resolved_at, resolved_by = o.review_resolved_by, resolution_note = o.review_resolution_note
+   FROM public.shipment_cancellation_operations o
+   WHERE o.shipment_id = '${ids.shipment}' AND rv.shipment_id = o.shipment_id
+     AND rv.resolution IS NULL AND o.review_resolution IS NOT NULL`,
+];
+
+/** Direct row edits put the operation into each state the cancellation RPCs can leave it in,
+ * in the columns and in the records, as the writers write both. */
 async function set(tx: Tx, assignments: string) {
-  await asOwnerFor(tx, () =>
-    tx.unsafe(
+  await asOwnerFor(tx, async () => {
+    await tx.unsafe(
       `UPDATE public.shipment_cancellation_operations SET ${assignments} WHERE shipment_id = '${ids.shipment}'`,
-    ),
-  );
+    );
+    for (const statement of recordCopies) await tx.unsafe(statement);
+  });
+}
+
+/** Runs body, then rolls its writes back: a record is never cleared, so a later
+ * state that clears a column starts again from before body. */
+async function thenUndo(tx: Tx, body: () => Promise<void>) {
+  await tx`SAVEPOINT summary_state`;
+  await body();
+  await tx`ROLLBACK TO SAVEPOINT summary_state`;
 }
 
 async function summary(tx: Tx, who: Who, shipmentId = ids.shipment) {
@@ -198,18 +244,20 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     async (tx) => {
       await claim(tx);
       assert.equal(await stateFor(tx), 'processing');
-      for (const status of ['pending', 'requires_action']) {
-        await set(
-          tx,
-          `refund_id = 're_b55', refund_status = '${status}', refund_status_updated_at = '2026-01-02T03:04:05Z'`,
-        );
-        assert.equal(await stateFor(tx), 'processing');
-        const [row] = await summary(tx, 'seller');
-        assert.equal(
-          new Date(row.refund_updated_at).toISOString(),
-          '2026-01-02T03:04:05.000Z',
-        );
-      }
+      await thenUndo(tx, async () => {
+        for (const status of ['pending', 'requires_action']) {
+          await set(
+            tx,
+            `refund_id = 're_b55', refund_status = '${status}', refund_status_updated_at = '2026-01-02T03:04:05Z'`,
+          );
+          assert.equal(await stateFor(tx), 'processing');
+          const [row] = await summary(tx, 'seller');
+          assert.equal(
+            new Date(row.refund_updated_at).toISOString(),
+            '2026-01-02T03:04:05.000Z',
+          );
+        }
+      });
       await set(
         tx,
         `refund_id = NULL, refund_status = NULL, refund_status_updated_at = NULL,
@@ -244,19 +292,23 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     'delayed: failed, canceled, escalated without a refund, under carrier review, review closed without refund',
     async (tx) => {
       await claim(tx);
-      for (const status of ['failed', 'canceled']) {
+      await thenUndo(tx, async () => {
+        for (const status of ['failed', 'canceled']) {
+          await set(
+            tx,
+            `refund_id = 're_b55', refund_status = '${status}', refund_status_updated_at = now()`,
+          );
+          assert.equal(await stateFor(tx), 'delayed');
+        }
+      });
+      await thenUndo(tx, async () => {
         await set(
           tx,
-          `refund_id = 're_b55', refund_status = '${status}', refund_status_updated_at = now()`,
+          `refund_id = NULL, refund_status = NULL, refund_status_updated_at = NULL,
+        recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found'`,
         );
         assert.equal(await stateFor(tx), 'delayed');
-      }
-      await set(
-        tx,
-        `refund_id = NULL, refund_status = NULL, refund_status_updated_at = NULL,
-        recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found'`,
-      );
-      assert.equal(await stateFor(tx), 'delayed');
+      });
       await set(
         tx,
         `recovery_escalated_at = NULL, recovery_escalation_reason = NULL,

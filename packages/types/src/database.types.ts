@@ -1970,6 +1970,7 @@ export type Database = {
           failure_reason: string | null;
           id: string;
           purpose: Database['public']['Enums']['refund_purpose'];
+          recorded_seq: number;
           shipment_id: string | null;
           status: Database['public']['Enums']['refund_status'];
           status_updated_at: string;
@@ -1985,6 +1986,7 @@ export type Database = {
           failure_reason?: string | null;
           id?: string;
           purpose: Database['public']['Enums']['refund_purpose'];
+          recorded_seq?: never;
           shipment_id?: string | null;
           status: Database['public']['Enums']['refund_status'];
           status_updated_at: string;
@@ -1999,6 +2001,7 @@ export type Database = {
           failure_reason?: string | null;
           id?: string;
           purpose?: Database['public']['Enums']['refund_purpose'];
+          recorded_seq?: never;
           shipment_id?: string | null;
           status?: Database['public']['Enums']['refund_status'];
           status_updated_at?: string;
