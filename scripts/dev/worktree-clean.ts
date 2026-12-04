@@ -472,6 +472,8 @@ const readWorktrees = () =>
 function readStackPlan(
   worktrees: Worktree[],
   gone: string | null = null,
+  // --yes runs `supabase stop` in the gone worktree before the stack pass
+  goneStopsFirst = false,
 ): StalePlan | string {
   // json: the default text table is only replaced by JSON for AI agents
   const listed = run(['supabase', 'stack', 'list', '--output-format', 'json']);
@@ -498,7 +500,11 @@ function readStackPlan(
   return planStaleStacks({
     mainRoot: worktrees[0].path,
     worktrees: worktrees.filter((wt) => !isGone(wt.path)),
-    stacks: markRunning(parsed, docker.ok ? docker.out : null),
+    stacks: markRunning(parsed, docker.ok ? docker.out : null).map((stack) =>
+      goneStopsFirst && isGone(stack.projectRoot)
+        ? { ...stack, running: false }
+        : stack,
+    ),
     undecodable: markRunning(onDisk, docker.ok ? docker.out : null),
     folderExists: (path) => !isGone(path) && existsSync(path),
     branchState: (branch) =>
@@ -732,7 +738,9 @@ async function cleanWorktree(arg: string, apply: boolean) {
   for (const step of plan.steps)
     console.log(`[worktree-clean] ${apply ? 'step' : 'would run'}: ${step}`);
   if (!apply) {
-    const stackPlan = worktrees[0] ? readStackPlan(worktrees, target) : null;
+    const stackPlan = worktrees[0]
+      ? readStackPlan(worktrees, target, present)
+      : null;
     if (typeof stackPlan === 'string')
       console.log(`[worktree-clean] warning: ${stackPlan}`);
     else if (stackPlan) showStackPlan(stackPlan);

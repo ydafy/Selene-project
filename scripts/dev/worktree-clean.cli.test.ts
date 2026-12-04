@@ -356,6 +356,20 @@ describe('worktree:clean against a real repository', () => {
     );
     expect(plan.out).toContain('keep s-main main');
     expect(plan.out).not.toContain('s-foreign-sweep');
+    // --yes stops the worktree's own stack first, so a running one is planned
+    // as stale too; another worktree's running stack stays kept.
+    const busy = cleanWith({ ...stubs.env, FAKE_RUNNING: 's-sweep' }, [
+      'sweep',
+    ]);
+    expect(busy.out).toContain(
+      `stale s-sweep feat/sweep (${wt}): worktree folder deleted`,
+    );
+    const otherBusy = cleanWith({ ...stubs.env, FAKE_RUNNING: 's-long-ago' }, [
+      'sweep',
+    ]);
+    expect(otherBusy.out).toContain(
+      `keep s-long-ago feat/long-ago (${gone}): running: stop it first`,
+    );
     expect(plan.out).toContain('plan only: add --yes to run it');
     expect(stubs.calls()).toEqual([]);
     expect(existsSync(wt)).toBe(true);
