@@ -20,7 +20,7 @@ Today: the Discord channel and the rules below are not set up. Which default Sen
 
 ## Sentry alert rules
 
-The maintainer configures these rules in the Sentry dashboard. This list exists so the rules can be rebuilt. Every rule filters on environment `production`.
+The maintainer configures these rules in the Sentry dashboard. This list exists so the rules can be rebuilt. Every rule filters on one environment: `staging` until go-live, `production` after (see the next section). Sentry's default rule "Send a notification for high priority issues" filters on no environment; it is replaced by these.
 
 | Rule                                        | Output       |
 | ------------------------------------------- | ------------ |
@@ -35,11 +35,20 @@ Every page needs an action. If a page fires twice without anyone having to act, 
 
 Today: not configured. Pending: launch step in `docs/go-live.md`, "12. Verification".
 
-## Only production reports
+## Only deployed projects report, each under its own environment
 
-Production sets the `SENTRY_DSN` Edge Function secret (`docs/go-live.md`, "6. Edge Function secrets"). Local stacks and worktrees run without `SENTRY_DSN`. Without it `withSentry`, `reportMessage`, and `withMonitor` do nothing. `supabase/functions/.env.example` leaves `SENTRY_DSN` empty.
+Only deployed projects set the `SENTRY_DSN` Edge Function secret (`docs/go-live.md`, "6. Edge Function secrets"), and each one also sets `SENTRY_ENVIRONMENT` to its own name: `staging` for the current project `acoiclkeymgtlwcxilun`, `production` for the project created at go-live. Local stacks and worktrees run without `SENTRY_DSN`. Without it `withSentry`, `reportMessage`, and `withMonitor` do nothing. `supabase/functions/.env.example` leaves `SENTRY_DSN` empty.
 
-Today: the maintainer's local `supabase/functions/.env` carries the production DSN with `SENTRY_ENVIRONMENT=local`, so local runs report to the production project and open its cron monitor. Pending: #621 removes the local DSN and opens the cron monitor only in production.
+A missing `SENTRY_ENVIRONMENT` must never be read as `production`: a deployed function with a DSN and no environment fails loudly instead of guessing.
+
+Until go-live, staging is the only deployed project, so the alert rules filter on `staging`. At go-live they switch to `production`, and staging events go to the weekly routine only.
+
+Today:
+
+- `supabase/functions/_shared/sentry.ts` falls back to `production` when `SENTRY_ENVIRONMENT` is missing. Staging does not set it, so every staging event is tagged `production` (checked 2026-12-03 on SELENE-EDGE-FUNCTIONS-32/33/34).
+- The maintainer's local `supabase/functions/.env` carries the DSN with `SENTRY_ENVIRONMENT=local`, so local runs report to the same Sentry project and open its cron monitor.
+
+Pending: #621 removes the fallback and the local DSN, and opens the cron monitor only on a deployed project. The maintainer sets `SENTRY_ENVIRONMENT=staging` on staging.
 
 ## One Sentry project per app
 
@@ -84,7 +93,7 @@ Today: `cron-watchdog` reports every unhealthy job on every run (`supabase/funct
 ## Keep personal data out
 
 - `withSentry` initializes the SDK with `sendDefaultPii: false`. Its `beforeSend` drops `event.user` and `event.request`. `withSentry` never attaches bodies, headers, URLs, query strings, user ids, or emails. In place. One exception carries free data: `cron-watchdog` attaches the `context` of each `internal.ops_failures` row as an extra, so code that writes that row keeps personal data out of `context`.
-- Sentry infers the client IP at ingest anyway. Turn on the organization setting **Prevent Storing of IP Addresses** and server-side data scrubbing. Pending: launch step in `docs/go-live.md`, "12. Verification", checked by the maintainer in the dashboard.
+- Sentry infers the client IP at ingest anyway. Turn on the setting **Prevent Storing of IP Addresses**, and keep **Data Scrubber** and **Use Default Scrubbers** on (Settings, Security & Privacy). Advanced Data Scrubbing rules are not needed. Pending: launch step in `docs/go-live.md`, "12. Verification", checked by the maintainer in the dashboard.
 
 ## Every deploy is a release
 

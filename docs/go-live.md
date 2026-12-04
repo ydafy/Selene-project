@@ -144,7 +144,7 @@ The development project's service-role JWT was once stored in `cron.job` (the re
 
 ## 6. Edge Function secrets
 
-`CRON_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`, `ENVIA_MODE`, `ENVIA_API_KEY_PROD`, `ENVIA_API_URL_PROD`, `ENVIA_WEBHOOK_SECRET_PROD`, `ENVIA_API_KEY_SANDBOX`, `ENVIA_API_URL_SANDBOX`, `ENVIA_WEBHOOK_SECRET_SANDBOX`, `SENTRY_DSN` (required; without it Sentry reporting and the `cron-watchdog` monitor are silently off; only production sets it, `docs/observability.md`), `SENTRY_ENVIRONMENT` (optional, default `production`). `TRACK_SHIPMENTS_CRON_SECRET` and `TRACK_SHIPMENTS_POLLING_ENABLED` (`true` turns Envia polling on; see "8. Cron jobs"). `EXPO_ACCESS_TOKEN` (required by `dispatch-push`; see "7. Edge Functions").
+`CRON_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`, `ENVIA_MODE`, `ENVIA_API_KEY_PROD`, `ENVIA_API_URL_PROD`, `ENVIA_WEBHOOK_SECRET_PROD`, `ENVIA_API_KEY_SANDBOX`, `ENVIA_API_URL_SANDBOX`, `ENVIA_WEBHOOK_SECRET_SANDBOX`, `SENTRY_DSN` (required; without it Sentry reporting and the `cron-watchdog` monitor are silently off; only deployed projects set it, `docs/observability.md`), `SENTRY_ENVIRONMENT` (required with `SENTRY_DSN`: `production` here, `staging` on staging; today the code still falls back to `production` when it is missing, #621). `TRACK_SHIPMENTS_CRON_SECRET` and `TRACK_SHIPMENTS_POLLING_ENABLED` (`true` turns Envia polling on; see "8. Cron jobs"). `EXPO_ACCESS_TOKEN` (required by `dispatch-push`; see "7. Edge Functions").
 
 `ADMIN_WEB_ORIGINS` (required by the functions the admin-web calls): the comma-separated exact origins of the deployed admin-web, with scheme and no trailing slash or path (`https://<admin-web host>`). Without it those functions send no CORS headers and every admin-web screen that calls them fails in the browser. Set it before deploying a function that uses `serveAdminWeb` (`supabase/functions/AGENTS.md`, "CORS"), and never add `localhost` origins in production.
 
@@ -304,7 +304,7 @@ The development project's cron jobs sent the anon JWT, or a service-role JWT for
 4. The first Android release build, on a physical device: `bun run build:release:android` (EAS `preview` profile). Since Expo SDK 58, release builds shrink and optimize the code with R8, and development builds do not, so this is the first build that runs it. Check that the app starts, Google Sign-In (its library ships no R8 rules), a Stripe payment with card and Google Pay, and a push notification received and tapped. A crash such as `ClassNotFoundException` in `adb logcat` needs a keep rule through `expo-build-properties` (`odd/tasks/expo-sdk-58.md` L26).
 5. Every cron job shows successful runs in `cron.job_run_details`.
 6. Sentry follows the contract in `docs/observability.md`:
-   - The four alert rules of "Sentry alert rules" exist in the Sentry dashboard, each filtered on environment `production`.
+   - The four alert rules of "Sentry alert rules" exist in the Sentry dashboard, each filtered on environment `production` (until go-live they filter on `staging`).
    - The Selene Discord channel `#alerts-prod` receives the pages, with push notifications on for that channel only. A test alert reaches it.
-   - In the Sentry organization settings, **Prevent Storing of IP Addresses** and server-side data scrubbing are on.
+   - In the Sentry organization settings, **Prevent Storing of IP Addresses**, **Data Scrubber** and **Use Default Scrubbers** are on.
    - No local env file (`supabase/functions/.env` in the main checkout and every worktree) sets `SENTRY_DSN` (#621).
