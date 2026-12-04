@@ -21,11 +21,11 @@ Scope: Supabase Edge Functions and pg_cron jobs. The mobile app waits for the be
 - [x] T5: `AGENTS.md` tooling inventory and Sentry section; `docs/go-live.md` secrets done in T4 (L14).
 - [ ] T6 (next session; rollout, not setup): production deploy checklist in L16, reconciled in L17.
   - [ ] (1) Diff the deployed `create-connect-payment` and `rollback-connect-payment` against `main` before deploying: unverified (functions now deploy only through `.github/workflows/deploy-staging.yml`).
-  - [x] (2) `SENTRY_DSN` function secret set in production (BL33, PR #30).
+  - [ ] (2) `SENTRY_DSN` function secret: set on staging (BL33, PR #30; the project called production there is staging, L20), with `SENTRY_ENVIRONMENT=staging` added by the maintainer on 2026-12-03. Production: open until the project exists.
   - [ ] (3) One real error path checked in Sentry with the `edge_function` tag: unverified.
   - [ ] (4) Repeat reporting fixed: still open, `cron-watchdog/handler.ts` reports every unhealthy job on every run; `docs/observability.md`, "Report a lasting condition once", and #620. The constant-time `x-cron-secret` compare is in place (`_shared/auth/cron-auth.ts`).
-  - [x] (5) Migration `fn_cron_health`, `cron-watchdog` deployed, Vault secret and cron job created in production (BL33, PR #30).
-  - [ ] (6) "Prevent Storing of IP Addresses" and server-side data scrubbing on: not done; `docs/observability.md`, "Keep personal data out", and `docs/go-live.md`, "12. Verification".
+  - [ ] (5) Migration `fn_cron_health`, `cron-watchdog` deployed, Vault secret and cron job created: done on staging (BL33, PR #30). Production: open until the project exists.
+  - [x] (6) "Prevent Storing of IP Addresses" turned on by the maintainer on 2026-12-03 (Sentry organization setting, so it also covers production); default data scrubbing stays on (`docs/observability.md`, "Keep personal data out").
   - [ ] (7) `get_advisors` after deploy and production check-ins of the `cron-watchdog` monitor: unverified.
 - [ ] T7 (S5): Bruno collection.
 - [x] T8 (S6, L17, L18, L19, L20): Observability contract (`docs/observability.md`).

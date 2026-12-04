@@ -93,7 +93,7 @@ Today: `cron-watchdog` reports every unhealthy job on every run (`supabase/funct
 ## Keep personal data out
 
 - `withSentry` initializes the SDK with `sendDefaultPii: false`. Its `beforeSend` drops `event.user` and `event.request`. `withSentry` never attaches bodies, headers, URLs, query strings, user ids, or emails. In place. One exception carries free data: `cron-watchdog` attaches the `context` of each `internal.ops_failures` row as an extra, so code that writes that row keeps personal data out of `context`.
-- Sentry infers the client IP at ingest anyway. Turn on the setting **Prevent Storing of IP Addresses**, and keep **Data Scrubber** and **Use Default Scrubbers** on (Settings, Security & Privacy). Advanced Data Scrubbing rules are not needed. Pending: launch step in `docs/go-live.md`, "12. Verification", checked by the maintainer in the dashboard.
+- Sentry infers the client IP at ingest anyway. Turn on the setting **Prevent Storing of IP Addresses**, and keep **Data Scrubber** and **Use Default Scrubbers** on (Settings, Security & Privacy). Advanced Data Scrubbing rules are not needed. In place since 2026-12-03 (organization setting); `docs/go-live.md`, "12. Verification", checks it again at launch.
 
 ## Every deploy is a release
 
