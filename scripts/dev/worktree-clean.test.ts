@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
-  findOrphanStacks,
-  findStacksForRoot,
+  classifyBranch,
   isCodegraphHello,
+  markRunning,
   leftoverAdminDir,
   parseDaemonLock,
   pendingMarkerName,
   parseStackIdentity,
-  orphanScopes,
+  inRepositoryScope,
   parseArgs,
   parseStackList,
   parseWorktrees,
@@ -18,7 +18,6 @@ import {
   type BranchState,
   type CleanInput,
   type ListedStack,
-  type StackDir,
 } from './worktree-clean';
 
 const PORCELAIN = [
@@ -36,15 +35,6 @@ const PORCELAIN = [
   '',
 ].join('\n');
 
-const stack = (
-  dir: string,
-  projectRoot: string,
-  branch = 'fix/auth',
-): StackDir => ({
-  dir,
-  identity: { projectRoot, branch },
-});
-
 const DETACHED_UNMERGED = 'detached HEAD is not merged into origin/main';
 
 const input = (overrides: Partial<CleanInput> = {}): CleanInput => ({
@@ -54,7 +44,6 @@ const input = (overrides: Partial<CleanInput> = {}): CleanInput => ({
   changedFiles: [],
   untrackedFiles: [],
   headMerged: true,
-  stackDirs: ['C:/Users/me/.supabase/stacks/abc'],
   evidenceFiles: 0,
   ...overrides,
 });
@@ -104,60 +93,35 @@ describe('parseStackIdentity', () => {
   });
 });
 
-describe('orphanScopes', () => {
-  it('covers only the main checkout and its -worktrees folder', () => {
-    expect(orphanScopes('C:/dev/School-portal')).toEqual([
-      'C:/dev/School-portal',
-      'C:/dev/School-portal-worktrees',
-    ]);
-  });
-});
-
-describe('findStacksForRoot', () => {
-  it('returns every stack of the worktree, whatever branch created it', () => {
-    const stacks = [
-      stack('s1', 'C:\\dev\\School-portal-worktrees\\auth', 'fix/auth'),
-      stack('s2', 'C:\\dev\\School-portal-worktrees\\auth', 'fix/older'),
-      stack('s3', 'C:\\dev\\School-portal-worktrees\\other'),
-    ];
+describe('inRepositoryScope', () => {
+  it('covers the main checkout itself and folders under its -worktrees folder', () => {
+    const main = 'C:/dev/School-portal';
+    expect(inRepositoryScope('C:\\dev\\School-portal', main)).toBe(true);
+    expect(inRepositoryScope('C:/dev/School-portal-worktrees/a', main)).toBe(
+      true,
+    );
+    expect(inRepositoryScope('C:/dev/School-portal/nested', main)).toBe(false);
     expect(
-      findStacksForRoot(stacks, 'C:/dev/School-portal-worktrees/auth'),
-    ).toEqual(['s1', 's2']);
-  });
-});
-
-describe('findOrphanStacks', () => {
-  it('lists only stacks whose worktree folder no longer exists', () => {
-    const stacks = [
-      stack('alive', 'C:\\dev\\School-portal-worktrees\\auth'),
-      stack('gone', 'C:\\dev\\School-portal-worktrees\\deleted'),
-    ];
-    const exists = (path: string) =>
-      samePath(path, 'C:/dev/School-portal-worktrees/auth');
-    const scopes = ['C:/dev/School-portal-worktrees'];
-    expect(findOrphanStacks(stacks, exists, scopes)).toEqual([stacks[1]]);
-  });
-
-  it('never lists stacks of other projects, even when their folder is gone', () => {
-    const stacks = [
-      stack('other', 'C:\\dev\\another-app'),
-      stack('lookalike', 'C:\\dev\\School-portal-worktrees-old\\x'),
-      stack('ours', 'C:\\dev\\School-portal-worktrees\\gone'),
-    ];
-    const scopes = ['C:/dev/School-portal', 'C:/dev/School-portal-worktrees'];
-    expect(findOrphanStacks(stacks, () => false, scopes)).toEqual([stacks[2]]);
+      inRepositoryScope('C:/dev/School-portal-worktrees-old/x', main),
+    ).toBe(false);
+    expect(inRepositoryScope('C:/dev/another-app', main)).toBe(false);
   });
 });
 
 describe('parseArgs', () => {
-  it('reads one worktree or the orphans mode, and rejects every other combination', () => {
+  it('reads one worktree or the stale-stacks mode, and rejects every other combination', () => {
     const worktree = { mode: 'worktree', target: 'auth' } as const;
     expect(parseArgs(['auth'])).toEqual({ ...worktree, apply: false });
     expect(parseArgs(['auth', '--yes'])).toEqual({ ...worktree, apply: true });
-    const orphans = { mode: 'orphans', apply: true } as const;
-    expect(parseArgs(['--orphans', '--yes'])).toEqual(orphans);
     const stale = { mode: 'stale-stacks', apply: false } as const;
     expect(parseArgs(['--stale-stacks'])).toEqual(stale);
+    expect(parseArgs(['--stale-stacks', '--yes'])).toEqual({
+      ...stale,
+      apply: true,
+    });
+    // --orphans is gone: the stack pass covers stacks of deleted folders.
+    expect(parseArgs(['--orphans'])).toBeNull();
+    expect(parseArgs(['--orphans', '--yes'])).toBeNull();
     expect(parseArgs(['--stale-stacks', '--orphans'])).toBeNull();
     expect(parseArgs(['auth', '--stale-stacks'])).toBeNull();
     expect(parseArgs(['auth', '--orphans', '--yes'])).toBeNull();
@@ -178,7 +142,7 @@ describe('planWorktreeClean', () => {
       'git worktree prune',
       'git branch -D fix/auth',
       'git fetch --prune origin',
-      'delete Supabase stack data C:/Users/me/.supabase/stacks/abc',
+      "destroy the stale Supabase stacks of this repository, this worktree's included (listed below)",
     ]);
   });
 
@@ -212,7 +176,7 @@ describe('planWorktreeClean', () => {
       `delete the leftover folder ${leftover}`,
       'git worktree prune',
       'git fetch --prune origin',
-      'delete Supabase stack data C:/Users/me/.supabase/stacks/abc',
+      "destroy the stale Supabase stacks of this repository, this worktree's included (listed below)",
     ]);
   });
 
@@ -290,13 +254,14 @@ describe('planWorktreeClean', () => {
       input({
         target: 'C:/dev/School-portal-worktrees/spike',
         headMerged: true,
-        stackDirs: [],
         evidenceFiles: 3,
       }),
     );
     expect(plan.blockers).toEqual([]);
     expect(plan.steps).not.toContain('git branch -D fix/auth');
-    expect(plan.steps.some((s) => s.startsWith('delete Supabase'))).toBe(false);
+    expect(plan.steps.at(-1)).toBe(
+      "destroy the stale Supabase stacks of this repository, this worktree's included (listed below)",
+    );
     expect(plan.warnings).toEqual([
       'verification-evidence/ holds 3 files and is deleted with the folder: copy it first if a PR needs it',
     ]);
@@ -349,12 +314,14 @@ describe('planStaleStacks', () => {
     'fix/gone': 'missing',
     'feat/wip': 'unmerged',
   };
+  const DELETED = 'C:\\dev\\School-portal-worktrees\\deleted';
   const plan = (stacks: ListedStack[], undecodable: ListedStack[] = []) =>
     planStaleStacks({
       mainRoot: MAIN,
       worktrees: parseWorktrees(PORCELAIN),
       stacks,
       undecodable,
+      folderExists: (path) => !samePath(path, DELETED),
       branchState: (branch) => branches[branch] ?? 'missing',
     });
   const ids = (decisions: { stack: ListedStack }[]) =>
@@ -407,6 +374,72 @@ describe('planStaleStacks', () => {
     ]);
   });
 
+  it('keeps a running stack before reporting its unmerged branch', () => {
+    const result = plan([listed('busy-wip', AUTH, 'feat/wip', true)]);
+    expect(result.kept.map((d) => d.reason)).toEqual([
+      'running: stop it first',
+    ]);
+  });
+
+  it('marks a stack stale when its worktree folder is gone, whatever its branch, unless it runs', () => {
+    const result = plan(
+      [
+        listed('gone-wip', DELETED, 'feat/wip'),
+        listed('gone-nobranch', DELETED, null),
+        listed('gone-busy', DELETED, 'feat/wip', true),
+      ],
+      [listed('old-gone-wip', DELETED, 'feat/wip')],
+    );
+    expect(result.stale.map((d) => [d.stack.id, d.reason])).toEqual([
+      ['gone-wip', 'worktree folder deleted'],
+      ['gone-nobranch', 'worktree folder deleted'],
+    ]);
+    expect(result.kept.map((d) => [d.stack.id, d.reason])).toEqual([
+      ['gone-busy', 'running: stop it first'],
+    ]);
+    expect(ids(result.undecodableStale)).toEqual(['old-gone-wip']);
+  });
+
+  it('keeps the stack of a listed worktree before any other rule', () => {
+    const result = plan([listed('auth-busy', AUTH, 'fix/auth', true)]);
+    expect(result.kept.map((d) => d.reason)).toEqual([
+      'current branch of C:/dev/School-portal-worktrees/auth',
+    ]);
+  });
+
+  it('never selects a project nested inside the main checkout', () => {
+    const nested = 'C:\\dev\\School-portal\\another-project';
+    const result = plan(
+      [listed('nested', nested, 'fix/old')],
+      [listed('nested-old', nested, 'fix/gone')],
+    );
+    expect(result).toEqual({
+      stale: [],
+      kept: [],
+      undecodableStale: [],
+      undecodableKept: [],
+    });
+  });
+
+  it('does not protect the stack of a listed worktree whose folder is gone', () => {
+    // git still lists a worktree whose folder was deleted until it is pruned.
+    const prunable = 'C:/dev/School-portal-worktrees/deleted';
+    const result = planStaleStacks({
+      mainRoot: MAIN,
+      worktrees: [
+        ...parseWorktrees(PORCELAIN),
+        { path: prunable, head: 'ddd', branch: 'feat/wip' },
+      ],
+      stacks: [listed('prunable', DELETED, 'feat/wip')],
+      undecodable: [],
+      folderExists: (path) => !samePath(path, DELETED),
+      branchState: (branch) => branches[branch] ?? 'missing',
+    });
+    expect(result.stale.map((d) => [d.stack.id, d.reason])).toEqual([
+      ['prunable', 'worktree folder deleted'],
+    ]);
+  });
+
   it('protects a detached worktree only through the branch rules', () => {
     const spike = 'C:/dev/School-portal-worktrees/spike';
     const result = plan([listed('spike-old', spike, 'fix/old')]);
@@ -448,6 +481,42 @@ describe('planStaleStacks', () => {
       ['old-main', 'current branch of C:/dev/School-portal'],
       ['old-busy', 'running: stop it first'],
     ]);
+  });
+});
+
+describe('markRunning', () => {
+  const listed = (id: string, running = false): ListedStack => ({
+    id,
+    projectRoot: 'C:/dev/School-portal',
+    branch: 'main',
+    running,
+  });
+
+  it('marks a stack running when the CLI reaches its owner or Docker lists its id', () => {
+    const stacks = [listed('owned', true), listed('up'), listed('down')];
+    // docker ps prints an empty line for containers without the label
+    const marked = markRunning(stacks, '\nup\r\nother\n\n');
+    expect(marked.map((s) => [s.id, s.running])).toEqual([
+      ['owned', true],
+      ['up', true],
+      ['down', false],
+    ]);
+  });
+
+  it('counts every stack as running when Docker does not answer', () => {
+    const marked = markRunning([listed('a'), listed('b')], null);
+    expect(marked.map((s) => s.running)).toEqual([true, true]);
+  });
+});
+
+describe('classifyBranch', () => {
+  it('uses the local branch first, then origin, and reports missing only when neither exists', () => {
+    expect(classifyBranch('merged', 'unmerged')).toBe('merged');
+    expect(classifyBranch('unmerged', 'merged')).toBe('unmerged');
+    expect(classifyBranch('unmerged', null)).toBe('unmerged');
+    expect(classifyBranch(null, 'merged')).toBe('merged');
+    expect(classifyBranch(null, 'unmerged')).toBe('unmerged');
+    expect(classifyBranch(null, null)).toBe('missing');
   });
 });
 

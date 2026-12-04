@@ -68,7 +68,7 @@ While any worktree is active, these actions wait, and the report says why:
 
 The maintainer can still decide to do one of them. The report says what it would cost each active worktree.
 
-These actions are safe at any time: GitHub issue changes, read-only reviews, doc changes on their own branch, and deleting orphan stack data (stack data whose worktree folder no longer exists).
+These actions are safe at any time: GitHub issue changes, read-only reviews, doc changes on their own branch, and destroying stale Supabase stacks of this repository (`bun run worktree:clean --stale-stacks`: stacks of deleted worktree folders or of merged and deleted branches, never a running one).
 
 ## Weekly checks
 
@@ -224,7 +224,7 @@ Package updates are not a monthly check. The weekly report lists them, and the m
 Run these from the main checkout:
 
 1. For each candidate, run `bun run worktree:clean <folder name>`. It prints the plan for that worktree and changes nothing. Without arguments the script prints its usage, not a plan.
-2. Run `bun run worktree:clean --orphans`. It lists stack data whose worktree folder no longer exists.
+2. Run `bun run worktree:clean --stale-stacks`. It lists every stack of this repository and why each one is stale or kept: stacks of deleted worktree folders, and stacks of merged or deleted branches in a live worktree such as `money-core`. A `worktree:clean <folder name>` plan already lists them too, so this step matters when no worktree is a candidate.
 3. If a plan warns about files in `verification-evidence/`, report them. The maintainer decides whether a PR still needs them.
 
 Add `--yes` only with the maintainer's word (`docs/worktrees.md`).
