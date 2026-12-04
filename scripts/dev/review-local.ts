@@ -182,6 +182,8 @@ type Finding = {
   title?: string;
   // The full text of the finding, as the CLI reports it (Markdown).
   comment?: string;
+  // Before CLI 0.9.0 a finding with fix instructions carries no comment.
+  codegenInstructions?: string;
   fileName?: string;
   startLine?: number;
   endLine?: number;
@@ -220,6 +222,14 @@ function formatFinding(finding: Finding): string {
         ? `:${start}`
         : `:${start}-${end}`;
   return `[${finding.severity ?? 'unknown'}] ${finding.fileName ?? '?'}${lines} ${finding.title ?? ''}`.trimEnd();
+}
+
+function findingText(finding: Finding): string[] {
+  const comment = finding.comment?.trim();
+  if (comment) return [comment];
+  const instructions = finding.codegenInstructions?.trim();
+  if (instructions) return ['Fix instructions from the CLI:', '', instructions];
+  return ['(no detail in the CLI output)'];
 }
 
 function review(deps: Deps, full: boolean): number {
@@ -354,7 +364,7 @@ function review(deps: Deps, full: boolean): number {
         ...findings.flatMap((finding) => [
           `## ${formatFinding(finding)}`,
           '',
-          finding.comment?.trim() || '(no detail in the CLI output)',
+          ...findingText(finding),
           '',
         ]),
       ].join('\n'),

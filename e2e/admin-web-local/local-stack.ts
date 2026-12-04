@@ -2,7 +2,9 @@
 // Each worktree has its own ports and keys, so they come from `supabase status --env`.
 // Refuses anything that is not a local URL: these specs write data.
 
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 export interface LocalStack {
   apiUrl: string;
@@ -37,15 +39,34 @@ export function parseLocalStack(
   return { apiUrl, publishableKey, secretKey, dbUrl, workdir };
 }
 
+const CONFIG_FILES = ['config.toml', 'config.json', 'config.jsonc'];
+
+// The nearest folder, from `start` up, whose supabase/ holds a config: the
+// project `supabase status` would find by itself. Both CLI calls get it as
+// --workdir, so SUPABASE_WORKDIR or a subfolder cannot split them (#511).
+export function findProjectDir(
+  start: string,
+  exists: (path: string) => boolean = existsSync,
+): string {
+  for (let dir = start; ; dir = dirname(dir)) {
+    if (CONFIG_FILES.some((name) => exists(join(dir, 'supabase', name))))
+      return dir;
+    if (dirname(dir) === dir) throw new Error('LOCAL_STACK_PROJECT_NOT_FOUND');
+  }
+}
+
 export function readLocalStack(): LocalStack {
-  const workdir = process.cwd();
+  const workdir = findProjectDir(process.cwd());
   let output: string;
   try {
-    output = execSync('supabase status --env', {
-      cwd: workdir,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    output = execFileSync(
+      'supabase',
+      ['status', '--env', '--workdir', workdir],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
   } catch {
     throw new Error(
       'LOCAL_STACK_NOT_RUNNING: run `supabase start` in this worktree.',
@@ -59,8 +80,7 @@ export function readLocalStack(): LocalStack {
 // tables), so fixture cleanup and assertions on them go through this connection.
 // `supabase db query` without `--remote` targets the local stack of its project folder
 // (CLI v3). It cannot take the stack's DB_URL (v3 treats a URL as a remote target), so
-// --workdir pins it to the folder `supabase status` read, whatever the current
-// directory is (#511).
+// --workdir pins it to the project `supabase status` read (#511).
 function runOwnerSql(stack: LocalStack, sql: string): string {
   if (!isLocalHost(stack.dbUrl)) throw new Error('LOCAL_DB_URL_REQUIRED');
   return execFileSync(

@@ -449,6 +449,8 @@ describe('review:local (S1-S4)', () => {
             type: 'finding',
             severity: 'major',
             title: 'Missing check',
+            // CLI before 0.9.0: the text comes only as fix instructions.
+            codegenInstructions: 'Add the check before line 3.',
             fileName: 'notes/readme.txt',
             startLine: 3,
             endLine: 3,
@@ -484,7 +486,9 @@ describe('review:local (S1-S4)', () => {
         '',
         '## [major] notes/readme.txt:3 Missing check',
         '',
-        '(no detail in the CLI output)',
+        'Fix instructions from the CLI:',
+        '',
+        'Add the check before line 3.',
         '',
       ].join('\n'),
     );
