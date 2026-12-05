@@ -399,6 +399,39 @@ function review(deps: Deps, full: boolean): number {
   return 0;
 }
 
+// Git runs pre-push with no ref lines when nothing is new ("Everything
+// up-to-date"). That is the only case where empty stdin passes: HEAD must
+// already be on its push branch, or on its upstream when `push.default=simple`
+// leaves no push branch because the names differ. Otherwise the check cannot
+// see what is pushed, so it refuses instead of passing in silence (#842).
+function noRefs(deps: Deps): number {
+  const { cwd, out, err } = deps;
+  const head = git(cwd, ['rev-parse', 'HEAD']);
+  let pushBranch: string | undefined;
+  for (const ref of ['@{push}', '@{upstream}']) {
+    try {
+      if (git(cwd, ['rev-parse', '--verify', '--quiet', ref]) === head) {
+        pushBranch = git(cwd, ['rev-parse', '--abbrev-ref', ref]);
+        break;
+      }
+    } catch {
+      // No such branch (a new branch, a detached HEAD): try the next one.
+    }
+  }
+  if (pushBranch !== undefined) {
+    out(
+      `${PREFIX} git sent no refs; HEAD is already on ${pushBranch}, so nothing is pushed`,
+    );
+    return 0;
+  }
+  err(
+    `${PREFIX} git sent no refs to check, and HEAD is not on its push branch; the CodeRabbit CLI check cannot see what is pushed`,
+  );
+  BYPASS.forEach((line) => err(line));
+  return 1;
+}
+
+// Every ref Git sends prints one line, so a pass is never silent (#842).
 function prePush(deps: Deps): number {
   const { cwd, out, err } = deps;
   const skip = deps.env.CODERABBIT_CLI_SKIP?.trim();
@@ -407,12 +440,21 @@ function prePush(deps: Deps): number {
     return 0;
   }
   let refused = false;
+  let refs = 0;
   try {
     for (const line of deps.stdin().split('\n')) {
       const [localRef, localSha, remoteRef] = line.trim().split(/\s+/);
       if (!localRef || !localSha || !remoteRef) continue;
-      if (ZERO_SHA.test(localSha) || remoteRef === 'refs/heads/main') continue;
+      refs += 1;
       const branch = localRef.replace(/^refs\/heads\//, '');
+      if (ZERO_SHA.test(localSha)) {
+        out(`${PREFIX} ${remoteRef}: deletion, nothing to review`);
+        continue;
+      }
+      if (remoteRef === 'refs/heads/main') {
+        out(`${PREFIX} ${branch}: push to main, not checked here`);
+        continue;
+      }
       const critical = changedFiles(cwd, BASE, localSha).filter(isCriticalPath);
       if (critical.length === 0) {
         out(`${PREFIX} ${branch}: no critical path changed`);
@@ -441,6 +483,7 @@ function prePush(deps: Deps): number {
       err(STALE_BASE);
       BYPASS.forEach((bypass) => err(bypass));
     }
+    if (refs === 0) return noRefs(deps);
   } catch (error) {
     err(`${PREFIX} ${message(error)}`);
     BYPASS.forEach((line) => err(line));

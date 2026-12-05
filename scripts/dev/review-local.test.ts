@@ -632,7 +632,7 @@ describe('review-local --pre-push (S5)', () => {
     expect(stamps(cwd)).toEqual([`${fp}.json`]);
   });
 
-  it('S5: deletions and pushes to main are skipped', () => {
+  it('S5: deletions and pushes to main are skipped, each with a line (#842)', () => {
     const cwd = repo();
     const head = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
 
@@ -644,8 +644,82 @@ describe('review-local --pre-push (S5)', () => {
 
     expect(result.code).toBe(0);
     expect(result.calls).toEqual([]);
-    expect(result.out).toEqual([]);
+    expect(result.out).toEqual([
+      'review-local: refs/heads/old: deletion, nothing to review',
+      'review-local: feature: push to main, not checked here',
+    ]);
     expect(result.err).toEqual([]);
+    expect(stamps(cwd)).toEqual([]);
+  });
+
+  // Git runs pre-push with no ref lines when nothing is new ("Everything
+  // up-to-date"). Empty stdin passes only when HEAD is already on its push
+  // branch; otherwise the check cannot see what is pushed and refuses (#842).
+  function track(cwd: string, at: string, name = 'feature') {
+    git(cwd, 'remote', 'add', 'origin', join(cwd, 'no-remote.git'));
+    git(cwd, 'update-ref', `refs/remotes/origin/${name}`, at);
+    git(cwd, 'branch', '-q', `--set-upstream-to=origin/${name}`);
+  }
+
+  it('S5: empty stdin with HEAD on an upstream of another name passes (#842)', () => {
+    const cwd = repo();
+    const head = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+    track(cwd, head, 'other');
+    git(cwd, 'config', 'push.default', 'simple');
+
+    const result = run(cwd, ['--pre-push'], { stdin: '' });
+
+    expect(result.code).toBe(0);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      'review-local: git sent no refs; HEAD is already on origin/other, so nothing is pushed',
+    ]);
+  });
+
+  it('S5: empty stdin with HEAD already on its push branch passes with a line (#842)', () => {
+    const cwd = repo();
+    const head = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+    track(cwd, head);
+
+    const result = run(cwd, ['--pre-push'], { stdin: '' });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      'review-local: git sent no refs; HEAD is already on origin/feature, so nothing is pushed',
+    ]);
+    expect(stamps(cwd)).toEqual([]);
+  });
+
+  const NO_REFS =
+    'review-local: git sent no refs to check, and HEAD is not on its push branch; the CodeRabbit CLI check cannot see what is pushed';
+
+  it('S5: empty stdin on a branch without a push branch is refused (#842)', () => {
+    const cwd = repo();
+    commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+
+    const result = run(cwd, ['--pre-push'], { stdin: '\r\n' });
+
+    expect(result.code).toBe(1);
+    expect(result.calls).toEqual([]);
+    expect(result.out).toEqual([]);
+    expect(result.err).toEqual([NO_REFS, ...BYPASS]);
+    expect(stamps(cwd)).toEqual([]);
+  });
+
+  it('S5: empty stdin with HEAD ahead of its push branch is refused (#842)', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+    track(cwd, first);
+    commit(cwd, { 'supabase/y.sql': 'select 2;\n' });
+
+    const result = run(cwd, ['--pre-push'], { stdin: '' });
+
+    expect(result.code).toBe(1);
+    expect(result.calls).toEqual([]);
+    expect(result.out).toEqual([]);
+    expect(result.err).toEqual([NO_REFS, ...BYPASS]);
     expect(stamps(cwd)).toEqual([]);
   });
 
