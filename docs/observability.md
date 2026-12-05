@@ -86,9 +86,9 @@ A few calls also set local keys: `code` (`dispatch-push`, `account-closure-clean
 
 ## Report a lasting condition once
 
-A condition that lasts is reported once when its state changes, not on every run.
+A condition that lasts is reported once when its state changes, not on every run, and again once a day while it lasts. A recovery is logged, not reported. A report counts as sent only when Sentry accepted it, so a report that failed to send comes back on the next run.
 
-Today: `cron-watchdog` reports every unhealthy job on every run (`supabase/functions/cron-watchdog/handler.ts`), so a job that stays failed or overdue sends one event every 15 minutes. Pending: #620.
+Today: `cron-watchdog` keeps one row per active cron job in `internal.cron_job_watch` (#620). `fn_cron_watch_sync` returns which `failed`, `overdue` or `unsupported-schedule` reports are new, changed, or 24 hours old, and `fn_cron_watch_mark_reported` records the ones Sentry accepted. A job that never ran is not overdue until one interval after the watchdog first saw it. `http-failed` is reported for each new failure, inside a 20-minute window. If the sync fails, the watchdog reports every lasting condition, as before, except a job that never ran and that the watchdog has not seen yet: it stays silent until a sync succeeds, and the sync failure is reported on every run. Two exceptions still repeat on every run: a jobname shared by two active pg_cron jobs, and the sync failure itself.
 
 ## Keep personal data out
 

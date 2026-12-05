@@ -20,6 +20,7 @@ type Row = {
   last_http_status: number | null;
   last_http_failed_at: Date | null;
   last_http_error: string | null;
+  first_seen_at: Date | null;
 };
 
 function databaseUrl(): string {
@@ -142,6 +143,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         last_http_status: null,
         last_http_failed_at: null,
         last_http_error: null,
+        first_seen_at: null,
       });
     },
   ],

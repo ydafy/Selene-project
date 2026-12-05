@@ -18,6 +18,7 @@ const row = (overrides: Partial<CronHealthRow> = {}): CronHealthRow => ({
   last_status: 'succeeded',
   last_http_failed_at: null,
   last_http_error: null,
+  first_seen_at: null,
   ...overrides,
 });
 
@@ -76,11 +77,46 @@ describe('evaluateCronHealth', () => {
     });
   });
 
-  it('flags a job that never ran as overdue', () => {
-    const rows = [row({ jobname: 'new', last_start: null, last_status: null })];
-    expect(evaluateCronHealth(rows, NOW)).toEqual([
-      { jobname: 'new', reason: 'overdue' },
-    ]);
+  describe('a job that never ran (grace from first seen, threshold 15 min for */5)', () => {
+    const neverRan = (first_seen_at: string | null) =>
+      row({
+        jobname: 'new',
+        last_start: null,
+        last_status: null,
+        first_seen_at,
+      });
+
+    it('is healthy while the watchdog has never seen it', () => {
+      expect(evaluateCronHealth([neverRan(null)], NOW)).toEqual([]);
+    });
+
+    it('is healthy when first seen within the threshold', () => {
+      expect(evaluateCronHealth([neverRan(minutesAgo(10))], NOW)).toEqual([]);
+    });
+
+    it('is healthy when first seen exactly at the threshold', () => {
+      expect(evaluateCronHealth([neverRan(minutesAgo(15))], NOW)).toEqual([]);
+    });
+
+    it('is overdue just past the threshold', () => {
+      const justPast = new Date(NOW.getTime() - 15 * 60_000 - 1).toISOString();
+      expect(evaluateCronHealth([neverRan(justPast)], NOW)).toEqual([
+        { jobname: 'new', reason: 'overdue' },
+      ]);
+    });
+
+    it('uses the schedule interval: a daily job seen 2 days ago is still in grace', () => {
+      const rows = [
+        row({
+          jobname: 'daily',
+          schedule: '0 0 * * *',
+          last_start: null,
+          last_status: null,
+          first_seen_at: minutesAgo(2885),
+        }),
+      ];
+      expect(evaluateCronHealth(rows, NOW)).toEqual([]);
+    });
   });
 
   it('skips inactive jobs even when failed, overdue or never run', () => {

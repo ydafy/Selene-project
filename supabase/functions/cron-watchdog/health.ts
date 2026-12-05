@@ -13,6 +13,11 @@ export interface CronHealthRow {
   last_http_failed_at: string | null;
   /** 'HTTP <code>', 'timed out', or the pg_net error message. */
   last_http_error: string | null;
+  /**
+   * When the watchdog first saw the job (`internal.cron_job_watch`), or null
+   * when it never did. Starts the grace of a job that never ran (#620).
+   */
+  first_seen_at: string | null;
 }
 
 export type CronUnhealthyReason =
@@ -76,6 +81,30 @@ const intervalMinutes = (schedule: string): number | null => {
 export const isSupportedSchedule = (schedule: string): boolean =>
   intervalMinutes(schedule) !== null;
 
+/**
+ * The lasting condition of a job, ignoring HTTP failures: 'failed',
+ * 'unsupported-schedule', 'overdue', or null. A recent HTTP failure does not
+ * end a lasting condition (#620).
+ */
+export const lastingCondition = (
+  row: CronHealthRow,
+  now: Date,
+): 'failed' | 'unsupported-schedule' | 'overdue' | null => {
+  if (row.last_status === 'failed') return 'failed';
+
+  const interval = intervalMinutes(row.schedule);
+  if (interval === null) return 'unsupported-schedule';
+
+  const thresholdMs = (2 * interval + GRACE_MINUTES) * MINUTE_MS;
+  // A job that never ran gets the same threshold from when the watchdog first
+  // saw it, and none while it has not seen it yet (#620).
+  const since = row.last_start ?? row.first_seen_at;
+  if (!since) return null;
+  return now.getTime() - new Date(since).getTime() > thresholdMs
+    ? 'overdue'
+    : null;
+};
+
 const classify = (row: CronHealthRow, now: Date): CronUnhealthyJob | null => {
   const { jobname } = row;
   if (row.last_status === 'failed') return { jobname, reason: 'failed' };
@@ -93,20 +122,15 @@ const classify = (row: CronHealthRow, now: Date): CronUnhealthyJob | null => {
     };
   }
 
-  const interval = intervalMinutes(row.schedule);
-  if (interval === null) return { jobname, reason: 'unsupported-schedule' };
-
-  if (!row.last_start) return { jobname, reason: 'overdue' };
-  const thresholdMs = (2 * interval + GRACE_MINUTES) * MINUTE_MS;
-  return now.getTime() - new Date(row.last_start).getTime() > thresholdMs
-    ? { jobname, reason: 'overdue' }
-    : null;
+  const reason = lastingCondition(row, now);
+  return reason ? { jobname, reason } : null;
 };
 
 /**
  * Lists the active jobs whose latest run failed, whose newest HTTP failure is
  * within HTTP_FAILURE_WINDOW_MINUTES, that did not run within 2x their schedule
- * interval + 5 minutes (or never ran), or whose schedule the watchdog cannot
+ * interval + 5 minutes (a job that never ran: of when the watchdog first saw
+ * it; never while unseen), or whose schedule the watchdog cannot
  * interpret. One reason per job, in that order, ordered by jobname.
  */
 export function evaluateCronHealth(
