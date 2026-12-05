@@ -10,6 +10,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -21,8 +22,11 @@ import { join } from 'node:path';
 import { scratchGit, scratchGitEnv } from './git-env';
 import {
   type Holder,
+  joinAsParticipant,
   releaseByToken,
   renewLease,
+  renewParticipant,
+  shutdownChild,
   tryAcquire,
 } from './heavy-lock';
 
@@ -161,6 +165,139 @@ describe('renewLease and releaseByToken', () => {
     expect(ownerText(lockDir)).toBe(before);
     expect(releaseByToken(lockDir, 'theirs')).toBe(true);
     expect(existsSync(lockDir)).toBe(false);
+  });
+});
+
+// A run admitted because its worktree already holds the lock (S3) stays
+// protected until it ends, even when the outer holder releases first.
+describe('participants', () => {
+  let lockDir = '';
+  beforeEach(() => {
+    lockDir = join(tempDir('heavy-unit-'), 'heavy-run.lock');
+  });
+  const MINE = 'C:/dev/mine';
+  const outer = holder(MINE, { token: 'outer', label: 'review-start' });
+  const inner = holder(MINE, { token: 'inner', label: 'inner', pid: 77 });
+  const participantFiles = () =>
+    readdirSync(lockDir).filter((name) => name.startsWith('participant-'));
+
+  it('hands the lock to a live participant when the owner releases', () => {
+    writeOwner(lockDir, outer);
+    expect(joinAsParticipant(lockDir, inner, NOW, LEASE_MS)).toBe(true);
+    expect(participantFiles()).toEqual(['participant-inner.json']);
+    expect(releaseByToken(lockDir, 'outer', NOW)).toBe(true);
+    expect(existsSync(lockDir)).toBe(true);
+    const saved = JSON.parse(ownerText(lockDir)) as Holder;
+    expect(saved.token).toBe('inner');
+    expect(saved.label).toBe('inner');
+    expect(saved.pid).toBe(77);
+    expect(saved.expiresAt).toBe(
+      new Date(NOW.getTime() + LEASE_MS).toISOString(),
+    );
+    expect(participantFiles()).toEqual([]);
+    // The new owner releases like any holder.
+    expect(releaseByToken(lockDir, 'inner', NOW)).toBe(true);
+    expect(existsSync(lockDir)).toBe(false);
+  });
+
+  it('removes the lock when the only participant expired', () => {
+    writeOwner(lockDir, outer);
+    writeFileSync(
+      join(lockDir, 'participant-inner.json'),
+      JSON.stringify({
+        ...inner,
+        expiresAt: new Date(NOW.getTime() - 1).toISOString(),
+      }),
+    );
+    expect(releaseByToken(lockDir, 'outer', NOW)).toBe(true);
+    expect(existsSync(lockDir)).toBe(false);
+  });
+
+  it('participant renewal extends a same-worktree holder lease', () => {
+    writeOwner(lockDir, {
+      ...outer,
+      expiresAt: new Date(NOW.getTime() + 10_000).toISOString(),
+    });
+    expect(joinAsParticipant(lockDir, inner, NOW, LEASE_MS)).toBe(true);
+    expect((JSON.parse(ownerText(lockDir)) as Holder).expiresAt).toBe(
+      new Date(NOW.getTime() + LEASE_MS).toISOString(),
+    );
+    const later = new Date(NOW.getTime() + 60_000);
+    expect(renewParticipant(lockDir, 'inner', later, LEASE_MS)).toBe(true);
+    const saved = JSON.parse(ownerText(lockDir)) as Holder;
+    expect(saved.token).toBe('outer');
+    expect(saved.expiresAt).toBe(
+      new Date(later.getTime() + LEASE_MS).toISOString(),
+    );
+    const record = JSON.parse(
+      readFileSync(join(lockDir, 'participant-inner.json'), 'utf8'),
+    ) as Holder;
+    expect(record.expiresAt).toBe(
+      new Date(later.getTime() + LEASE_MS).toISOString(),
+    );
+    expect(renewParticipant(lockDir, 'nobody', later, LEASE_MS)).toBe(false);
+  });
+
+  it('participant renewal never extends a holder from another worktree', () => {
+    const before = writeOwner(lockDir, holder(FOREIGN, { token: 'theirs' }));
+    writeFileSync(
+      join(lockDir, 'participant-inner.json'),
+      JSON.stringify(inner),
+    );
+    const later = new Date(NOW.getTime() + 60_000);
+    expect(renewParticipant(lockDir, 'inner', later, LEASE_MS)).toBe(true);
+    expect(ownerText(lockDir)).toBe(before);
+  });
+
+  it('cannot join a lock that is gone', () => {
+    expect(joinAsParticipant(lockDir, inner, NOW, LEASE_MS)).toBe(false);
+    expect(existsSync(lockDir)).toBe(false);
+  });
+});
+
+// Fix for SIGINT and SIGTERM: the lock is released only after the command ended.
+describe('shutdownChild', () => {
+  function fakeChild(events: string[], exitsOn: string[]) {
+    let exit: (code: number) => void = () => {};
+    const exited = new Promise<number>((resolve) => (exit = resolve));
+    return {
+      exited,
+      kill(signal?: string) {
+        events.push(`kill ${signal}`);
+        if (signal && exitsOn.includes(signal))
+          setTimeout(() => {
+            events.push('exited');
+            exit(130);
+          }, 50);
+      },
+    };
+  }
+
+  it('forwards the signal, waits for the command, then releases', async () => {
+    const events: string[] = [];
+    await shutdownChild({
+      child: fakeChild(events, ['SIGINT']),
+      signal: 'SIGINT',
+      graceMs: 5_000,
+      release: () => events.push('release'),
+    });
+    expect(events).toEqual(['kill SIGINT', 'exited', 'release']);
+  });
+
+  it('kills a command that ignores the signal after the grace period', async () => {
+    const events: string[] = [];
+    await shutdownChild({
+      child: fakeChild(events, ['SIGKILL']),
+      signal: 'SIGTERM',
+      graceMs: 50,
+      release: () => events.push('release'),
+    });
+    expect(events).toEqual([
+      'kill SIGTERM',
+      'kill SIGKILL',
+      'exited',
+      'release',
+    ]);
   });
 });
 
@@ -393,6 +530,53 @@ describe('heavy CLI', () => {
     expect([a, b]).toEqual([0, 0]);
     expect(out).toContain('[heavy] waiting up to 1 min; held by first');
     expect(out).toContain('child saw second');
+    expect(existsSync(lockDir)).toBe(false);
+  }, 60_000);
+
+  // A reentrant run stays protected after the outer `take` is released.
+  it('a reentrant run keeps the lock after the outer take is released', async () => {
+    expect(heavy(['take', 'outer']).code).toBe(0);
+    const gate = join(tempDir('heavy-gate-'), 'open');
+    const inner = Bun.spawn(
+      [
+        'bun',
+        SCRIPT,
+        'run',
+        'inner',
+        'bun',
+        '-e',
+        `const end = Date.now() + 50_000; while (!(await Bun.file(${JSON.stringify(gate)}).exists()) && Date.now() < end) await Bun.sleep(50);`,
+      ],
+      {
+        cwd: repo,
+        env: scratchGitEnv({ HEAVY_LOCK_SKIP: '' }),
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
+    );
+    try {
+      const end = Date.now() + 30_000;
+      while (
+        Date.now() < end &&
+        !(
+          existsSync(lockDir) &&
+          readdirSync(lockDir).some((name) => name.startsWith('participant-'))
+        )
+      )
+        await Bun.sleep(50);
+      expect(heavy(['status']).stdout).toContain('inner');
+      const release = heavy(['release']);
+      expect(release.code).toBe(0);
+      expect(release.stdout).toContain(
+        '[heavy] released; the lock passes to inner',
+      );
+      expect(existsSync(lockDir)).toBe(true);
+      expect((JSON.parse(ownerText(lockDir)) as Holder).label).toBe('inner');
+    } finally {
+      writeFileSync(gate, '');
+    }
+    expect(await inner.exited).toBe(0);
     expect(existsSync(lockDir)).toBe(false);
   }, 60_000);
 
