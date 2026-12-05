@@ -140,6 +140,8 @@ describe('codegraph-refresh.sh', () => {
     expect(await calls(log, 5_000)).toEqual([`init -y ${repo.toplevel}`]);
   });
 
+  // It spawns git and sh: past the 5 s default on a loaded Windows machine,
+  // such as during a pre-push run of the full suite (#798, #203).
   it('does nothing and stays silent when codegraph is not installed', () => {
     const repo = gitRepo();
     const { env } = environment({ stub: false });
@@ -148,7 +150,7 @@ describe('codegraph-refresh.sh', () => {
 
     expect(result).toEqual({ exitCode: 0, stdout: '', stderr: '' });
     expect(existsSync(join(repo.cwd, '.codegraph'))).toBe(false);
-  });
+  }, 30_000);
 });
 
 describe('under a hook from a linked worktree', () => {
