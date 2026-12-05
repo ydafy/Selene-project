@@ -174,7 +174,7 @@ const cases: Array<
     },
   ],
   [
-    'P2 only fn_resolve_shipment_cancellation_refund writes refund_resolved_*; the B2.4a list and the refund event RPC only read it (the participant summary and the overdue refund replay lease read shipment_refund_resolutions since #648 P18)',
+    'P2 only fn_resolve_shipment_cancellation_refund writes refund_resolved_*; the refund event RPC only reads it (the participant summary and the overdue refund replay lease read shipment_refund_resolutions since #648 P18, the B2.4a list since P19)',
     async (tx) => {
       await asOwner(tx);
       const rows =
@@ -184,7 +184,6 @@ const cases: Array<
         rows.map((r: { proname: string }) => r.proname),
         [
           'fn_apply_shipment_cancellation_refund_event',
-          'fn_list_shipment_refund_problems',
           'fn_record_shipment_cancellation_refund',
           'fn_resolve_shipment_cancellation_refund',
         ],

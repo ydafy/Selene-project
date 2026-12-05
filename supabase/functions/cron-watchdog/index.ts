@@ -3,8 +3,9 @@
  *
  * Cron-invoked watchdog (every 15 minutes, authenticated by `x-cron-secret`).
  * Reads pg_cron health through `fn_cron_health()` and reports each unhealthy job
- * to Sentry as an error. The run itself is a Sentry Cron Monitor, so a missed
- * or failed watchdog run alerts too. See odd/tasks/sentry-observability.md (L12).
+ * to Sentry as an error. When the project sets `SENTRY_CRON_MONITOR=on`, the run
+ * itself is a Sentry Cron Monitor, so a missed or failed watchdog run alerts too.
+ * See odd/tasks/sentry-observability.md (L12, S8).
  * Then reports each `internal.ops_failures` row to Sentry and deletes the rows
  * Sentry acknowledged (`fn_list_ops_failures`, `fn_delete_ops_failures`; see
  * odd/tasks/table-cleanup.md S6b).

@@ -20,14 +20,21 @@ CREATE OR REPLACE FUNCTION public.fn_list_shipment_late_carrier_activity()
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
 
+  -- One statement, so the activity, its operation and the operation's newest refund (highest
+  -- recorded_seq) come from one snapshot.
   RETURN QUERY
   SELECT o.shipment_id, o.order_id, s.seller_id, s.tracking_number, s.carrier, s.status,
-         o.source, o.refund_status, o.late_carrier_activity_at, o.late_carrier_activity_event_type
-  FROM public.shipment_cancellation_operations o
+         o.source, r.status::TEXT, la.first_activity_at, la.event_type
+  FROM public.shipment_late_carrier_activities la
+  JOIN public.shipment_cancellation_operations o ON o.shipment_id = la.shipment_id
   JOIN public.shipments s ON s.id = o.shipment_id
-  WHERE o.late_carrier_activity_at IS NOT NULL
-    AND o.late_carrier_activity_acknowledged_at IS NULL
-  ORDER BY o.late_carrier_activity_at ASC, o.shipment_id ASC;
+  LEFT JOIN LATERAL (
+    SELECT rf.status FROM public.refunds rf
+    WHERE rf.cancellation_operation_id = o.shipment_id
+    ORDER BY rf.recorded_seq DESC LIMIT 1
+  ) r ON true
+  WHERE la.acknowledged_at IS NULL
+  ORDER BY la.first_activity_at ASC, o.shipment_id ASC;
 END;
 $function$;
 
