@@ -13,6 +13,11 @@ export interface CronHealthRow {
   last_http_failed_at: string | null;
   /** 'HTTP <code>', 'timed out', or the pg_net error message. */
   last_http_error: string | null;
+  /**
+   * When the watchdog first saw the job (`internal.cron_job_watch`), or null
+   * when it never did. Starts the grace of a job that never ran (#620).
+   */
+  first_seen_at: string | null;
 }
 
 export type CronUnhealthyReason =
@@ -96,9 +101,12 @@ const classify = (row: CronHealthRow, now: Date): CronUnhealthyJob | null => {
   const interval = intervalMinutes(row.schedule);
   if (interval === null) return { jobname, reason: 'unsupported-schedule' };
 
-  if (!row.last_start) return { jobname, reason: 'overdue' };
   const thresholdMs = (2 * interval + GRACE_MINUTES) * MINUTE_MS;
-  return now.getTime() - new Date(row.last_start).getTime() > thresholdMs
+  // A job that never ran gets the same threshold from when the watchdog first
+  // saw it, and none while it has not seen it yet (#620).
+  const since = row.last_start ?? row.first_seen_at;
+  if (!since) return null;
+  return now.getTime() - new Date(since).getTime() > thresholdMs
     ? { jobname, reason: 'overdue' }
     : null;
 };
@@ -106,7 +114,8 @@ const classify = (row: CronHealthRow, now: Date): CronUnhealthyJob | null => {
 /**
  * Lists the active jobs whose latest run failed, whose newest HTTP failure is
  * within HTTP_FAILURE_WINDOW_MINUTES, that did not run within 2x their schedule
- * interval + 5 minutes (or never ran), or whose schedule the watchdog cannot
+ * interval + 5 minutes (a job that never ran: of when the watchdog first saw
+ * it; never while unseen), or whose schedule the watchdog cannot
  * interpret. One reason per job, in that order, ordered by jobname.
  */
 export function evaluateCronHealth(

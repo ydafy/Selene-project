@@ -9,6 +9,9 @@
  * Then reports each `internal.ops_failures` row to Sentry and deletes the rows
  * Sentry acknowledged (`fn_list_ops_failures`, `fn_delete_ops_failures`; see
  * odd/tasks/table-cleanup.md S6b).
+ * A lasting condition (failed, overdue, unsupported-schedule) is reported once
+ * per change and again every 24 h (`fn_cron_watch_sync`), and marked only after
+ * Sentry acknowledged it (`fn_cron_watch_mark_reported`; S9, #620).
  */
 import { createClient } from '../_shared/supabase-js.ts';
 import { readSupabaseSecretKey } from '../_shared/supabase-secret-key.ts';
@@ -19,7 +22,11 @@ import {
   withMonitor,
   withSentry,
 } from '../_shared/sentry.ts';
-import { createCronWatchdogHandler, type OpsFailureRow } from './handler.ts';
+import {
+  createCronWatchdogHandler,
+  type CronWatchAction,
+  type OpsFailureRow,
+} from './handler.ts';
 import type { CronHealthRow } from './health.ts';
 
 const MONITOR_SLUG = 'cron-watchdog';
@@ -54,6 +61,24 @@ const handler = createCronWatchdogHandler({
     const { data, error } = await supabaseAdmin.rpc('fn_cron_health');
     return { data: (data as CronHealthRow[] | null) ?? null, error };
   },
+  syncCronWatch: async (jobs) => {
+    const supabaseAdmin = createAdminClient();
+    if (!supabaseAdmin) return MISSING_SERVER_CONFIG;
+    const { data, error } = await supabaseAdmin.rpc('fn_cron_watch_sync', {
+      p_jobs: jobs,
+    });
+    return { data: (data as CronWatchAction[] | null) ?? null, error };
+  },
+  reportCronReports: reportMessagesDelivered,
+  markCronWatchReported: async (jobs) => {
+    const supabaseAdmin = createAdminClient();
+    if (!supabaseAdmin) return MISSING_SERVER_CONFIG;
+    const { data, error } = await supabaseAdmin.rpc(
+      'fn_cron_watch_mark_reported',
+      { p_jobs: jobs },
+    );
+    return { data: typeof data === 'number' ? data : null, error };
+  },
   listOpsFailures: async (limit) => {
     const supabaseAdmin = createAdminClient();
     if (!supabaseAdmin) return MISSING_SERVER_CONFIG;
@@ -74,6 +99,7 @@ const handler = createCronWatchdogHandler({
   reportMessage,
   runMonitored: (fn) => withMonitor(MONITOR_SLUG, MONITOR_CONFIG, fn),
   log: (message) => console.error(message),
+  info: (message) => console.log(message),
 });
 
 Deno.serve(withSentry('cron-watchdog', handler));

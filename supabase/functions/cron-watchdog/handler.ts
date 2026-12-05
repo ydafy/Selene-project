@@ -11,6 +11,7 @@ import {
   evaluateCronHealth,
   type CronHealthRow,
   type CronUnhealthyJob,
+  type CronUnhealthyReason,
 } from './health.ts';
 
 /** One `internal.ops_failures` row, as `fn_list_ops_failures` returns it. */
@@ -22,7 +23,29 @@ export interface OpsFailureRow {
   occurred_at: string;
 }
 
-/** One Sentry error event for one ops failure. */
+/** A lasting unhealthy reason; the only ones the report state tracks (#620). */
+export type CronLastingReason = Exclude<CronUnhealthyReason, 'http-failed'>;
+
+/** One active job as `fn_cron_watch_sync` takes it; null means healthy or http-failed. */
+export interface CronWatchJob {
+  jobname: string;
+  reason: CronLastingReason | null;
+}
+
+/** One delivered report as `fn_cron_watch_mark_reported` takes it. */
+export interface CronWatchReport {
+  jobname: string;
+  reason: CronLastingReason;
+}
+
+/** One row of `fn_cron_watch_sync`: 'report' (with the reason) or 'clear' (with the previous one). */
+export interface CronWatchAction {
+  jobname: string;
+  action: string;
+  reason: string | null;
+}
+
+/** One Sentry error event for one ops failure or one cron report. */
 export interface OpsFailureEvent {
   message: string;
   fingerprint: string[];
@@ -55,6 +78,22 @@ export interface CronWatchdogDeps {
   }>;
   // Sentry message reporter (`reportMessage` from `_shared/sentry.ts`).
   reportMessage: CronMismatchReporter;
+  /** Records seen jobs and returns what to report or clear (`fn_cron_watch_sync`). */
+  syncCronWatch: (jobs: CronWatchJob[]) => Promise<{
+    data: CronWatchAction[] | null;
+    error: { message: string } | null;
+  }>;
+  /**
+   * Sends the cron reports and resolves one flag per event: true only when
+   * Sentry acknowledged it with a 2xx (`reportMessagesDelivered`); all false
+   * when reporting is disabled.
+   */
+  reportCronReports: (events: OpsFailureEvent[]) => Promise<boolean[]>;
+  /** Records the delivered reports (`fn_cron_watch_mark_reported`); data is the count. */
+  markCronWatchReported: (jobs: CronWatchReport[]) => Promise<{
+    data: number | null;
+    error: { message: string } | null;
+  }>;
   /** The oldest `internal.ops_failures` rows (`fn_list_ops_failures`). */
   listOpsFailures: (limit: number) => Promise<{
     data: OpsFailureRow[] | null;
@@ -73,6 +112,8 @@ export interface CronWatchdogDeps {
   /** Runs the authenticated check inside the Sentry Cron Monitor. */
   runMonitored: <T>(fn: () => Promise<T>) => Promise<T>;
   log: (message: string) => void;
+  /** Function log for events that need no alert (a recovered job). */
+  info: (message: string) => void;
 }
 
 const json = (body: unknown, status: number): Response =>
@@ -103,6 +144,20 @@ const opsFailureEvent = (row: OpsFailureRow): OpsFailureEvent => ({
 });
 
 const WATCHDOG_TAGS = { edge_function: 'cron-watchdog' };
+
+const LASTING_REASONS: ReadonlySet<string> = new Set<CronLastingReason>([
+  'failed',
+  'overdue',
+  'unsupported-schedule',
+]);
+
+const isLastingReason = (reason: string | null): reason is CronLastingReason =>
+  reason !== null && LASTING_REASONS.has(reason);
+
+const cronReportOptions = (jobname: string, reason: CronUnhealthyReason) => ({
+  fingerprint: ['cron-unhealthy', jobname, reason],
+  tags: { 'cron.job': jobname, 'cron.reason': reason },
+});
 
 export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
   /**
@@ -174,6 +229,129 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
     }
   };
 
+  /** Fallback when the report state is unavailable: every lasting unhealthy job, as before #620. */
+  const reportLastingDirectly = async (
+    lasting: CronUnhealthyJob[],
+  ): Promise<void> => {
+    for (const job of lasting) {
+      await deps.reportMessage(
+        sentryMessage(job),
+        cronReportOptions(job.jobname, job.reason),
+      );
+    }
+  };
+
+  /**
+   * Reports unhealthy jobs (#620). http-failed: directly, every run inside its
+   * window. Lasting reasons: only what `fn_cron_watch_sync` returns, then the
+   * delivered ones are marked; a recovery is only logged. A jobname held by
+   * more than one active job stays out of the sync and is reported on its own.
+   * When the sync fails, every lasting unhealthy job is reported (at-least-once).
+   */
+  const reportCronHealth = async (
+    rows: CronHealthRow[],
+    unhealthy: CronUnhealthyJob[],
+  ): Promise<void> => {
+    const activeNames = rows.filter((row) => row.active).map((r) => r.jobname);
+    const counts = new Map<string, number>();
+    for (const name of activeNames)
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    const duplicates = [...counts.keys()]
+      .filter((name) => (counts.get(name) ?? 0) > 1)
+      .sort();
+    for (const jobname of duplicates) {
+      await deps.reportMessage(
+        `cron-watchdog found more than one active pg_cron job named ${jobname}`,
+        {
+          fingerprint: ['cron-watchdog', 'duplicate-jobname', jobname],
+          tags: { ...WATCHDOG_TAGS, 'cron.job': jobname },
+        },
+      );
+    }
+
+    for (const job of unhealthy) {
+      if (job.reason !== 'http-failed') continue;
+      await deps.reportMessage(
+        sentryMessage(job),
+        cronReportOptions(job.jobname, job.reason),
+      );
+    }
+
+    const lasting = unhealthy.filter((job) => job.reason !== 'http-failed');
+    const lastingByName = new Map(
+      lasting.map((job) => [job.jobname, job.reason as CronLastingReason]),
+    );
+    const watchJobs: CronWatchJob[] = [...counts.keys()]
+      .filter((name) => counts.get(name) === 1)
+      .sort()
+      .map((jobname) => ({
+        jobname,
+        reason: lastingByName.get(jobname) ?? null,
+      }));
+
+    let actions: CronWatchAction[];
+    try {
+      const { data, error } = await deps.syncCronWatch(watchJobs);
+      if (error || !data) throw new Error('CRON_WATCH_SYNC_FAILED');
+      actions = data;
+    } catch {
+      // The database error text is not forwarded.
+      await reportWatchdogProblem(
+        'cron-watchdog could not sync cron job state',
+        'cron-watch-sync-failed',
+      );
+      await reportLastingDirectly(lasting);
+      return;
+    }
+
+    const reports: CronWatchReport[] = [];
+    for (const { jobname, action, reason } of actions) {
+      if (action === 'report' && isLastingReason(reason)) {
+        reports.push({ jobname, reason });
+      } else if (action === 'clear') {
+        deps.info(
+          JSON.stringify({
+            event: 'cron-watchdog.recovered',
+            jobname,
+            previous_reason: reason,
+          }),
+        );
+      } else {
+        deps.log(`cron-watchdog: ignored sync action ${action} for ${jobname}`);
+      }
+    }
+    if (reports.length === 0) return;
+
+    let delivered: boolean[] = [];
+    try {
+      delivered = await deps.reportCronReports(
+        reports.map(({ jobname, reason }) => ({
+          message: sentryMessage({ jobname, reason }),
+          ...cronReportOptions(jobname, reason),
+          extra: {},
+        })),
+      );
+    } catch {
+      delivered = [];
+    }
+    // Only an explicit true counts; the rest are returned again by the next sync.
+    const acknowledged = reports.filter((_, i) => delivered[i] === true);
+    if (acknowledged.length === 0) return;
+
+    try {
+      const { data, error } = await deps.markCronWatchReported(acknowledged);
+      if (error || data === null) throw new Error('CRON_WATCH_MARK_FAILED');
+    } catch {
+      deps.log(
+        `cron-watchdog: could not record ${acknowledged.length} delivered cron reports; they are sent again next run`,
+      );
+      await reportWatchdogProblem(
+        'cron-watchdog could not record delivered cron reports',
+        'cron-watch-mark-failed',
+      );
+    }
+  };
+
   const check = async (): Promise<Response> => {
     const { data, error } = await deps.fetchCronHealth();
     if (error || !data) {
@@ -182,13 +360,7 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
     }
 
     const unhealthy = evaluateCronHealth(data, deps.now());
-    for (const job of unhealthy) {
-      const { jobname, reason } = job;
-      await deps.reportMessage(sentryMessage(job), {
-        fingerprint: ['cron-unhealthy', jobname, reason],
-        tags: { 'cron.job': jobname, 'cron.reason': reason },
-      });
-    }
+    await reportCronHealth(data, unhealthy);
     const opsFailures = await drainOpsFailures();
     // The response lists only names, reasons, counts and codes, never error text.
     return json(
