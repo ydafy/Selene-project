@@ -29,6 +29,13 @@ export function sourceTextArea(path: string): string {
   return parts[0];
 }
 
+// Whether a file is a test that reads files at run time, marked or not. The
+// pre-push hook always runs these tests, because `bun test --changed` cannot
+// see what they read (#837).
+export function readsFilesAtRunTime(path: string, text: string): boolean {
+  return TEST_FILE.test(path) && READS_FILES.test(text);
+}
+
 export function findSourceTextProblems(
   files: { path: string; text: string }[],
   recorded: Record<string, number>,
@@ -36,7 +43,7 @@ export function findSourceTextProblems(
   const counts = new Map<string, number>();
   const problems: string[] = [];
   for (const { path, text } of files) {
-    if (!TEST_FILE.test(path) || !READS_FILES.test(text)) continue;
+    if (!readsFilesAtRunTime(path, text)) continue;
     const marker = MARKER.exec(text);
     if (marker && marker[1].trim() !== '') continue;
     if (marker)
