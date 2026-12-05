@@ -10,11 +10,11 @@
 -- refund_newest_order.test.sql); dispute refunds of the same shipment are not the operation's.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(20);
+select plan(21);
 \ir ../fixtures/money.psql
 
 -- Users: 82000 seller, 82098 buyer, 82099 admin. Case n has order 82100 + n and shipment
--- 82200 + n. Cases 1-11 read the refund problems, 21-27 the late carrier activity.
+-- 82200 + n. Cases 1-12 read the refund problems, 21-27 the late carrier activity.
 select pg_temp.money_user(82000);
 select pg_temp.money_user(82098);
 select pg_temp.money_user(82099, 'admin');
@@ -133,11 +133,19 @@ values ('re_dispute_10', 'pi_test_82110', 11000, 'dispute', pg_temp.mu(82210), p
 -- 11: a failed refund on an operation that never started; the old copy says failed too.
 select pg_temp.old_refund(11, 'failed', -6);
 select pg_temp.new_refund(11, 're_new_11', 'failed', 11);
+-- 12: a failed overdue payout refund of the operation is the operation's refund too.
+select pg_temp.op(12);
+update public.shipment_cancellation_operations set source = 'admin_overdue_payout'
+where shipment_id = pg_temp.mu(82212);
+insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+  cancellation_operation_id, status, failure_reason, status_updated_at)
+values ('re_new_12', 'pi_test_82112', 11000, 'overdue_payout', pg_temp.mu(82212), pg_temp.mu(82212), 'failed',
+  'lost_or_stolen_card', pg_temp.t(12));
 
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 create table pg_temp.problems as
 select row_number() over () as i, p.* from public.fn_list_shipment_refund_problems() p
-where p.shipment_id in (select pg_temp.mu(82200 + n) from generate_series(1, 11) n);
+where p.shipment_id in (select pg_temp.mu(82200 + n) from generate_series(1, 12) n);
 create function pg_temp.problem(p_case integer) returns text language sql as $$
   select row(kind, refund_id, refund_failure_reason, since)::text from pg_temp.problems
   where shipment_id = pg_temp.mu(82200 + p_case)
@@ -145,7 +153,7 @@ $$;
 
 select is(
   (select string_agg(right(shipment_id::text, 2) || ':' || kind, ',' order by i) from pg_temp.problems),
-  '01:refund_failed,02:refund_canceled,03:refund_ambiguous,04:refund_not_found,09:refund_failed',
+  '01:refund_failed,02:refund_canceled,03:refund_ambiguous,04:refund_not_found,09:refund_failed,12:refund_failed',
   'problems: exactly the operations the records make a problem, oldest first');
 select is(pg_temp.problem(1),
   row('refund_failed', 're_new_1', 'lost_or_stolen_card', pg_temp.t(1))::text,
@@ -173,6 +181,8 @@ select is(pg_temp.problem(9), row('refund_failed', 're_new_9b', 'lost_or_stolen_
   'problems: the refund recorded last decides, not the one created last');
 select is((select count(*) from pg_temp.problems where shipment_id in (pg_temp.mu(82210), pg_temp.mu(82211))), 0::bigint,
   'problems: a dispute refund of the shipment and a refund of an operation that never started are not problems');
+select is(pg_temp.problem(12), row('refund_failed', 're_new_12', 'lost_or_stolen_card', pg_temp.t(12))::text,
+  'problems: a failed overdue payout refund of the operation is listed');
 
 -- 2. fn_list_shipment_late_carrier_activity ----------------------------------------
 select pg_temp.op(n) from generate_series(21, 27) n;
