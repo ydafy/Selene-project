@@ -123,11 +123,14 @@ async function escalate(tx: Tx, shipmentId: string, reason: string) {
   return result;
 }
 
+// The escalation record (public.shipment_refund_escalations, #648), null fields when there is none.
 async function escalationRow(tx: Tx, shipmentId: string) {
   const [row] = await asOwnerFor(
     tx,
-    () => tx`SELECT recovery_escalated_at, recovery_escalation_reason
-    FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId}`,
+    () => tx`SELECT e.escalated_at AS recovery_escalated_at, e.reason AS recovery_escalation_reason
+    FROM public.shipment_cancellation_operations o
+    LEFT JOIN public.shipment_refund_escalations e ON e.shipment_id = o.shipment_id
+    WHERE o.shipment_id = ${shipmentId}`,
   );
   return row;
 }
@@ -151,13 +154,41 @@ async function record(
   return result;
 }
 
+// The operation's newest refund record (public.refunds, recorded last, #648), null fields when there is none.
 async function operation(tx: Tx, shipmentId: string) {
   const [row] = await asOwnerFor(
     tx,
-    () => tx`SELECT refund_id, refund_status, refund_failure_reason, refund_status_updated_at
-    FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId}`,
+    () => tx`SELECT r.stripe_refund_id AS refund_id, r.status::text AS refund_status,
+      r.failure_reason AS refund_failure_reason, r.status_updated_at AS refund_status_updated_at
+    FROM public.shipment_cancellation_operations o
+    LEFT JOIN LATERAL (SELECT rf.stripe_refund_id, rf.status, rf.failure_reason, rf.status_updated_at
+      FROM public.refunds rf WHERE rf.cancellation_operation_id = o.shipment_id
+      ORDER BY rf.recorded_seq DESC LIMIT 1) r ON true
+    WHERE o.shipment_id = ${shipmentId}`,
   );
   return row;
+}
+
+// The operation row and every record of it: refunds, their events, escalation and resolution.
+async function operationWithRecords(tx: Tx, shipmentId: string) {
+  return asOwnerFor(tx, async () => ({
+    operation: [
+      ...(await tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId}`),
+    ],
+    refunds: [
+      ...(await tx`SELECT * FROM public.refunds WHERE cancellation_operation_id = ${shipmentId} ORDER BY recorded_seq`),
+    ],
+    events: [
+      ...(await tx`SELECT e.* FROM internal.refund_events e JOIN public.refunds r ON r.id = e.refund_id
+        WHERE r.cancellation_operation_id = ${shipmentId} ORDER BY e.recorded_at, e.id`),
+    ],
+    escalation: [
+      ...(await tx`SELECT * FROM public.shipment_refund_escalations WHERE shipment_id = ${shipmentId}`),
+    ],
+    resolution: [
+      ...(await tx`SELECT * FROM public.shipment_refund_resolutions WHERE shipment_id = ${shipmentId}`),
+    ],
+  }));
 }
 
 async function rejects(
@@ -427,11 +458,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     'recovery read returns the frozen operation, reflects the recorded refund, and changes nothing',
     async (tx) => {
       await start(tx, ids.shipment);
-      const before = await asOwnerFor(
-        tx,
-        () =>
-          tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`,
-      );
+      const before = await operationWithRecords(tx, ids.shipment);
       const started = await recovery(tx, ids.shipment);
       assert.deepEqual(Object.keys(started).sort(), [
         'actor_id',
@@ -457,14 +484,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       assert.equal(started.refund_id, null);
       assert.equal(started.refund_status, null);
       assert.ok(started.external_started_at);
-      assert.deepEqual(
-        await asOwnerFor(
-          tx,
-          () =>
-            tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`,
-        ),
-        before,
-      );
+      assert.deepEqual(await operationWithRecords(tx, ids.shipment), before);
 
       await record(tx, ids.shipment, 're_1', 'pending');
       const pending = await recovery(tx, ids.shipment);

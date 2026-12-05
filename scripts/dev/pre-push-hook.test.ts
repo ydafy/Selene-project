@@ -59,7 +59,7 @@ function runHook(hookVariables: Record<string, string>) {
 describe('.husky/pre-push', () => {
   // Git exports these to its hooks; a test that runs git in a scratch
   // repository would act on the pushing repository instead (#775).
-  it('runs `bun test` under the heavy run lock without the repository variables Git exports to hooks', () => {
+  it('runs the pre-push tests under the heavy run lock without the repository variables Git exports to hooks', () => {
     const result = runHook({
       GIT_DIR: '/nonexistent/.git',
       GIT_INDEX_FILE: '/nonexistent/.git/index',
@@ -79,8 +79,9 @@ describe('.husky/pre-push', () => {
         'GIT_INDEX_FILE=/nonexistent/.git/index',
         'GIT_PREFIX=sub/',
         'GIT_WORK_TREE=/nonexistent',
-        // The full suite waits for the shared heavy run lock (#835).
-        'bun scripts/dev/heavy-lock.ts run pre-push bun test',
+        // The tests wait for the shared heavy run lock (#835) and run the
+        // affected tests or the full suite (#837).
+        'bun scripts/dev/heavy-lock.ts run pre-push bun scripts/dev/pre-push-tests.ts',
         '',
       ].join('\n'),
       stderr: '',

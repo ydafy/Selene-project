@@ -193,7 +193,12 @@ async function operation(tx: Tx, shipmentId: string) {
   const [row] = await asOwnerFor(
     tx,
     () =>
-      tx`SELECT source, external_started_at, refund_status, late_carrier_activity_at, late_carrier_activity_event_type FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId}`,
+      // refund_status is the operation's newest refund record (#648).
+      tx`SELECT o.source, o.external_started_at,
+        (SELECT r.status::text FROM public.refunds r WHERE r.cancellation_operation_id = o.shipment_id
+          ORDER BY r.recorded_seq DESC LIMIT 1) AS refund_status,
+        o.late_carrier_activity_at, o.late_carrier_activity_event_type
+        FROM public.shipment_cancellation_operations o WHERE o.shipment_id = ${shipmentId}`,
   );
   return row;
 }

@@ -225,20 +225,25 @@ test('admin lists both refund problems and resolves one against the local stack'
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText('Reembolso no encontrado');
 
-  const operations = ownerQuery<{
-    refund_resolved_at: string | null;
-    refund_resolved_by: string | null;
-    refund_resolution_reference: string | null;
+  // The resolution record (#648) names the failed refund it settles.
+  const resolutions = ownerQuery<{
+    resolved_at: string | null;
+    resolved_by: string | null;
+    reference: string | null;
+    stripe_refund_id: string | null;
   }>(
     stack,
-    `SELECT refund_resolved_at, refund_resolved_by, refund_resolution_reference
-       FROM public.shipment_cancellation_operations WHERE shipment_id = ${sqlText(failed.shipment)}`,
+    `SELECT x.resolved_at, x.resolved_by, x.reference, r.stripe_refund_id
+       FROM public.shipment_refund_resolutions x
+       LEFT JOIN public.refunds r ON r.id = x.refund_id
+      WHERE x.shipment_id = ${sqlText(failed.shipment)}`,
   );
-  expect(operations).toHaveLength(1);
-  const [operation] = operations;
-  expect(operation.refund_resolved_at).not.toBeNull();
-  expect(operation.refund_resolved_by).toBe(adminId);
-  expect(operation.refund_resolution_reference).toBe(reference);
+  expect(resolutions).toHaveLength(1);
+  const [resolution] = resolutions;
+  expect(resolution.resolved_at).not.toBeNull();
+  expect(resolution.resolved_by).toBe(adminId);
+  expect(resolution.reference).toBe(reference);
+  expect(resolution.stripe_refund_id).toBe('re_e2e_failed');
 
   const audit = await ok(
     db
