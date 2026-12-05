@@ -233,6 +233,72 @@ describe('pre-push-tests.ts', () => {
     },
     SPAWN_TIMEOUT_MS,
   );
+
+  // A fake bun whose exit code depends on which of the two runs it is.
+  function exitCodeBun(changedExit: number, readExit: number) {
+    const bin = tempDir('pre-push-tests-bin2-');
+    const posix = join(bin, 'bun');
+    writeFileSync(
+      posix,
+      `#!/bin/sh\necho "fake bun $*"\ncase "$2" in --changed=*) exit ${changedExit};; esac\nexit ${readExit}\n`,
+    );
+    chmodSync(posix, 0o755);
+    writeFileSync(
+      join(bin, 'bun.cmd'),
+      `@echo fake bun %*\r\n@echo %2| findstr /b /c:"--changed" >nul && exit /b ${changedExit}\r\n@exit /b ${readExit}\r\n`,
+    );
+    const env = scratchGitEnv();
+    let path = '';
+    for (const key of Object.keys(env))
+      if (key.toUpperCase() === 'PATH') {
+        path = env[key];
+        delete env[key];
+      }
+    env.PATH = `${bin}${delimiter}${path}`;
+    return env;
+  }
+
+  // S2-S3: affected mode runs --changed, then the file-reading tests, and a
+  // failure in either run fails the push.
+  for (const [changedExit, readExit, expected] of [
+    [0, 0, 0],
+    [1, 0, 1],
+    [0, 1, 1],
+  ] as const)
+    it(
+      `affected mode exits ${expected} when --changed exits ${changedExit} and the file-reading tests exit ${readExit}`,
+      () => {
+        const cwd = tempDir('pre-push-tests-affected-');
+        scratchGit(cwd, ['init', '-q']);
+        writeFileSync(join(cwd, 'a.ts'), 'export const a = 1;\n');
+        writeFileSync(
+          join(cwd, 'read.test.ts'),
+          "import { readFileSync } from 'node:fs';\nreadFileSync('a.ts', 'utf8');\n",
+        );
+        scratchGit(cwd, ['add', '.']);
+        scratchGit(cwd, ['commit', '-q', '-m', 'base']);
+        const base = scratchGit(cwd, ['rev-parse', 'HEAD']);
+        scratchGit(cwd, ['update-ref', 'refs/remotes/origin/main', base]);
+        writeFileSync(join(cwd, 'a.ts'), 'export const a = 2;\n');
+        scratchGit(cwd, ['commit', '-q', '-am', 'change a']);
+
+        const run = Bun.spawnSync([process.execPath, SCRIPT], {
+          cwd,
+          env: exitCodeBun(changedExit, readExit),
+          stdin: 'ignore',
+          stdout: 'pipe',
+          stderr: 'pipe',
+        });
+        const out = run.stdout.toString();
+        expect(run.exitCode).toBe(expected);
+        expect(out).toContain(
+          `[pre-push tests] affected tests: 1 changed files since ${base}`,
+        );
+        expect(out).toContain(`fake bun test --changed=${base}`);
+        expect(out).toContain('fake bun test ./read.test.ts');
+      },
+      SPAWN_TIMEOUT_MS,
+    );
 });
 
 // The guards in scripts/guards/ scan the repository through helper modules, so
