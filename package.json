@@ -25,6 +25,7 @@
     "routine:collect": "bun scripts/dev/routine-collect.ts",
     "issue:new": "bun scripts/dev/issue-new.ts",
     "review:local": "bun scripts/dev/review-local.ts",
+    "heavy": "bun scripts/dev/heavy-lock.ts",
     "bruno:env": "bun scripts/dev/bruno-env.ts",
     "api:test": "cd bruno && bunx @usebruno/cli@4.2.1 run -r --env local",
     "test:db": "supabase test db",
