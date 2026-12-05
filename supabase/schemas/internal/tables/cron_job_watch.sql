@@ -16,7 +16,8 @@ ALTER TABLE "internal"."cron_job_watch"
 COMMENT ON TABLE "internal"."cron_job_watch" IS 'cron-watchdog state per active cron job: when the watchdog first saw it and the lasting condition it last reported (#620). Retention: bounded: one row per active cron job; fn_cron_watch_sync deletes rows of jobs that are gone.';
 
 -- cron-watchdog state (odd/tasks/sentry-observability.md S9, T11). Only
--- fn_cron_health (reads first_seen_at) and fn_cron_watch_sync (writes), both
+-- fn_cron_health (reads first_seen_at), fn_cron_watch_sync (adds, deletes and
+-- clears rows) and fn_cron_watch_mark_reported (records delivered reports), all
 -- SECURITY DEFINER owned by postgres, touch it, so no client role and not
 -- service_role hold a privilege on it.
 REVOKE ALL ON TABLE "internal"."cron_job_watch" FROM PUBLIC, "anon", "authenticated", "service_role";

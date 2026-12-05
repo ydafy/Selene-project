@@ -6,8 +6,12 @@
 -- now(), the start of their grace), deletes rows of jobs missing from the list,
 -- and returns only what the watchdog must act on, ordered by jobname:
 --   'report' with the reason: a new or changed reason, or the same reason 24
---   hours or more after its last report;
---   'clear' with the previous reason: a job that recovered (log only).
+--   hours or more after its last recorded report. A report is returned, not
+--   recorded: the watchdog records it with fn_cron_watch_mark_reported once
+--   Sentry accepted it, so a report that was not delivered comes back on the
+--   next call (at-least-once);
+--   'clear' with the previous reason: a job that recovered (log only); its
+--   state is cleared in this call.
 -- Invalid input raises 22023 before anything is written.
 --
 -- Grant review (AGENTS.md): SECURITY DEFINER because service_role holds no
@@ -81,27 +85,26 @@ BEGIN
   FROM jsonb_array_elements(p_jobs) AS e (value)
   ON CONFLICT ON CONSTRAINT cron_job_watch_pkey DO NOTHING;
 
-  -- Concurrency: two overlapping calls must not both report or clear the same
-  -- job. Each change is an UPDATE (or SELECT ... FOR UPDATE) whose WHERE holds
-  -- the condition, never a SELECT followed by an UPDATE: under READ COMMITTED
-  -- the second call waits for the first one's row lock and re-checks the
-  -- condition on the committed row, which no longer matches, so it returns
-  -- nothing for that job.
+  -- Concurrency: report candidates are read, not recorded, so two overlapping
+  -- calls may both return 'report' for the same job: a duplicate is allowed, a
+  -- lost report is not. Only 'clear' keeps the lock-and-recheck guarantee: it
+  -- is an UPDATE over rows locked with SELECT ... FOR UPDATE whose WHERE holds
+  -- the condition, never a plain SELECT followed by an UPDATE; under READ
+  -- COMMITTED the second call waits for the first one's row lock and re-checks
+  -- the condition on the committed row, which no longer matches, so only one
+  -- call clears the job.
   RETURN QUERY
   WITH input AS (
     SELECT e.value ->> 'jobname' AS jobname, e.value ->> 'reason' AS reason
     FROM jsonb_array_elements(p_jobs) AS e (value)
   ),
   reported AS (
-    UPDATE internal.cron_job_watch AS w
-    SET reported_reason = i.reason,
-        reported_at = now()
-    FROM input AS i
-    WHERE w.jobname = i.jobname
-      AND i.reason IS NOT NULL
+    SELECT w.jobname, 'report'::text AS action, i.reason
+    FROM internal.cron_job_watch AS w
+    JOIN input AS i ON i.jobname = w.jobname
+    WHERE i.reason IS NOT NULL
       AND (w.reported_reason IS DISTINCT FROM i.reason
         OR w.reported_at <= now() - interval '24 hours')
-    RETURNING w.jobname, 'report'::text AS action, i.reason
   ),
   -- PostgreSQL 17 has no OLD in RETURNING: the locked row gives the previous
   -- reason.

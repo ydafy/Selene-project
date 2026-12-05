@@ -4288,6 +4288,7 @@ export type Database = {
           total_processed: number;
         }[];
       };
+      fn_cron_watch_mark_reported: { Args: { p_jobs: Json }; Returns: number };
       fn_cron_watch_sync: {
         Args: { p_jobs: Json };
         Returns: {

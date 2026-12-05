@@ -94,6 +94,67 @@ $function$;
 
 REVOKE ALL ON FUNCTION "public"."fn_cron_health"() FROM PUBLIC, "anon", "authenticated";
 
+CREATE OR REPLACE FUNCTION public.fn_cron_watch_mark_reported (
+  p_jobs jsonb
+)
+  RETURNS integer
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO 'pg_catalog', 'pg_temp'
+  AS $function$
+DECLARE
+  v_element  jsonb;
+  v_position integer;
+  v_jobname  text;
+  v_updated  integer;
+BEGIN
+  IF p_jobs IS NULL OR jsonb_typeof(p_jobs) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'p_jobs must be a JSON array of {"jobname": text, "reason": text}'
+      USING ERRCODE = '22023';
+  END IF;
+
+  FOR v_element, v_position IN
+    SELECT e.value, e.ordinality::integer
+    FROM jsonb_array_elements(p_jobs) WITH ORDINALITY AS e (value, ordinality)
+  LOOP
+    IF jsonb_typeof(v_element) IS DISTINCT FROM 'object'
+      OR jsonb_typeof(v_element -> 'jobname') IS DISTINCT FROM 'string'
+      OR v_element ->> 'jobname' = '' THEN
+      RAISE EXCEPTION 'p_jobs element % needs a non-empty string jobname', v_position
+        USING ERRCODE = '22023';
+    END IF;
+    IF jsonb_typeof(v_element -> 'reason') IS DISTINCT FROM 'string'
+      OR v_element ->> 'reason' NOT IN ('failed', 'overdue', 'unsupported-schedule') THEN
+      RAISE EXCEPTION 'p_jobs element % (%) has reason %; expected failed, overdue or unsupported-schedule',
+        v_position, v_element ->> 'jobname', v_element -> 'reason'
+        USING ERRCODE = '22023';
+    END IF;
+  END LOOP;
+
+  SELECT e.value ->> 'jobname' INTO v_jobname
+  FROM jsonb_array_elements(p_jobs) AS e (value)
+  GROUP BY e.value ->> 'jobname'
+  HAVING count(*) > 1
+  ORDER BY 1
+  LIMIT 1;
+  IF v_jobname IS NOT NULL THEN
+    RAISE EXCEPTION 'p_jobs lists jobname % more than once', v_jobname
+      USING ERRCODE = '22023';
+  END IF;
+
+  UPDATE internal.cron_job_watch AS w
+  SET reported_reason = e.value ->> 'reason',
+      reported_at = now()
+  FROM jsonb_array_elements(p_jobs) AS e (value)
+  WHERE w.jobname = e.value ->> 'jobname';
+  GET DIAGNOSTICS v_updated = ROW_COUNT;
+
+  RETURN v_updated;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION "public"."fn_cron_watch_mark_reported"(jsonb) FROM PUBLIC, "anon", "authenticated";
+
 CREATE OR REPLACE FUNCTION public.fn_cron_watch_sync (
   p_jobs jsonb
 )
@@ -160,27 +221,26 @@ BEGIN
   FROM jsonb_array_elements(p_jobs) AS e (value)
   ON CONFLICT ON CONSTRAINT cron_job_watch_pkey DO NOTHING;
 
-  -- Concurrency: two overlapping calls must not both report or clear the same
-  -- job. Each change is an UPDATE (or SELECT ... FOR UPDATE) whose WHERE holds
-  -- the condition, never a SELECT followed by an UPDATE: under READ COMMITTED
-  -- the second call waits for the first one's row lock and re-checks the
-  -- condition on the committed row, which no longer matches, so it returns
-  -- nothing for that job.
+  -- Concurrency: report candidates are read, not recorded, so two overlapping
+  -- calls may both return 'report' for the same job: a duplicate is allowed, a
+  -- lost report is not. Only 'clear' keeps the lock-and-recheck guarantee: it
+  -- is an UPDATE over rows locked with SELECT ... FOR UPDATE whose WHERE holds
+  -- the condition, never a plain SELECT followed by an UPDATE; under READ
+  -- COMMITTED the second call waits for the first one's row lock and re-checks
+  -- the condition on the committed row, which no longer matches, so only one
+  -- call clears the job.
   RETURN QUERY
   WITH input AS (
     SELECT e.value ->> 'jobname' AS jobname, e.value ->> 'reason' AS reason
     FROM jsonb_array_elements(p_jobs) AS e (value)
   ),
   reported AS (
-    UPDATE internal.cron_job_watch AS w
-    SET reported_reason = i.reason,
-        reported_at = now()
-    FROM input AS i
-    WHERE w.jobname = i.jobname
-      AND i.reason IS NOT NULL
+    SELECT w.jobname, 'report'::text AS action, i.reason
+    FROM internal.cron_job_watch AS w
+    JOIN input AS i ON i.jobname = w.jobname
+    WHERE i.reason IS NOT NULL
       AND (w.reported_reason IS DISTINCT FROM i.reason
         OR w.reported_at <= now() - interval '24 hours')
-    RETURNING w.jobname, 'report'::text AS action, i.reason
   ),
   -- PostgreSQL 17 has no OLD in RETURNING: the locked row gives the previous
   -- reason.
@@ -219,6 +279,12 @@ REVOKE ALL ON FUNCTION "public"."fn_cron_health"() FROM "postgres";
 GRANT EXECUTE ON FUNCTION "public"."fn_cron_health"() TO "postgres";
 
 GRANT EXECUTE ON FUNCTION "public"."fn_cron_health"() TO "service_role";
+
+REVOKE ALL ON FUNCTION "public"."fn_cron_watch_mark_reported"(jsonb) FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."fn_cron_watch_mark_reported"(jsonb) TO "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."fn_cron_watch_mark_reported"(jsonb) TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."fn_cron_watch_sync"(jsonb) FROM "postgres";
 
