@@ -412,14 +412,16 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
           1000,
         ],
       );
-      const [op] = await asOwnerFor(
+      // `since` is the refund record's status time (#648 P19), not the operation's old
+      // column: the writer stamps the two with separate clock_timestamp() calls (#847).
+      const [refund] = await asOwnerFor(
         tx,
         () =>
-          tx`SELECT refund_status_updated_at FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId(1)}`,
+          tx`SELECT status_updated_at FROM public.refunds WHERE cancellation_operation_id = ${shipmentId(1)} ORDER BY recorded_seq DESC LIMIT 1`,
       );
       assert.equal(
         row.since.toISOString(),
-        op.refund_status_updated_at.toISOString(),
+        refund.status_updated_at.toISOString(),
       );
     },
   ],
