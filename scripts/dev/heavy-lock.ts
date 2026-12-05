@@ -60,12 +60,18 @@ const USAGE = [
 ];
 
 // A record counts only when every field has its type: a truncated or
-// hand-made file is no holder.
+// hand-made file is no holder. Only a missing file (ENOENT) is absent; any
+// other read error throws, so it never lets a live lock be cleared.
 export function readHolder(lockDir: string): Holder | undefined {
+  let text: string;
   try {
-    const value = JSON.parse(
-      readFileSync(join(lockDir, OWNER), 'utf8'),
-    ) as Record<string, unknown>;
+    text = readFileSync(join(lockDir, OWNER), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+  try {
+    const value = JSON.parse(text) as Record<string, unknown>;
     const strings = [
       'token',
       'label',
@@ -81,7 +87,7 @@ export function readHolder(lockDir: string): Holder | undefined {
     )
       return value as unknown as Holder;
   } catch {
-    // Missing or unreadable: no holder.
+    // Not JSON: no holder.
   }
   return undefined;
 }

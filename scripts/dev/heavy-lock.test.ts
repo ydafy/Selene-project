@@ -116,6 +116,15 @@ describe('tryAcquire', () => {
     expect((JSON.parse(ownerText(lockDir)) as Holder).token).toBe('mine');
   });
 
+  // Only a missing record (ENOENT) counts as absent; a record that cannot be
+  // read must not let another worktree clear a live lock.
+  it('refuses to clear a lock whose owner.json cannot be read', () => {
+    mkdirSync(join(lockDir, 'owner.json'), { recursive: true });
+    const mtime = statSync(lockDir).mtimeMs;
+    expect(() => acquire(new Date(mtime + 31_000))).toThrow();
+    expect(statSync(join(lockDir, 'owner.json')).isDirectory()).toBe(true);
+  });
+
   it('waits out the grace for a lock dir without owner.json, then takes it', () => {
     mkdirSync(lockDir);
     const mtime = statSync(lockDir).mtimeMs;
@@ -184,7 +193,8 @@ describe('heavy CLI', () => {
   function heavy(args: string[], extra: Record<string, string> = {}) {
     const run = Bun.spawnSync(['bun', SCRIPT, ...args], {
       cwd: repo,
-      env: scratchGitEnv(extra),
+      // A HEAVY_LOCK_SKIP of the pushing shell must not reach these runs.
+      env: scratchGitEnv({ HEAVY_LOCK_SKIP: '', ...extra }),
       stdin: 'ignore',
       stdout: 'pipe',
       stderr: 'pipe',
@@ -340,17 +350,19 @@ describe('heavy CLI', () => {
     const spawn = (cwd: string, args: string[]) =>
       Bun.spawn(['bun', SCRIPT, ...args], {
         cwd,
-        env: scratchGitEnv(),
+        env: scratchGitEnv({ HEAVY_LOCK_SKIP: '' }),
         stdin: 'ignore',
         stdout: 'pipe',
         stderr: 'pipe',
       });
+    // The first run holds the lock until the second reports that it waits.
+    const gate = join(tempDir('heavy-gate-'), 'open');
     const first = spawn(repo, [
       'run',
       'first',
       'bun',
       '-e',
-      'await Bun.sleep(4000)',
+      `const end = Date.now() + 50_000; while (!(await Bun.file(${JSON.stringify(gate)}).exists()) && Date.now() < end) await Bun.sleep(50);`,
     ]);
     while (!existsSync(join(lockDir, 'owner.json'))) await Bun.sleep(50);
     const second = spawn(other, [
@@ -360,8 +372,24 @@ describe('heavy CLI', () => {
       '1',
       ...childCmd(0),
     ]);
+    let out = '';
+    const decoder = new TextDecoder();
+    const reader = second.stdout.getReader();
+    try {
+      while (!out.includes('[heavy] waiting')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        out += decoder.decode(chunk.value, { stream: true });
+      }
+    } finally {
+      writeFileSync(gate, '');
+    }
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      out += decoder.decode(chunk.value, { stream: true });
+    }
     const [a, b] = await Promise.all([first.exited, second.exited]);
-    const out = await new Response(second.stdout).text();
     expect([a, b]).toEqual([0, 0]);
     expect(out).toContain('[heavy] waiting up to 1 min; held by first');
     expect(out).toContain('child saw second');
