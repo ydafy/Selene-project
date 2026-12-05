@@ -9,7 +9,7 @@
 -- back. Runs against the local database only: `supabase start`,
 -- then `bun run test:db`.
 begin;
-select plan(14);
+select plan(15);
 
 -- Jobs created out of name order: z, a, b, c, then one without a name.
 create temporary table t8_jobs (tag text primary key, jobid bigint not null) on commit drop;
@@ -22,6 +22,7 @@ insert into t8_jobs values
   ('e', cron.schedule('t8_health_e', '*/5 * * * *', 'select 1')),
   ('f', cron.schedule('t8_health_f', '*/5 * * * *', 'select 1')),
   ('g', cron.schedule('t8_health_g', '*/5 * * * *', 'select 1')),
+  ('h', cron.schedule('t8_health_h', '*/5 * * * *', 'select 1')),
   ('unnamed', cron.schedule('0 6 * * *', 'select 1'));
 select cron.alter_job((select jobid from t8_jobs where tag = 'b'), active := false);
 grant select on t8_jobs to service_role;
@@ -44,7 +45,8 @@ select pg_temp.run('c', null, 'starting');
 -- p_ago before now (no response when p_ago is NULL: still pending). Request
 -- ids far above the real ones. Job d: HTTP 500, then 200. Job e: a refused
 -- connection, then a timeout. Job f: a refused connection. Job g: 200, then a
--- request still pending. Jobs a, b, c and the unnamed one: no tracked request.
+-- request still pending. Job h: only an HTTP 500 written more than a day ago.
+-- Jobs a, b, c and the unnamed one: no tracked request.
 create temporary sequence t8_request_id start 9000000000000001;
 create function pg_temp.http(p_tag text, p_ago interval, p_status integer, p_timed_out boolean, p_error text)
 returns void language plpgsql as $$
@@ -66,6 +68,7 @@ select pg_temp.http('e', interval '20 minutes', null, true, null);
 select pg_temp.http('f', interval '30 minutes', null, false, 'Could not connect to server');
 select pg_temp.http('g', interval '15 minutes', 200, false, null);
 select pg_temp.http('g', null, null, null, null);
+select pg_temp.http('h', interval '25 hours', 500, false, null);
 
 select is(
   (select count(*) from internal.cron_http_requests t
@@ -104,7 +107,7 @@ select is(
    from public.fn_cron_health() with ordinality
      h(jobname, schedule, active, last_start, last_status, last_http_status, last_http_failed_at, last_http_error, o)
    where h.jobname like 't8_health_%'),
-  array['t8_health_a', 't8_health_b', 't8_health_c', 't8_health_d', 't8_health_e', 't8_health_f', 't8_health_g', 't8_health_z'],
+  array['t8_health_a', 't8_health_b', 't8_health_c', 't8_health_d', 't8_health_e', 't8_health_f', 't8_health_g', 't8_health_h', 't8_health_z'],
   'rows come ordered by job name');
 select is((select count(*) from public.fn_cron_health() h where h.jobname in ('t8_health_a', 't8_health_c', 't8_health_d', 't8_health_g')), 4::bigint,
   'one row per job, however many runs and tracked requests it has');
@@ -121,6 +124,12 @@ select is(pg_temp.health('f'),
 select is(pg_temp.health('g'),
   row('t8_health_g', '*/5 * * * *', true, null::timestamptz, null::text, 200, null::timestamptz, null::text)::text,
   'a request still waiting for its response is skipped: the latest status is the newest response');
+-- fn_cron_health reads net._http_response through a one-day window on created
+-- (#782): pg_net keeps responses 6 hours, so a response older than a day only
+-- exists if pg_net.ttl was raised, and then this window has to be revisited.
+select is(pg_temp.health('h'),
+  row('t8_health_h', '*/5 * * * *', true, null::timestamptz, null::text, null::integer, null::timestamptz, null::text)::text,
+  'a response written more than a day ago is ignored: no HTTP status and no failure');
 
 -- The body checks no role: the EXECUTE grant (function_grants.test.sql) is its only guard.
 reset role;
