@@ -39,18 +39,15 @@ Today: not configured. Pending: launch step in `docs/go-live.md`, "12. Verificat
 
 Only deployed projects set the `SENTRY_DSN` Edge Function secret (`docs/go-live.md`, "6. Edge Function secrets"), and each one also sets `SENTRY_ENVIRONMENT` to its own name: `staging` for the current project `acoiclkeymgtlwcxilun`, `production` for the project created at go-live. Local stacks and worktrees run without `SENTRY_DSN`. Without it `withSentry`, `reportMessage`, and `withMonitor` do nothing. `supabase/functions/.env.example` leaves `SENTRY_DSN` empty.
 
-A missing `SENTRY_ENVIRONMENT` must never be read as `production`: a deployed function with a DSN and no environment fails loudly instead of guessing.
+`supabase/functions/_shared/sentry.ts` reports only when `SENTRY_DSN` is set and `SENTRY_ENVIRONMENT` is exactly `staging` or `production`. A missing `SENTRY_ENVIRONMENT` is never read as `production`. With a DSN and a missing or other environment, such as `local` or a typo, each function process logs one error that names the problem and then runs as without a DSN. A local stack therefore never reports, even when its env file carries the DSN.
+
+The `cron-watchdog` Cron Monitor opens only when reporting is on and the project also sets the `SENTRY_CRON_MONITOR` Edge Function secret to exactly `on`. Any other value, or none, runs the watchdog without check-ins. Staging sets `SENTRY_CRON_MONITOR=on` until go-live. At go-live production sets it and staging removes it.
 
 Until go-live, staging is the only deployed project, so the alert rules filter on `staging`. At go-live they switch to `production`, and staging events go to the weekly routine only.
 
-Production does not share a Sentry project with staging. Sentry groups events into issues per project, so in a shared project an issue first seen on staging would absorb the first production event of the same fault: "A new issue is created" would not fire, and the regression rule would not fire while the issue stays unresolved. At go-live, production Edge Functions report to their own project (see the next section), and the first production event of each issue group creates a new issue and pages. A group is what the fingerprint says ("Group events by identifiers"): `withSentry` groups 5xx answers by function and status, so two different faults that both answer 500 in one function share one issue, and the second pages only through the volume rule. The one cron monitor the free plan allows (for the whole organization) moves to production at the same time: staging stops checking in once #621 opens the monitor only in `production`, and the order of the go-live steps is in `docs/go-live.md`, "12. Verification", step 6.
+Production does not share a Sentry project with staging. Sentry groups events into issues per project, so in a shared project an issue first seen on staging would absorb the first production event of the same fault: "A new issue is created" would not fire, and the regression rule would not fire while the issue stays unresolved. At go-live, production Edge Functions report to their own project (see the next section), and the first production event of each issue group creates a new issue and pages. A group is what the fingerprint says ("Group events by identifiers"): `withSentry` groups 5xx answers by function and status, so two different faults that both answer 500 in one function share one issue, and the second pages only through the volume rule. The one cron monitor the free plan allows (for the whole organization) moves to production at the same time: staging stops checking in when it removes `SENTRY_CRON_MONITOR`, and the order of the go-live steps is in `docs/go-live.md`, "12. Verification", step 6.
 
-Today:
-
-- `supabase/functions/_shared/sentry.ts` falls back to `production` when `SENTRY_ENVIRONMENT` is missing. Until 2026-12-03 staging did not set it, so its earlier events are tagged `production` (SELENE-EDGE-FUNCTIONS-32/33/34). The maintainer set `SENTRY_ENVIRONMENT=staging` on staging on 2026-12-03; the first event tagged `staging` confirms it.
-- The maintainer's local `supabase/functions/.env` carries the DSN with `SENTRY_ENVIRONMENT=local`, so local runs report to the same Sentry project and open its cron monitor.
-
-Pending: #621 removes the fallback and the local DSN, and opens the cron monitor only on a deployed project.
+Staging events sent before 2026-12-03 are tagged `production` (SELENE-EDGE-FUNCTIONS-32/33/34). Staging set no `SENTRY_ENVIRONMENT` then, and the code fell back to `production` until #621 removed the fallback. The maintainer set `SENTRY_ENVIRONMENT=staging` on staging on 2026-12-03.
 
 ## One Sentry project per app
 

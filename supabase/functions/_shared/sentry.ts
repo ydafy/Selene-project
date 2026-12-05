@@ -4,9 +4,16 @@
 // load or call the SDK degrades to a plain passthrough: Sentry must never break a
 // money flow. Also offers `reportMessage` and `withMonitor` for the cron watchdog (L12),
 // and `reportMessagesDelivered`, which says which events Sentry acknowledged
-// (odd/tasks/table-cleanup.md S6b).
+// (odd/tasks/table-cleanup.md S6b). Reports only with `SENTRY_DSN` and `SENTRY_ENVIRONMENT`
+// `staging` or `production`; the cron monitor also needs `SENTRY_CRON_MONITOR=on`
+// (odd/tasks/sentry-observability.md S8, docs/observability.md).
 
 const FLUSH_TIMEOUT_MS = 2000;
+/** The only environments that report (docs/observability.md). Any other value, or none, never reports. */
+const REPORTING_ENVIRONMENTS: ReadonlySet<string> = new Set([
+  'staging',
+  'production',
+]);
 /**
  * Events captured before waiting for their acknowledgements. Well below the
  * transport buffer of @sentry/core 11.8.0 (64 requests; a full buffer drops the
@@ -110,8 +117,40 @@ const stripPersonalData = (event: SentryEvent): SentryEvent => {
 export function createSentry(deps: SentryWrapperDeps) {
   const deliveryTimeoutMs = deps.deliveryTimeoutMs ?? FLUSH_TIMEOUT_MS;
   let sdkPromise: Promise<SentrySdk | null> | null = null;
+  let misconfigurationLogged = false;
 
-  const getSdk = (dsn: string): Promise<SentrySdk | null> => {
+  /**
+   * The DSN and environment when reporting is active: `SENTRY_DSN` is set and
+   * `SENTRY_ENVIRONMENT` is exactly `staging` or `production`. With a DSN and
+   * any other environment, logs one error per process and returns null, so
+   * every helper passes through as without a DSN. Never throws.
+   */
+  const getReportingConfig = (): {
+    dsn: string;
+    environment: string;
+  } | null => {
+    const dsn = deps.getEnv('SENTRY_DSN');
+    if (!dsn) return null;
+    const environment = deps.getEnv('SENTRY_ENVIRONMENT');
+    if (environment && REPORTING_ENVIRONMENTS.has(environment))
+      return { dsn, environment };
+    if (!misconfigurationLogged) {
+      misconfigurationLogged = true;
+      try {
+        deps.log(
+          'Sentry disabled: SENTRY_DSN is set but SENTRY_ENVIRONMENT is missing or is not staging or production',
+        );
+      } catch {
+        // Logging must never change the function's outcome.
+      }
+    }
+    return null;
+  };
+
+  const getSdk = (
+    dsn: string,
+    environment: string,
+  ): Promise<SentrySdk | null> => {
     sdkPromise ??= (async () => {
       try {
         const sdk = await deps.loadSdk();
@@ -121,7 +160,7 @@ export function createSentry(deps: SentryWrapperDeps) {
           sendDefaultPii: false,
           tracesSampleRate: 0,
           attachStacktrace: false,
-          environment: deps.getEnv('SENTRY_ENVIRONMENT') ?? 'production',
+          environment,
           beforeSend: stripPersonalData,
         });
         return sdk;
@@ -148,13 +187,13 @@ export function createSentry(deps: SentryWrapperDeps) {
     }
   };
 
-  /** The SDK when `SENTRY_DSN` is set and the SDK loads; otherwise null. */
+  /** The SDK when reporting is active and the SDK loads; otherwise null. */
   const getActiveSdk = async (): Promise<SentrySdk | null> => {
-    const dsn = deps.getEnv('SENTRY_DSN');
-    return dsn ? getSdk(dsn) : null;
+    const config = getReportingConfig();
+    return config ? getSdk(config.dsn, config.environment) : null;
   };
 
-  /** Reports one error message in its own scope. No-op without a DSN; never throws. */
+  /** Reports one error message in its own scope. No-op unless reporting is active; never throws. */
   const reportMessage = async (
     message: string,
     options: SentryMessageOptions,
@@ -247,8 +286,8 @@ export function createSentry(deps: SentryWrapperDeps) {
    * `afterSendEvent` hook). A full transport buffer, a rate limit (429), a
    * server error, a network error or no answer all count as not delivered.
    * Stops after the first chunk with an undelivered event; the later messages
-   * resolve false without being sent. Without a DSN, or when the SDK cannot
-   * load, every flag is false. Never throws.
+   * resolve false without being sent. When reporting is not active, or when
+   * the SDK cannot load, every flag is false. Never throws.
    */
   const reportMessagesDelivered = async (
     messages: SentryDeliveredMessage[],
@@ -280,8 +319,9 @@ export function createSentry(deps: SentryWrapperDeps) {
   };
 
   /**
-   * Runs `fn` inside a Sentry Cron Monitor (check-in on start and on finish).
-   * Without a DSN, or when Sentry fails before `fn` starts, `fn` runs plainly.
+   * Runs `fn` inside a Sentry Cron Monitor (check-in on start and on finish)
+   * only when reporting is active and `SENTRY_CRON_MONITOR` is exactly `on`.
+   * Otherwise, or when Sentry fails before `fn` starts, `fn` runs plainly.
    * An error from `fn` always propagates unchanged.
    */
   const withMonitor = async <T>(
@@ -289,7 +329,9 @@ export function createSentry(deps: SentryWrapperDeps) {
     config: SentryMonitorConfig,
     fn: () => Promise<T>,
   ): Promise<T> => {
-    const sdk = await getActiveSdk();
+    const reporting = getReportingConfig();
+    if (!reporting || deps.getEnv('SENTRY_CRON_MONITOR') !== 'on') return fn();
+    const sdk = await getSdk(reporting.dsn, reporting.environment);
     if (!sdk) return fn();
 
     let started = false;
@@ -329,10 +371,7 @@ export function createSentry(deps: SentryWrapperDeps) {
     handler: Handler,
   ): Handler {
     return async (req: Request): Promise<Response> => {
-      const dsn = deps.getEnv('SENTRY_DSN');
-      if (!dsn) return handler(req);
-
-      const sdk = await getSdk(dsn);
+      const sdk = await getActiveSdk();
       if (!sdk) return handler(req);
 
       return sdk.withScope(async (scope) => {
