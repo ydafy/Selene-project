@@ -12,7 +12,7 @@
 //
 // Usage: bun scripts/dev/pre-push-tests.ts
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { readsFilesAtRunTime } from '../guards/source-text-tests';
@@ -98,6 +98,8 @@ export function alwaysRunTests(cwd: string): string[] {
     .filter(
       (path) =>
         path !== '' &&
+        // A tracked test deleted in the working tree has nothing to run.
+        existsSync(join(cwd, path)) &&
         (path.startsWith('scripts/guards/') ||
           readsFilesAtRunTime(path, readFileSync(join(cwd, path), 'utf8'))),
     );

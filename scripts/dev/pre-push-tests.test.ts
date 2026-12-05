@@ -170,6 +170,23 @@ describe('alwaysRunTests', () => {
     expect(tests).toContain('apps/frontend/frontend-import-boundaries.test.ts');
     expect(tests).not.toContain('scripts/dev/pre-push-hook.test.ts');
   });
+
+  // A tracked test deleted in the working tree is skipped, not read.
+  it('skips tracked tests that no longer exist in the working tree', () => {
+    const cwd = tempDir('pre-push-tests-deleted-');
+    scratchGit(cwd, ['init', '-q']);
+    mkdirSync(join(cwd, 'scripts', 'guards'), { recursive: true });
+    writeFileSync(
+      join(cwd, 'read.test.ts'),
+      "import { readFileSync } from 'node:fs';\nreadFileSync('a.ts', 'utf8');\n",
+    );
+    writeFileSync(join(cwd, 'scripts', 'guards', 'g.test.ts'), '');
+    scratchGit(cwd, ['add', '.']);
+    scratchGit(cwd, ['commit', '-q', '-m', 'base']);
+    rmSync(join(cwd, 'read.test.ts'));
+    rmSync(join(cwd, 'scripts', 'guards', 'g.test.ts'));
+    expect(alwaysRunTests(cwd)).toEqual([]);
+  });
 });
 
 describe('pre-push-tests.ts', () => {
