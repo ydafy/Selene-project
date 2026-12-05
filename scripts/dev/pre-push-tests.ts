@@ -105,12 +105,19 @@ export function alwaysRunTests(cwd: string): string[] {
     );
 }
 
+// A run killed by a signal has no exit code; it fails the push.
+export function exitCodeOf(code: number | null): number {
+  return code ?? 1;
+}
+
 function bunTest(cwd: string, args: string[]): number {
-  return Bun.spawnSync(['bun', 'test', ...args], {
-    cwd,
-    env: GIT_ENV,
-    stdio: ['inherit', 'inherit', 'inherit'],
-  }).exitCode;
+  return exitCodeOf(
+    Bun.spawnSync(['bun', 'test', ...args], {
+      cwd,
+      env: GIT_ENV,
+      stdio: ['inherit', 'inherit', 'inherit'],
+    }).exitCode,
+  );
 }
 
 function message(error: unknown): string {
@@ -134,7 +141,16 @@ function select(cwd: string): Selection {
   }
   try {
     const changes = parseNameStatus(
-      git(cwd, ['diff', '--name-status', '-M', '-z', base, 'HEAD']),
+      git(cwd, [
+        'diff',
+        '--name-status',
+        '-M',
+        '-C',
+        '--find-copies-harder',
+        '-z',
+        base,
+        'HEAD',
+      ]),
     );
     const plan = planTests(changes, base);
     if (plan.mode === 'full') return plan;

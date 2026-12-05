@@ -11,7 +11,12 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 
 import { scratchGit, scratchGitEnv } from './git-env';
-import { alwaysRunTests, parseNameStatus, planTests } from './pre-push-tests';
+import {
+  alwaysRunTests,
+  exitCodeOf,
+  parseNameStatus,
+  planTests,
+} from './pre-push-tests';
 
 const ROOT = resolve(import.meta.dir, '..', '..');
 const SCRIPT = join(import.meta.dir, 'pre-push-tests.ts');
@@ -331,5 +336,14 @@ describe('alwaysRunTests and the repository guards', () => {
         'scripts/guards/script-paths.test.ts',
       ]),
     );
+  });
+});
+
+// A test run killed by a signal has no exit code; it must fail the push.
+describe('exitCodeOf', () => {
+  it('turns a missing exit code into a failure and keeps the others', () => {
+    expect(exitCodeOf(null)).toBe(1);
+    expect(exitCodeOf(0)).toBe(0);
+    expect(exitCodeOf(3)).toBe(3);
   });
 });
