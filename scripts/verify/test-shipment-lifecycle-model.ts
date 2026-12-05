@@ -144,12 +144,12 @@ async function rows(tx: Tx): Promise<Record<Ship, Row>> {
       (SELECT COALESCE(sum(oi.net_payout_cents), 0)::int FROM public.order_items oi
         WHERE oi.shipment_id = s.id) AS items_net,
       COALESCE(op.external_started_at IS NOT NULL, false) AS op_started,
-      op.source AS op_source, op.refund_status, op.refund_id,
+      op.source AS op_source, rf.status::text AS refund_status, rf.stripe_refund_id AS refund_id,
       EXISTS (SELECT 1 FROM public.notifications n
         WHERE n.event_kind = 'shipment.refund_failed' AND n.user_id = '${ids.buyer}'
-          AND n.source_event_key = 'shipment.refund_failed:' || s.id::text || ':' || op.refund_id
+          AND n.source_event_key = 'shipment.refund_failed:' || s.id::text || ':' || rf.stripe_refund_id
       ) AS refund_failed_notice,
-      COALESCE(op.refund_resolved_at IS NOT NULL, false) AS resolved,
+      EXISTS (SELECT 1 FROM public.shipment_refund_resolutions x WHERE x.shipment_id = s.id) AS resolved,
       (SELECT COALESCE(json_agg(m.net_payout_cents::int), '[]'::json)
         FROM public.connect_payout_run_shipments m
         WHERE m.shipment_id = s.id AND m.transfer_started_at IS NOT NULL) AS started_nets,
@@ -159,6 +159,9 @@ async function rows(tx: Tx): Promise<Record<Ship, Row>> {
           AND n.event_payload->>'shipment_id' = s.id::text) AS released_notice_amounts
     FROM public.shipments s
     LEFT JOIN public.shipment_cancellation_operations op ON op.shipment_id = s.id
+    -- The operation's newest refund record (#648): dispute refunds have no cancellation_operation_id.
+    LEFT JOIN LATERAL (SELECT r.status, r.stripe_refund_id FROM public.refunds r
+      WHERE r.cancellation_operation_id = op.shipment_id ORDER BY r.recorded_seq DESC LIMIT 1) rf ON true
     WHERE s.order_id = '${ids.order}'; SET LOCAL ROLE service_role`)) as [
       unknown,
       Row[],
