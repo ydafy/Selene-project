@@ -4271,6 +4271,7 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: {
           active: boolean;
+          first_seen_at: string;
           jobname: string;
           last_http_error: string;
           last_http_failed_at: string;
@@ -4285,6 +4286,14 @@ export type Database = {
         Returns: {
           total_errors: number;
           total_processed: number;
+        }[];
+      };
+      fn_cron_watch_sync: {
+        Args: { p_jobs: Json };
+        Returns: {
+          action: string;
+          jobname: string;
+          reason: string;
         }[];
       };
       fn_current_account_is_active: {

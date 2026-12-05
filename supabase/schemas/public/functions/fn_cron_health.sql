@@ -7,7 +7,8 @@ CREATE OR REPLACE FUNCTION public.fn_cron_health()
     last_status         text,
     last_http_status    integer,
     last_http_failed_at timestamp with time zone,
-    last_http_error     text
+    last_http_error     text,
+    first_seen_at       timestamp with time zone
   )
   LANGUAGE sql
   STABLE
@@ -54,7 +55,8 @@ CREATE OR REPLACE FUNCTION public.fn_cron_health()
     d.status::text,
     h.status_code,
     f.created,
-    f.error
+    f.error,
+    w.first_seen_at
   FROM cron.job AS j
   LEFT JOIN LATERAL (
     SELECT r.start_time, r.status
@@ -66,6 +68,10 @@ CREATE OR REPLACE FUNCTION public.fn_cron_health()
   ) AS d ON true
   LEFT JOIN h ON h.jobname = j.jobname
   LEFT JOIN f ON f.jobname = j.jobname
+  -- When cron-watchdog first saw the job (fn_cron_watch_sync), the start of a
+  -- never-run job's grace (#620); NULL until the watchdog has seen it.
+  LEFT JOIN internal.cron_job_watch AS w
+    ON w.jobname = COALESCE(j.jobname, 'job-' || j.jobid::text)
   ORDER BY 1;
 $function$;
 
