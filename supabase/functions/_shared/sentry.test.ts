@@ -187,6 +187,16 @@ function setup(
 }
 
 const DSN = 'https://public@o0.ingest.sentry.io/1';
+/** A deployed project that reports: a DSN and an allowed environment. */
+const REPORTING: Record<string, string | undefined> = {
+  SENTRY_DSN: DSN,
+  SENTRY_ENVIRONMENT: 'staging',
+};
+/** A reporting project that also opted in to the cron monitor. */
+const MONITORING: Record<string, string | undefined> = {
+  ...REPORTING,
+  SENTRY_CRON_MONITOR: 'on',
+};
 const request = () =>
   new Request('https://example.test/fn?secret=1', {
     method: 'POST',
@@ -209,7 +219,7 @@ describe('withSentry', () => {
 
   it('reports a 5xx response as an error message and returns the same Response', async () => {
     const ctx = setup({
-      SENTRY_DSN: DSN,
+      ...REPORTING,
       SB_REGION: 'us-east-1',
       SB_EXECUTION_ID: 'exec-1',
     });
@@ -236,7 +246,7 @@ describe('withSentry', () => {
   });
 
   it('does not call Sentry or flush for 2xx and 4xx responses', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN });
+    const ctx = setup(REPORTING);
     const ok = new Response('ok', { status: 200 });
     const notFound = new Response('nope', { status: 404 });
 
@@ -249,7 +259,7 @@ describe('withSentry', () => {
   });
 
   it('captures a thrown error, flushes and rethrows the same error', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN });
+    const ctx = setup(REPORTING);
     const failure = new Error('handler exploded');
     const handler = ctx.withSentry('fn', async () => {
       throw failure;
@@ -264,7 +274,7 @@ describe('withSentry', () => {
   });
 
   it('rethrows synchronous handler errors unchanged', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN });
+    const ctx = setup(REPORTING);
     const failure = new Error('sync');
     const handler = ctx.withSentry('fn', () => {
       throw failure;
@@ -278,7 +288,7 @@ describe('withSentry', () => {
     const logs: string[] = [];
     let loadCalls = 0;
     const withSentry = createSentryWrapper({
-      getEnv: (name) => (name === 'SENTRY_DSN' ? DSN : undefined),
+      getEnv: (name) => REPORTING[name],
       loadSdk: async () => {
         loadCalls += 1;
         throw new Error('cannot resolve npm:@sentry/deno');
@@ -296,7 +306,7 @@ describe('withSentry', () => {
   });
 
   it('degrades to passthrough when init throws', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN });
+    const ctx = setup(REPORTING);
     ctx.sdk.init = () => {
       throw new Error(`bad dsn ${DSN}`);
     };
@@ -311,7 +321,7 @@ describe('withSentry', () => {
   });
 
   it('initializes once with the privacy-preserving options', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN });
+    const ctx = setup(REPORTING);
     const handler = ctx.withSentry('fn', () => new Response('ok'));
 
     await Promise.all([
@@ -329,19 +339,36 @@ describe('withSentry', () => {
       sendDefaultPii: false,
       tracesSampleRate: 0,
       attachStacktrace: false,
-      environment: 'production',
+      environment: 'staging',
     });
   });
 
-  it('uses SENTRY_ENVIRONMENT when set', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN, SENTRY_ENVIRONMENT: 'staging' });
-    await ctx.withSentry('fn', () => new Response('ok'))(request());
+  it('reports under environment production when SENTRY_ENVIRONMENT is production', async () => {
+    const ctx = setup({ SENTRY_DSN: DSN, SENTRY_ENVIRONMENT: 'production' });
+    const response = new Response('boom', { status: 500 });
+
+    expect(await ctx.withSentry('fn', () => response)(request())).toBe(
+      response,
+    );
+    expect(ctx.initCalls[0].environment).toBe('production');
+    expect(ctx.captures).toHaveLength(1);
+    expect(ctx.logs).toHaveLength(0);
+  });
+
+  it('reports under environment staging when SENTRY_ENVIRONMENT is staging', async () => {
+    const ctx = setup(REPORTING);
+    await ctx.withSentry(
+      'fn',
+      () => new Response('boom', { status: 500 }),
+    )(request());
 
     expect(ctx.initCalls[0].environment).toBe('staging');
+    expect(ctx.captures).toHaveLength(1);
+    expect(ctx.logs).toHaveLength(0);
   });
 
   it('beforeSend strips user and request data', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN });
+    const ctx = setup(REPORTING);
     await ctx.withSentry('fn', () => new Response('ok'))(request());
 
     const beforeSend = ctx.initCalls[0].beforeSend as (
@@ -361,7 +388,7 @@ describe('withSentry', () => {
   });
 
   it('never changes the response when capture throws', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN }, { captureThrows: true });
+    const ctx = setup(REPORTING, { captureThrows: true });
     const response = new Response('boom', { status: 500 });
 
     expect(await ctx.withSentry('fn', () => response)(request())).toBe(
@@ -370,7 +397,7 @@ describe('withSentry', () => {
   });
 
   it('never changes the thrown error when capture throws', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN }, { captureThrows: true });
+    const ctx = setup(REPORTING, { captureThrows: true });
     const failure = new Error('original');
 
     await expect(
@@ -381,7 +408,7 @@ describe('withSentry', () => {
   });
 
   it('never changes the outcome when flush throws', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN }, { flushThrows: true });
+    const ctx = setup(REPORTING, { flushThrows: true });
     const response = new Response('boom', { status: 503 });
 
     expect(await ctx.withSentry('fn', () => response)(request())).toBe(
@@ -390,7 +417,7 @@ describe('withSentry', () => {
   });
 
   it('tags only allowed keys and skips absent values, without request data', async () => {
-    const ctx = setup({ SENTRY_DSN: DSN });
+    const ctx = setup(REPORTING);
     await ctx.withSentry(
       'fn',
       () => new Response('boom', { status: 500 }),
@@ -436,7 +463,7 @@ function setupClient(
 
 describe('reportMessage', () => {
   it('captures an error message with fingerprint and tags in an isolated scope, then flushes', async () => {
-    const ctx = setupClient({ SENTRY_DSN: DSN });
+    const ctx = setupClient(REPORTING);
     await ctx.sentry.reportMessage('cron job-a failed', {
       fingerprint: ['cron-unhealthy', 'job-a', 'failed'],
       tags: { 'cron.job': 'job-a', 'cron.reason': 'failed' },
@@ -475,11 +502,11 @@ describe('reportMessage', () => {
   });
 
   it('never throws when capture or flush fails', async () => {
-    const capture = setupClient({ SENTRY_DSN: DSN }, { captureThrows: true });
+    const capture = setupClient(REPORTING, { captureThrows: true });
     await expect(
       capture.sentry.reportMessage('m', { fingerprint: ['a'], tags: {} }),
     ).resolves.toBeUndefined();
-    const flush = setupClient({ SENTRY_DSN: DSN }, { flushThrows: true });
+    const flush = setupClient(REPORTING, { flushThrows: true });
     await expect(
       flush.sentry.reportMessage('m', { fingerprint: ['a'], tags: {} }),
     ).resolves.toBeUndefined();
@@ -497,7 +524,7 @@ describe('reportMessagesDelivered', () => {
     Array.from({ length: count }, (_, i) => opsEvent(i + 1));
 
   it('captures each event in its own scope and resolves true for each event Sentry answered with 2xx', async () => {
-    const ctx = setupClient({ SENTRY_DSN: DSN }, { transport: {} });
+    const ctx = setupClient(REPORTING, { transport: {} });
     await expect(
       ctx.sentry.reportMessagesDelivered(events(2)),
     ).resolves.toEqual([true, true]);
@@ -524,10 +551,7 @@ describe('reportMessagesDelivered', () => {
   });
 
   it('delivers 100 events through a 64-entry transport buffer, never more than 10 in flight', async () => {
-    const ctx = setupClient(
-      { SENTRY_DSN: DSN },
-      { transport: { bufferSize: 64 } },
-    );
+    const ctx = setupClient(REPORTING, { transport: { bufferSize: 64 } });
     const result = await ctx.sentry.reportMessagesDelivered(events(100));
 
     expect(result).toEqual(Array(100).fill(true));
@@ -536,10 +560,7 @@ describe('reportMessagesDelivered', () => {
   });
 
   it('counts an event the full transport buffer dropped (empty response) as not delivered', async () => {
-    const ctx = setupClient(
-      { SENTRY_DSN: DSN },
-      { transport: { bufferSize: 3 } },
-    );
+    const ctx = setupClient(REPORTING, { transport: { bufferSize: 3 } });
     const result = await ctx.sentry.reportMessagesDelivered(events(12));
 
     expect(result).toEqual([...Array(3).fill(true), ...Array(9).fill(false)]);
@@ -548,30 +569,23 @@ describe('reportMessagesDelivered', () => {
   });
 
   it('counts HTTP 429 as not delivered', async () => {
-    const ctx = setupClient(
-      { SENTRY_DSN: DSN },
-      { transport: { status: () => 429 } },
-    );
+    const ctx = setupClient(REPORTING, { transport: { status: () => 429 } });
     await expect(
       ctx.sentry.reportMessagesDelivered(events(2)),
     ).resolves.toEqual([false, false]);
   });
 
   it('counts HTTP 500 as not delivered', async () => {
-    const ctx = setupClient(
-      { SENTRY_DSN: DSN },
-      { transport: { status: () => 500 } },
-    );
+    const ctx = setupClient(REPORTING, { transport: { status: () => 500 } });
     await expect(
       ctx.sentry.reportMessagesDelivered(events(1)),
     ).resolves.toEqual([false]);
   });
 
   it('keeps per-event results in a mixed chunk and stops before the next chunk', async () => {
-    const ctx = setupClient(
-      { SENTRY_DSN: DSN },
-      { transport: { status: (n) => (n === 3 ? 500 : n === 7 ? 429 : 200) } },
-    );
+    const ctx = setupClient(REPORTING, {
+      transport: { status: (n) => (n === 3 ? 500 : n === 7 ? 429 : 200) },
+    });
     const result = await ctx.sentry.reportMessagesDelivered(events(12));
 
     expect(result).toEqual([
@@ -592,7 +606,7 @@ describe('reportMessagesDelivered', () => {
   });
 
   it('sends every chunk when each one succeeds', async () => {
-    const ctx = setupClient({ SENTRY_DSN: DSN }, { transport: {} });
+    const ctx = setupClient(REPORTING, { transport: {} });
     const result = await ctx.sentry.reportMessagesDelivered(events(25));
 
     expect(result).toEqual(Array(25).fill(true));
@@ -600,10 +614,9 @@ describe('reportMessagesDelivered', () => {
   });
 
   it('counts an event without a response before the timeout as not delivered', async () => {
-    const ctx = setupClient(
-      { SENTRY_DSN: DSN },
-      { transport: { noResponse: (n) => n === 2 } },
-    );
+    const ctx = setupClient(REPORTING, {
+      transport: { noResponse: (n) => n === 2 },
+    });
     await expect(
       ctx.sentry.reportMessagesDelivered(events(2)),
     ).resolves.toEqual([true, false]);
@@ -611,17 +624,13 @@ describe('reportMessagesDelivered', () => {
   });
 
   it('ignores acknowledgements of events it did not capture', async () => {
-    const ctx = setupClient(
-      { SENTRY_DSN: DSN },
-      {
-        transport: {
-          status: () => 500,
-          // Another request's event answers 200 while ours are pending.
-          onRespond: () =>
-            fake.emit({ event_id: 'other' }, { statusCode: 200 }),
-        },
+    const ctx = setupClient(REPORTING, {
+      transport: {
+        status: () => 500,
+        // Another request's event answers 200 while ours are pending.
+        onRespond: () => fake.emit({ event_id: 'other' }, { statusCode: 200 }),
       },
-    );
+    });
     const fake = ctx;
     await expect(
       ctx.sentry.reportMessagesDelivered(events(2)),
@@ -638,10 +647,7 @@ describe('reportMessagesDelivered', () => {
   });
 
   it('resolves all false, never throwing, when capture throws', async () => {
-    const ctx = setupClient(
-      { SENTRY_DSN: DSN },
-      { captureThrows: true, transport: {} },
-    );
+    const ctx = setupClient(REPORTING, { captureThrows: true, transport: {} });
     await expect(
       ctx.sentry.reportMessagesDelivered(events(2)),
     ).resolves.toEqual([false, false]);
@@ -650,7 +656,7 @@ describe('reportMessagesDelivered', () => {
 
   it('resolves all false when the SDK cannot load', async () => {
     const sentry = createSentry({
-      getEnv: (name) => (name === 'SENTRY_DSN' ? DSN : undefined),
+      getEnv: (name) => REPORTING[name],
       loadSdk: async () => {
         throw new Error('load failed');
       },
@@ -662,7 +668,7 @@ describe('reportMessagesDelivered', () => {
   });
 
   it('resolves an empty list without loading the SDK', async () => {
-    const ctx = setupClient({ SENTRY_DSN: DSN });
+    const ctx = setupClient(REPORTING);
     await expect(ctx.sentry.reportMessagesDelivered([])).resolves.toEqual([]);
     expect(ctx.loadCalls()).toBe(0);
   });
@@ -670,7 +676,7 @@ describe('reportMessagesDelivered', () => {
 
 describe('withMonitor', () => {
   it('runs the function inside the SDK monitor with the exact config, then flushes', async () => {
-    const ctx = setupClient({ SENTRY_DSN: DSN });
+    const ctx = setupClient(MONITORING);
     const result = await ctx.sentry.withMonitor(
       'cron-watchdog',
       MONITOR_CONFIG,
@@ -699,7 +705,7 @@ describe('withMonitor', () => {
   });
 
   it('propagates the function error unchanged', async () => {
-    const ctx = setupClient({ SENTRY_DSN: DSN });
+    const ctx = setupClient(MONITORING);
     const failure = new Error('run failed');
 
     await expect(
@@ -711,7 +717,7 @@ describe('withMonitor', () => {
   });
 
   it('still runs the function once when the SDK monitor fails', async () => {
-    const ctx = setupClient({ SENTRY_DSN: DSN }, { monitorThrows: true });
+    const ctx = setupClient(MONITORING, { monitorThrows: true });
     let runs = 0;
     const result = await ctx.sentry.withMonitor(
       'cron-watchdog',
@@ -727,7 +733,7 @@ describe('withMonitor', () => {
   });
 
   it('never changes the result when flush throws', async () => {
-    const ctx = setupClient({ SENTRY_DSN: DSN }, { flushThrows: true });
+    const ctx = setupClient(MONITORING, { flushThrows: true });
 
     expect(
       await ctx.sentry.withMonitor(
@@ -740,7 +746,7 @@ describe('withMonitor', () => {
 
   it('runs the function once when the SDK cannot load', async () => {
     const sentry = createSentry({
-      getEnv: (name) => (name === 'SENTRY_DSN' ? DSN : undefined),
+      getEnv: (name) => MONITORING[name],
       loadSdk: async () => {
         throw new Error('cannot load');
       },
@@ -752,5 +758,191 @@ describe('withMonitor', () => {
     });
 
     expect(runs).toBe(1);
+  });
+});
+
+function setupLogged(env: Record<string, string | undefined>) {
+  const fake = createFakeSdk({ transport: {} });
+  const logs: string[] = [];
+  let loadCalls = 0;
+  const sentry = createSentry({
+    getEnv: (name) => env[name],
+    loadSdk: async () => {
+      loadCalls += 1;
+      return fake.sdk;
+    },
+    log: (message) => logs.push(message),
+    deliveryTimeoutMs: 50,
+  });
+  return { ...fake, sentry, logs, loadCalls: () => loadCalls };
+}
+
+describe('reporting environment allowlist', () => {
+  const misconfigured: Array<[string, string | undefined]> = [
+    ['missing', undefined],
+    ['local', 'local'],
+    ['local-spike', 'local-spike'],
+    ['a typo (Staging)', 'Staging'],
+  ];
+
+  for (const [label, environment] of misconfigured) {
+    it(`with a DSN and SENTRY_ENVIRONMENT ${label}, never loads the SDK, logs one error and passes through`, async () => {
+      const ctx = setupLogged({
+        SENTRY_DSN: DSN,
+        SENTRY_ENVIRONMENT: environment,
+      });
+      const response = new Response('boom', { status: 500 });
+      const failure = new Error('original');
+
+      expect(await ctx.sentry.withSentry('fn', () => response)(request())).toBe(
+        response,
+      );
+      await expect(
+        ctx.sentry.withSentry('fn', async () => {
+          throw failure;
+        })(request()),
+      ).rejects.toBe(failure);
+      expect(ctx.loadCalls()).toBe(0);
+      expect(ctx.initCalls).toHaveLength(0);
+      expect(ctx.captures).toHaveLength(0);
+      expect(ctx.flushCalls).toHaveLength(0);
+      expect(ctx.logs).toHaveLength(1);
+      expect(ctx.logs[0]).toContain('SENTRY_ENVIRONMENT');
+      expect(ctx.logs[0]).not.toContain(DSN);
+    });
+  }
+
+  it('logs the misconfiguration once across several calls of every helper', async () => {
+    const ctx = setupLogged({ SENTRY_DSN: DSN, SENTRY_ENVIRONMENT: 'local' });
+    const handler = ctx.sentry.withSentry('fn', () => new Response('ok'));
+
+    await Promise.all([handler(request()), handler(request())]);
+    await handler(request());
+    await ctx.sentry.reportMessage('m', { fingerprint: ['a'], tags: {} });
+    await expect(
+      ctx.sentry.reportMessagesDelivered([
+        { message: 'm', fingerprint: ['a'], tags: {}, extra: {} },
+      ]),
+    ).resolves.toEqual([false]);
+    await ctx.sentry.withMonitor(
+      'cron-watchdog',
+      MONITOR_CONFIG,
+      async () => 1,
+    );
+
+    expect(ctx.logs).toHaveLength(1);
+    expect(ctx.loadCalls()).toBe(0);
+    expect(ctx.captures).toHaveLength(0);
+  });
+
+  it('reportMessage captures nothing with a DSN and SENTRY_ENVIRONMENT local', async () => {
+    const ctx = setupLogged({ SENTRY_DSN: DSN, SENTRY_ENVIRONMENT: 'local' });
+    await ctx.sentry.reportMessage('m', { fingerprint: ['a'], tags: {} });
+
+    expect(ctx.loadCalls()).toBe(0);
+    expect(ctx.captures).toHaveLength(0);
+  });
+
+  it('logs nothing and loads no SDK without a DSN, whatever the environment', async () => {
+    for (const environment of [undefined, 'local', 'staging']) {
+      const ctx = setupLogged({ SENTRY_ENVIRONMENT: environment });
+      const response = new Response('boom', { status: 500 });
+
+      expect(await ctx.sentry.withSentry('fn', () => response)(request())).toBe(
+        response,
+      );
+      await ctx.sentry.reportMessage('m', { fingerprint: ['a'], tags: {} });
+      await ctx.sentry.withMonitor(
+        'cron-watchdog',
+        MONITOR_CONFIG,
+        async () => 1,
+      );
+      expect(ctx.loadCalls()).toBe(0);
+      expect(ctx.logs).toHaveLength(0);
+    }
+  });
+});
+
+describe('withMonitor cron opt-in', () => {
+  it('opens the monitor with SENTRY_ENVIRONMENT staging and SENTRY_CRON_MONITOR on', async () => {
+    const ctx = setupLogged(MONITORING);
+
+    expect(
+      await ctx.sentry.withMonitor(
+        'cron-watchdog',
+        MONITOR_CONFIG,
+        async () => 7,
+      ),
+    ).toBe(7);
+    expect(ctx.monitorCalls).toEqual([
+      { slug: 'cron-watchdog', config: MONITOR_CONFIG },
+    ]);
+  });
+
+  it('opens the monitor with SENTRY_ENVIRONMENT production and SENTRY_CRON_MONITOR on', async () => {
+    const ctx = setupLogged({
+      SENTRY_DSN: DSN,
+      SENTRY_ENVIRONMENT: 'production',
+      SENTRY_CRON_MONITOR: 'on',
+    });
+    await ctx.sentry.withMonitor(
+      'cron-watchdog',
+      MONITOR_CONFIG,
+      async () => 1,
+    );
+
+    expect(ctx.monitorCalls).toHaveLength(1);
+  });
+
+  for (const flag of [undefined, 'off', 'ON', 'true']) {
+    it(`does not open the monitor with SENTRY_ENVIRONMENT staging and SENTRY_CRON_MONITOR ${String(flag)}`, async () => {
+      const ctx = setupLogged({ ...REPORTING, SENTRY_CRON_MONITOR: flag });
+      let runs = 0;
+      const result = await ctx.sentry.withMonitor(
+        'cron-watchdog',
+        MONITOR_CONFIG,
+        async () => {
+          runs += 1;
+          return 'plain';
+        },
+      );
+
+      expect(result).toBe('plain');
+      expect(runs).toBe(1);
+      expect(ctx.monitorCalls).toHaveLength(0);
+      expect(ctx.flushCalls).toHaveLength(0);
+      expect(ctx.logs).toHaveLength(0);
+    });
+  }
+
+  it('does not open the monitor with a DSN and SENTRY_ENVIRONMENT local, even with SENTRY_CRON_MONITOR on', async () => {
+    const ctx = setupLogged({
+      SENTRY_DSN: DSN,
+      SENTRY_ENVIRONMENT: 'local',
+      SENTRY_CRON_MONITOR: 'on',
+    });
+    let runs = 0;
+    await ctx.sentry.withMonitor('cron-watchdog', MONITOR_CONFIG, async () => {
+      runs += 1;
+    });
+
+    expect(runs).toBe(1);
+    expect(ctx.loadCalls()).toBe(0);
+    expect(ctx.monitorCalls).toHaveLength(0);
+  });
+
+  it('propagates the function error unchanged when the monitor is closed', async () => {
+    const ctx = setupLogged(REPORTING);
+    const failure = new Error('run failed');
+    let runs = 0;
+
+    await expect(
+      ctx.sentry.withMonitor('cron-watchdog', MONITOR_CONFIG, async () => {
+        runs += 1;
+        throw failure;
+      }),
+    ).rejects.toBe(failure);
+    expect(runs).toBe(1);
+    expect(ctx.monitorCalls).toHaveLength(0);
   });
 });
