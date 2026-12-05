@@ -98,28 +98,26 @@ async function claim(tx: Tx, source: Source = 'seller') {
   assert.equal(claimed.status, 'claimed');
 }
 
-// The record rows the writers add beside the columns (#648 P18), copied from the
-// operation: its one refund (status projection updated in place), escalation,
-// resolution and review. Records only move forward, as the writers write them.
-const recordCopies = [
-  `INSERT INTO public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
-     cancellation_operation_id, status, failure_reason, status_updated_at)
-   SELECT o.refund_id, '${paymentIntent}', 18000, 'cancellation', o.shipment_id, o.shipment_id,
-     o.refund_status::public.refund_status, o.refund_failure_reason, o.refund_status_updated_at
-   FROM public.shipment_cancellation_operations o
-   WHERE o.shipment_id = '${ids.shipment}' AND o.refund_id IS NOT NULL
-   ON CONFLICT (stripe_refund_id) DO UPDATE SET status = EXCLUDED.status,
-     failure_reason = EXCLUDED.failure_reason, status_updated_at = EXCLUDED.status_updated_at`,
-  `INSERT INTO public.shipment_refund_escalations (shipment_id, reason, escalated_at)
-   SELECT o.shipment_id, o.recovery_escalation_reason, o.recovery_escalated_at
-   FROM public.shipment_cancellation_operations o
-   WHERE o.shipment_id = '${ids.shipment}' AND o.recovery_escalated_at IS NOT NULL
-   ON CONFLICT (shipment_id) DO NOTHING`,
-  `INSERT INTO public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by, resolved_at)
-   SELECT o.shipment_id, r.id, o.refund_resolution_reference, o.refund_resolved_by, o.refund_resolved_at
-   FROM public.shipment_cancellation_operations o LEFT JOIN public.refunds r ON r.stripe_refund_id = o.refund_id
-   WHERE o.shipment_id = '${ids.shipment}' AND o.refund_resolved_at IS NOT NULL
-   ON CONFLICT (shipment_id) DO NOTHING`,
+// The refund, escalation and resolution records each state needs (#648 P18), written as the
+// writers write them beside the columns; records only move forward. The review record is still
+// copied from the operation's review columns (#648 P21).
+const records = {
+  refund: (status: string, at = 'now()', reason: string | null = null) =>
+    `INSERT INTO public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+       cancellation_operation_id, status, failure_reason, status_updated_at)
+     VALUES ('re_b55', '${paymentIntent}', 18000, 'cancellation', '${ids.shipment}', '${ids.shipment}',
+       '${status}', ${reason === null ? 'NULL' : `'${reason}'`}, ${at})
+     ON CONFLICT (stripe_refund_id) DO UPDATE SET status = EXCLUDED.status,
+       failure_reason = EXCLUDED.failure_reason, status_updated_at = EXCLUDED.status_updated_at`,
+  escalation: (reason: string) =>
+    `INSERT INTO public.shipment_refund_escalations (shipment_id, reason) VALUES ('${ids.shipment}', '${reason}')`,
+  resolution: (reference: string) =>
+    `INSERT INTO public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
+     SELECT '${ids.shipment}', (SELECT r.id FROM public.refunds r WHERE r.cancellation_operation_id = '${ids.shipment}'
+       ORDER BY r.recorded_seq DESC LIMIT 1), '${reference}', '${ids.admin}'`,
+};
+
+const reviewCopies = [
   `INSERT INTO public.shipment_cancellation_reviews (shipment_id, reason, required_at, resolution, resolved_at,
      resolved_by, resolution_note)
    SELECT o.shipment_id, o.review_reason, o.review_required_at, o.review_resolution, o.review_resolved_at,
@@ -136,12 +134,13 @@ const recordCopies = [
 
 /** Direct row edits put the operation into each state the cancellation RPCs can leave it in,
  * in the columns and in the records, as the writers write both. */
-async function set(tx: Tx, assignments: string) {
+async function set(tx: Tx, assignments: string, ...recordWrites: string[]) {
   await asOwnerFor(tx, async () => {
     await tx.unsafe(
       `UPDATE public.shipment_cancellation_operations SET ${assignments} WHERE shipment_id = '${ids.shipment}'`,
     );
-    for (const statement of recordCopies) await tx.unsafe(statement);
+    for (const statement of [...recordWrites, ...reviewCopies])
+      await tx.unsafe(statement);
   });
 }
 
@@ -249,6 +248,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
           await set(
             tx,
             `refund_id = 're_b55', refund_status = '${status}', refund_status_updated_at = '2026-01-02T03:04:05Z'`,
+            records.refund(status, `'2026-01-02T03:04:05Z'`),
           );
           assert.equal(await stateFor(tx), 'processing');
           const [row] = await summary(tx, 'seller');
@@ -274,16 +274,19 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       await set(
         tx,
         `refund_id = 're_b55', refund_status = 'succeeded', refund_status_updated_at = now()`,
+        records.refund('succeeded'),
       );
       assert.equal(await stateFor(tx), 'refunded');
       await set(
         tx,
         `refund_status = 'failed', refund_failure_reason = 'lost_or_stolen_card'`,
+        records.refund('failed', 'now()', 'lost_or_stolen_card'),
       );
       assert.equal(await stateFor(tx), 'delayed');
       await set(
         tx,
         `refund_resolved_at = now(), refund_resolved_by = '${ids.admin}', refund_resolution_reference = 'SPEI-1'`,
+        records.resolution('SPEI-1'),
       );
       assert.equal(await stateFor(tx), 'refunded');
     },
@@ -297,6 +300,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
           await set(
             tx,
             `refund_id = 're_b55', refund_status = '${status}', refund_status_updated_at = now()`,
+            records.refund(status),
           );
           assert.equal(await stateFor(tx), 'delayed');
         }
@@ -306,6 +310,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
           tx,
           `refund_id = NULL, refund_status = NULL, refund_status_updated_at = NULL,
         recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found'`,
+          records.escalation('refund_not_found'),
         );
         assert.equal(await stateFor(tx), 'delayed');
       });
@@ -370,19 +375,27 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     },
   ],
   [
-    'reading writes nothing: the operation row is unchanged',
+    'reading writes nothing: the operation row and its records are unchanged',
     async (tx) => {
       await claim(tx);
+      await set(
+        tx,
+        `refund_id = 're_b55', refund_status = 'failed', refund_status_updated_at = now()`,
+        records.refund('failed'),
+        records.resolution('SPEI-1'),
+      );
       const read = () =>
-        asOwnerFor(
-          tx,
-          () =>
-            tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`,
-        );
-      const [before] = await read();
+        asOwnerFor(tx, async () => [
+          ...(await tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`),
+          ...(await tx`SELECT * FROM public.refunds WHERE cancellation_operation_id = ${ids.shipment}`),
+          ...(await tx`SELECT * FROM public.shipment_refund_escalations WHERE shipment_id = ${ids.shipment}`),
+          ...(await tx`SELECT * FROM public.shipment_refund_resolutions WHERE shipment_id = ${ids.shipment}`),
+        ]);
+      const before = await read();
+      assert.equal(before.length, 3);
       await summary(tx, 'buyer');
       await summary(tx, 'other');
-      const [after] = await read();
+      const after = await read();
       assert.deepEqual(after, before);
     },
   ],

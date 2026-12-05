@@ -140,12 +140,21 @@ async function apply(
 async function snapshot(tx: Tx, shipmentId: string) {
   const [shipment] =
     await tx`SELECT status FROM public.shipments WHERE id = ${shipmentId}`;
-  const [operation] = await asOwnerFor(
-    tx,
-    () =>
-      tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId}`,
-  );
-  return { shipment: shipment.status as string, operation };
+  // The operation row and its refund records (#648): public.refunds, oldest recorded first, and
+  // their internal.refund_events.
+  return asOwnerFor(tx, async () => ({
+    shipment: shipment.status as string,
+    operation: (
+      await tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId}`
+    )[0],
+    refunds: [
+      ...(await tx`SELECT * FROM public.refunds WHERE cancellation_operation_id = ${shipmentId} ORDER BY recorded_seq`),
+    ],
+    events: [
+      ...(await tx`SELECT e.* FROM internal.refund_events e JOIN public.refunds r ON r.id = e.refund_id
+        WHERE r.cancellation_operation_id = ${shipmentId} ORDER BY e.recorded_at, e.id`),
+    ],
+  }));
 }
 
 async function productStatus(tx: Tx, productId: string) {
@@ -201,7 +210,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       });
       const state = await snapshot(tx, ids.shipment);
       assert.equal(state.shipment, 'paid');
-      assert.equal(state.operation.refund_id, null);
+      assert.deepEqual(state.refunds, []);
       assert.equal(await productStatus(tx, ids.product), 'sold');
       assert.equal(await notificationCount(tx), 0);
     },
@@ -682,7 +691,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         'INVALID_REFUND_STATUS',
       );
       const state = await snapshot(tx, ids.shipment);
-      assert.equal(state.operation.refund_id, null);
+      assert.deepEqual(state.refunds, []);
       assert.equal(state.shipment, 'paid');
       assert.equal(await notificationCount(tx), 0);
     },

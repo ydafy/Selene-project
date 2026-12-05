@@ -110,14 +110,28 @@ const resolve = async (
   (
     await tx`SELECT public.fn_resolve_shipment_cancellation_refund(${ids.shipment}::uuid, ${admin}::uuid, ${ref}) AS r`
   )[0].r;
+// The operation row and its records (#648): refunds, their events, the escalation and the resolution.
 const op = async (tx: Tx) =>
-  asOwnerFor(
-    tx,
-    async () =>
+  asOwnerFor(tx, async () => ({
+    operation: (
+      await tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`
+    )[0],
+    refunds: [
+      ...(await tx`SELECT * FROM public.refunds WHERE cancellation_operation_id = ${ids.shipment} ORDER BY recorded_seq`),
+    ],
+    events: [
+      ...(await tx`SELECT e.* FROM internal.refund_events e JOIN public.refunds r ON r.id = e.refund_id
+        WHERE r.cancellation_operation_id = ${ids.shipment} ORDER BY e.recorded_at, e.id`),
+    ],
+    escalation:
       (
-        await tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`
-      )[0],
-  );
+        await tx`SELECT * FROM public.shipment_refund_escalations WHERE shipment_id = ${ids.shipment}`
+      )[0] ?? null,
+    resolution:
+      (
+        await tx`SELECT * FROM public.shipment_refund_resolutions WHERE shipment_id = ${ids.shipment}`
+      )[0] ?? null,
+  }));
 const shipmentStatus = async (tx: Tx) =>
   (
     await tx`SELECT status::text AS s FROM public.shipments WHERE id = ${ids.shipment}`
@@ -139,7 +153,7 @@ const cases: Array<
   [string, (tx: Tx) => Promise<void>, ('paid' | 'preparing')?]
 > = [
   [
-    'P1 the resolution columns are writable only through the definer: authenticated has no table grant (and RLS has no write policy), so an admin JWT is denied',
+    'P1 the resolution columns and record are writable only through the definer: authenticated has no table grant (and RLS has no write policy), so an admin JWT is denied',
     async (tx) => {
       await asOwner(tx);
       // The table grants to anon and authenticated are revoked; RLS with no write policy stays as a second barrier.
@@ -161,6 +175,15 @@ const cases: Array<
         WHERE shipment_id = ${ids.shipment}`,
         'permission denied for table shipment_cancellation_operations',
       );
+      // The resolution record (#648) is closed to the admin JWT the same way.
+      await rejects(
+        tx,
+        (
+          sp,
+        ) => sp`INSERT INTO public.shipment_refund_resolutions (shipment_id, reference, resolved_by)
+        VALUES (${ids.shipment}, 'x', ${ids.admin})`,
+        'permission denied for table shipment_refund_resolutions',
+      );
       // fn_cancel_shipment is granted to service_role only (T4 restates it), so a non-service caller never reaches the refund guard.
       await rejects(
         tx,
@@ -170,11 +193,11 @@ const cases: Array<
       );
       await asOwner(tx);
       assert.equal(await shipmentStatus(tx), 'paid');
-      assert.equal((await op(tx)).refund_resolved_at, null);
+      assert.equal((await op(tx)).resolution, null);
     },
   ],
   [
-    'P2 only fn_resolve_shipment_cancellation_refund writes refund_resolved_*; the refund event RPC only reads it (the participant summary and the overdue refund replay lease read shipment_refund_resolutions since #648 P18, the B2.4a list since P19)',
+    'P2 only fn_resolve_shipment_cancellation_refund writes refund_resolved_* and shipment_refund_resolutions; the refund event RPC only reads it (the participant summary and the overdue refund replay lease read shipment_refund_resolutions since #648 P18, the B2.4a list since P19)',
     async (tx) => {
       await asOwner(tx);
       const rows =
@@ -187,6 +210,15 @@ const cases: Array<
           'fn_record_shipment_cancellation_refund',
           'fn_resolve_shipment_cancellation_refund',
         ],
+      );
+      // The resolution record (#648) has the same single writer.
+      const writers =
+        await tx`SELECT n.nspname || '.' || p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname IN ('public', 'internal')
+        AND p.prosrc ~* '(insert[[:space:]]+into|update|delete[[:space:]]+from)[[:space:]]+public[.]shipment_refund_resolutions' ORDER BY 1`;
+      assert.deepEqual(
+        writers.map((r: { f: string }) => r.f),
+        ['public.fn_resolve_shipment_cancellation_refund'],
       );
       const trig =
         await tx`SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.shipment_cancellation_operations'::regclass AND NOT tgisinternal`;
@@ -258,8 +290,7 @@ const cases: Array<
       await rejects(tx, (sp) => resolve(sp), 'CANCELLATION_COMPLETE_FAILED');
       await asOwner(tx);
       const after = await op(tx);
-      assert.equal(after.refund_resolved_at, null);
-      assert.equal(after.refund_resolution_reference, null);
+      assert.equal(after.resolution, null);
       assert.equal(
         await count(
           tx,
@@ -323,14 +354,12 @@ const cases: Array<
       assert.deepEqual(e, { escalated: true });
       await apply(tx, 're_p7', 'failed');
       const before = await op(tx);
-      assert.ok(before.recovery_escalated_at instanceof Date);
+      assert.ok(before.escalation.escalated_at instanceof Date);
       await resolve(tx);
       const after = await op(tx);
-      assert.deepEqual(
-        after.recovery_escalated_at,
-        before.recovery_escalated_at,
-      );
-      assert.equal(after.recovery_escalation_reason, 'refund_not_found');
+      assert.ok(after.resolution);
+      assert.deepEqual(after.escalation, before.escalation);
+      assert.equal(after.escalation.reason, 'refund_not_found');
     },
   ],
   [
