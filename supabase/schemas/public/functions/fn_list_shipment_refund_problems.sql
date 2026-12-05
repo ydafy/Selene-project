@@ -20,6 +20,10 @@ CREATE OR REPLACE FUNCTION public.fn_list_shipment_refund_problems()
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
 
+  -- One statement, so the operation and its records come from one snapshot. The operation's
+  -- newest refund (highest recorded_seq) decides the problem; an operation with no refund is a
+  -- problem once it is escalated; a resolution record closes it. Dispute refunds of the same
+  -- shipment are not the operation's (cancellation_operation_id is NULL on them).
   RETURN QUERY
   SELECT p.shipment_id, p.order_id, p.buyer_id, p.shipment_status, p.kind, p.refund_id,
          p.refund_failure_reason, p.amount_owed_cents, p.payment_intent_id, p.since
@@ -29,24 +33,31 @@ BEGIN
            ord.buyer_id,
            s.status::TEXT AS shipment_status,
            CASE
-             WHEN o.refund_status = 'failed' THEN 'refund_failed'
-             WHEN o.refund_status = 'canceled' THEN 'refund_canceled'
-             WHEN o.recovery_escalation_reason = 'refund_not_found' THEN 'refund_not_found'
+             WHEN r.status = 'failed' THEN 'refund_failed'
+             WHEN r.status = 'canceled' THEN 'refund_canceled'
+             WHEN e.reason = 'refund_not_found' THEN 'refund_not_found'
              ELSE 'refund_ambiguous'
            END AS kind,
-           o.refund_id,
-           o.refund_failure_reason,
+           r.stripe_refund_id AS refund_id,
+           r.failure_reason AS refund_failure_reason,
            (o.refund_request->>'amount')::BIGINT AS amount_owed_cents,
            o.refund_request->>'payment_intent' AS payment_intent_id,
-           CASE WHEN o.refund_status IS NULL THEN o.recovery_escalated_at ELSE o.refund_status_updated_at END AS since
+           CASE WHEN r.status IS NULL THEN e.escalated_at ELSE r.status_updated_at END AS since
     FROM public.shipment_cancellation_operations o
     JOIN public.shipments s ON s.id = o.shipment_id
     JOIN public.orders ord ON ord.id = o.order_id
-    WHERE o.refund_resolved_at IS NULL
+    LEFT JOIN LATERAL (
+      SELECT rf.stripe_refund_id, rf.status, rf.failure_reason, rf.status_updated_at
+      FROM public.refunds rf
+      WHERE rf.cancellation_operation_id = o.shipment_id
+      ORDER BY rf.recorded_seq DESC LIMIT 1
+    ) r ON true
+    LEFT JOIN public.shipment_refund_escalations e ON e.shipment_id = o.shipment_id
+    WHERE NOT EXISTS (SELECT 1 FROM public.shipment_refund_resolutions x WHERE x.shipment_id = o.shipment_id)
       AND o.external_started_at IS NOT NULL
       AND (
-        o.refund_status IN ('failed', 'canceled')
-        OR (o.refund_id IS NULL AND o.refund_status IS NULL AND o.recovery_escalated_at IS NOT NULL)
+        r.status IN ('failed', 'canceled')
+        OR (r.status IS NULL AND e.shipment_id IS NOT NULL)
       )
   ) p
   ORDER BY p.since ASC, p.shipment_id ASC;

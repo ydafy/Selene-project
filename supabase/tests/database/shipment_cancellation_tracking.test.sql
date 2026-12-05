@@ -165,6 +165,12 @@ select throws_ok(
 update public.shipments set tracking_number = 'TRK6102', carrier = 'dhl' where id = pg_temp.mu(6102);
 update public.shipment_cancellation_operations o set late_carrier_activity_at = now() - v.ago
 from (values (6101, interval '1 hour'), (6102, interval '2 hours')) v(n, ago) where o.shipment_id = pg_temp.mu(v.n);
+-- The same times on the records the scans wrote (#648 P19), which their trigger keeps unchanged otherwise.
+alter table public.shipment_late_carrier_activities disable trigger trg_shipment_late_carrier_activities_ack_once;
+update public.shipment_late_carrier_activities a set first_activity_at = o.late_carrier_activity_at
+from public.shipment_cancellation_operations o
+where o.shipment_id = a.shipment_id and a.shipment_id in (pg_temp.mu(6101), pg_temp.mu(6102));
+alter table public.shipment_late_carrier_activities enable trigger trg_shipment_late_carrier_activities_ack_once;
 select is(
   (select array_agg(l.shipment_id) from public.fn_list_shipment_late_carrier_activity() l where l.seller_id = pg_temp.mu(6001)),
   array[pg_temp.mu(6102), pg_temp.mu(6101)], 'list: operations with late activity, oldest first; one without activity is left out');

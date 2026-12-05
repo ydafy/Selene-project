@@ -192,6 +192,11 @@ insert into public.shipment_cancellation_operations (shipment_id, order_id, sour
 values (pg_temp.mu(9122), pg_temp.mu(9222), 'buyer', pg_temp.mu(9019), 'Changed my mind',
   'f0000000-0000-4000-8000-000000097122', now() - interval '1 day', now() - interval '1 day',
   jsonb_build_object('payment_intent', 'pi_test_9222', 'amount', 11000), 300, 're_test_9122', 'failed', now());
+-- The refund record, as fn_record_shipment_cancellation_refund writes it with the columns (#648 P19).
+insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+  cancellation_operation_id, status, status_updated_at)
+select refund_id, 'pi_test_9222', 11000, 'cancellation', shipment_id, shipment_id, 'failed', refund_status_updated_at
+from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(9122);
 
 -- The RPCs check the service_role claim; the assertions read tables only the
 -- owner can, so the file runs as the owner and proves the grants at the end
@@ -506,6 +511,11 @@ select throws_ok($$select pg_temp.claim(9010, 9114)$$, 'P0001', 'SHIPMENT_ALREAD
 update public.shipment_cancellation_operations
 set refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(9010), refund_resolution_reference = 'SPEI 0000'
 where shipment_id = pg_temp.mu(9123);
+-- The resolution record, as fn_resolve_shipment_cancellation_refund writes it with the columns (#648 P19).
+insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
+values (pg_temp.mu(9123),
+  (select id from public.refunds where cancellation_operation_id = pg_temp.mu(9123) order by recorded_seq desc limit 1),
+  'SPEI 0000', pg_temp.mu(9010));
 select throws_ok($$select pg_temp.finish(9123)$$, 'P0001', 'REFUND_NOT_SUCCEEDED',
   'a resolved operation with no Stripe refund is never completed as refunded');
 
