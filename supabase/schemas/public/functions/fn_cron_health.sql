@@ -14,6 +14,38 @@ CREATE OR REPLACE FUNCTION public.fn_cron_health()
   SECURITY DEFINER
   SET search_path TO 'pg_catalog', 'pg_temp'
   AS $function$
+  -- net._http_response (pg_net) has no index on id and its heap bloats, so it
+  -- is read once, through its created index, instead of once per job (#782).
+  -- One day is the retention of internal.cron_http_requests
+  -- (internal.fn_track_cron_request); pg_net keeps responses for 6 hours.
+  WITH resp AS MATERIALIZED (
+    SELECT
+      t.jobname,
+      t.requested_at,
+      t.request_id,
+      r.status_code,
+      r.created,
+      (r.status_code >= 400 OR r.timed_out IS TRUE OR r.error_msg IS NOT NULL) AS failed,
+      CASE
+        WHEN r.status_code >= 400 THEN 'HTTP ' || r.status_code::text
+        WHEN r.timed_out IS TRUE THEN 'timed out'
+        ELSE r.error_msg
+      END AS error
+    FROM net._http_response AS r
+    JOIN internal.cron_http_requests AS t ON t.request_id = r.id
+    WHERE r.created >= now() - interval '1 day'
+  ),
+  h AS (
+    SELECT DISTINCT ON (resp.jobname) resp.jobname, resp.status_code
+    FROM resp
+    ORDER BY resp.jobname, resp.requested_at DESC, resp.request_id DESC
+  ),
+  f AS (
+    SELECT DISTINCT ON (resp.jobname) resp.jobname, resp.created, resp.error
+    FROM resp
+    WHERE resp.failed
+    ORDER BY resp.jobname, resp.requested_at DESC, resp.request_id DESC
+  )
   SELECT
     COALESCE(j.jobname, 'job-' || j.jobid::text)::text,
     j.schedule::text,
@@ -32,29 +64,8 @@ CREATE OR REPLACE FUNCTION public.fn_cron_health()
     ORDER BY r.runid DESC
     LIMIT 1
   ) AS d ON true
-  LEFT JOIN LATERAL (
-    SELECT resp.status_code
-    FROM internal.cron_http_requests AS t
-    JOIN net._http_response AS resp ON resp.id = t.request_id
-    WHERE t.jobname = j.jobname
-    ORDER BY t.requested_at DESC, t.request_id DESC
-    LIMIT 1
-  ) AS h ON true
-  LEFT JOIN LATERAL (
-    SELECT
-      resp.created,
-      CASE
-        WHEN resp.status_code >= 400 THEN 'HTTP ' || resp.status_code::text
-        WHEN resp.timed_out IS TRUE THEN 'timed out'
-        ELSE resp.error_msg
-      END AS error
-    FROM internal.cron_http_requests AS t
-    JOIN net._http_response AS resp ON resp.id = t.request_id
-    WHERE t.jobname = j.jobname
-      AND (resp.status_code >= 400 OR resp.timed_out IS TRUE OR resp.error_msg IS NOT NULL)
-    ORDER BY t.requested_at DESC, t.request_id DESC
-    LIMIT 1
-  ) AS f ON true
+  LEFT JOIN h ON h.jobname = j.jobname
+  LEFT JOIN f ON f.jobname = j.jobname
   ORDER BY 1;
 $function$;
 
