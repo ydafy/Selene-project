@@ -105,6 +105,10 @@ insert into public.shipment_cancellation_operations (shipment_id, order_id, sour
 values (pg_temp.mu(9408), pg_temp.mu(9508), 'buyer', pg_temp.mu(9419), 'Changed my mind',
   'f0000000-0000-4000-8000-000000094408', now() - interval '2 days', now() - interval '2 days',
   jsonb_build_object('payment_intent', 'pi_test_9508', 'amount', 11000), 300, now() - interval '1 day', 'refund_not_found');
+-- The escalation record, as fn_escalate_shipment_cancellation writes it with the columns (#648 P19).
+insert into public.shipment_refund_escalations (shipment_id, reason, escalated_at)
+select shipment_id, recovery_escalation_reason, recovery_escalated_at
+from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(9408);
 
 -- 1. A succeeded overdue refund that Stripe later fails. --------------------------------
 -- 9405: refunded through a succeeded refund, then Stripe reports it failed.
@@ -142,6 +146,11 @@ insert into public.shipment_cancellation_operations (shipment_id, order_id, sour
 values (pg_temp.mu(9407), pg_temp.mu(9507), 'buyer', pg_temp.mu(9419), 'Changed my mind',
   'f0000000-0000-4000-8000-000000094407', now() - interval '1 day', now() - interval '1 day',
   jsonb_build_object('payment_intent', 'pi_test_9507', 'amount', 11000), 300, 're_test_9407', 'failed', now());
+-- The refund record, as fn_record_shipment_cancellation_refund writes it with the columns (#648 P19).
+insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+  cancellation_operation_id, status, status_updated_at)
+select refund_id, 'pi_test_9507', 11000, 'cancellation', shipment_id, shipment_id, 'failed', refund_status_updated_at
+from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(9407);
 create temporary table before_resolution_refusals as select pg_temp.stored() as value;
 select throws_ok($$select pg_temp.resolve(9410, 9406)$$, 'P0001', 'REFUND_NOT_RESOLVABLE',
   'a refunded shipment whose refund still succeeded cannot be repaid by hand');

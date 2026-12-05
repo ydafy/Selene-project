@@ -132,7 +132,11 @@ async function escalate(
   await tx`SELECT public.fn_escalate_shipment_cancellation(${shipmentId(n)}::uuid, ${reason})`;
 }
 
-/** Pins a known timestamp as owner, so the oldest-first order is deterministic. */
+/**
+ * Pins a known timestamp as owner, so the oldest-first order is deterministic. Both copies get it:
+ * the operation column and its record (#648, P19). The escalation record's guard refuses moving
+ * escalated_at, so it is off for this backdating only.
+ */
 async function setSince(
   tx: Tx,
   n: number,
@@ -140,10 +144,15 @@ async function setSince(
   iso: string,
 ) {
   await asOwner(tx);
-  if (column === 'refund_status_updated_at')
+  if (column === 'refund_status_updated_at') {
     await tx`UPDATE public.shipment_cancellation_operations SET refund_status_updated_at = ${iso}::timestamptz WHERE shipment_id = ${shipmentId(n)}`;
-  else
+    await tx`UPDATE public.refunds SET status_updated_at = ${iso}::timestamptz WHERE cancellation_operation_id = ${shipmentId(n)}`;
+  } else {
     await tx`UPDATE public.shipment_cancellation_operations SET recovery_escalated_at = ${iso}::timestamptz WHERE shipment_id = ${shipmentId(n)}`;
+    await tx`ALTER TABLE public.shipment_refund_escalations DISABLE TRIGGER trg_shipment_refund_escalations_written_once`;
+    await tx`UPDATE public.shipment_refund_escalations SET escalated_at = ${iso}::timestamptz WHERE shipment_id = ${shipmentId(n)}`;
+    await tx`ALTER TABLE public.shipment_refund_escalations ENABLE TRIGGER trg_shipment_refund_escalations_written_once`;
+  }
   await asService(tx);
 }
 

@@ -99,6 +99,10 @@ select pg_temp.start_cancel(65107, 'buyer', 0, false);
 update public.shipment_cancellation_operations
   set refund_id = 're_65107', refund_status = 'failed', refund_status_updated_at = now()
   where shipment_id = pg_temp.mu(65107);
+-- The refund record, as fn_record_shipment_cancellation_refund writes it with the columns (#648 P19).
+insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+  cancellation_operation_id, status, status_updated_at)
+values ('re_65107', 'pi_test_65157', 11000, 'cancellation', pg_temp.mu(65107), pg_temp.mu(65107), 'failed', now());
 select pg_temp.apply(65101, 're_65101', 'failed', 'lost_or_stolen_card');
 select pg_temp.apply(65102, 're_65102', 'canceled');
 select pg_temp.escalate(65103, 'refund_not_found');
@@ -123,6 +127,18 @@ from (values (65104, timestamptz '2026-01-01 00:00+00'), (65101, '2026-01-02 00:
 where o.shipment_id = pg_temp.mu(v.n);
 update public.shipment_cancellation_operations set recovery_escalated_at = '2026-01-09 00:00+00'
 where shipment_id = pg_temp.mu(65111);
+-- The same times on the records the writers wrote (#648 P19). The escalation record's trigger
+-- refuses moving escalated_at, so it is off for this backdating only.
+update public.refunds r set status_updated_at = o.refund_status_updated_at
+from public.shipment_cancellation_operations o
+where r.cancellation_operation_id = o.shipment_id
+  and o.shipment_id in (select pg_temp.mu(n) from unnest(array[65101, 65102, 65111, 65112]) n);
+alter table public.shipment_refund_escalations disable trigger trg_shipment_refund_escalations_written_once;
+update public.shipment_refund_escalations e set escalated_at = o.recovery_escalated_at
+from public.shipment_cancellation_operations o
+where e.shipment_id = o.shipment_id
+  and o.shipment_id in (select pg_temp.mu(n) from unnest(array[65103, 65104, 65111]) n);
+alter table public.shipment_refund_escalations enable trigger trg_shipment_refund_escalations_written_once;
 create table pg_temp.problems as
 select row_number() over () as i, p.* from public.fn_list_shipment_refund_problems() p
 where p.shipment_id in (select pg_temp.mu(n) from generate_series(65101, 65112) n);
