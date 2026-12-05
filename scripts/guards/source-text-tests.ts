@@ -5,8 +5,8 @@
 // moves to another area takes its count with it (#303 moved five out of
 // supabase/queries, which no longer exists).
 export const SOURCE_TEXT_TEST_COUNTS: Record<string, number> = {
-  'apps/admin-web': 3,
-  'apps/frontend': 74,
+  'apps/admin-web': 2,
+  'apps/frontend': 73,
   'packages/types': 1,
   scripts: 14,
   'supabase/functions': 0,
