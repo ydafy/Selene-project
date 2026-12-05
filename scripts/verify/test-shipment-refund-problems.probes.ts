@@ -201,7 +201,16 @@ async function state(tx: Tx, n: number) {
   const [op] = await asOwnerFor(
     tx,
     () =>
-      tx`SELECT to_jsonb(o) AS j FROM public.shipment_cancellation_operations o WHERE shipment_id = ${shipmentId(n)}`,
+      // The operation row and its records (#648): refunds, their events, escalation, resolution.
+      tx`SELECT to_jsonb(o) || jsonb_build_object(
+        'refunds', (SELECT jsonb_agg(to_jsonb(r) ORDER BY r.recorded_seq) FROM public.refunds r
+          WHERE r.cancellation_operation_id = o.shipment_id),
+        'refund_events', (SELECT jsonb_agg(to_jsonb(e) ORDER BY e.recorded_at, e.id)
+          FROM internal.refund_events e JOIN public.refunds r ON r.id = e.refund_id
+          WHERE r.cancellation_operation_id = o.shipment_id),
+        'escalation', (SELECT to_jsonb(e) FROM public.shipment_refund_escalations e WHERE e.shipment_id = o.shipment_id),
+        'resolution', (SELECT to_jsonb(x) FROM public.shipment_refund_resolutions x WHERE x.shipment_id = o.shipment_id)) AS j
+        FROM public.shipment_cancellation_operations o WHERE shipment_id = ${shipmentId(n)}`,
   );
   const [sh] =
     await tx`SELECT status::text AS s FROM public.shipments WHERE id = ${shipmentId(n)}`;

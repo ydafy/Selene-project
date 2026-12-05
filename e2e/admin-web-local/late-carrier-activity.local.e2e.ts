@@ -191,17 +191,25 @@ test.afterAll(async () => {
   await cleanup();
 });
 
+// The operation's newest refund record (public.refunds, recorded last, #648), as JSON.
+const newestRefund = `(SELECT to_jsonb(r) FROM public.refunds r WHERE r.cancellation_operation_id = o.shipment_id
+    ORDER BY r.recorded_seq DESC LIMIT 1) AS refund`;
+
 test('admin sees carrier activity after the refund started and marks it reviewed without changing the cancellation', async ({
   page,
 }) => {
   const operationsBefore = ownerQuery<Record<string, unknown>>(
     stack,
-    `SELECT source, refund_status, refund_id, external_started_at, late_carrier_activity_at, late_carrier_activity_event_type
-       FROM public.shipment_cancellation_operations WHERE shipment_id = ${sqlText(shipmentId)}`,
+    `SELECT o.source, ${newestRefund}, o.external_started_at, o.late_carrier_activity_at, o.late_carrier_activity_event_type
+       FROM public.shipment_cancellation_operations o WHERE o.shipment_id = ${sqlText(shipmentId)}`,
   );
   expect(operationsBefore).toHaveLength(1);
   const [operationBefore] = operationsBefore;
   expect(operationBefore.late_carrier_activity_event_type).toBe('in_transit');
+  expect(operationBefore.refund).toMatchObject({
+    stripe_refund_id: 're_e2e_late_activity',
+    status: 'pending',
+  });
   // The order status follows its shipments; the acknowledgement must leave both as they are.
   const orderBefore = await ok(
     db.from('orders').select('status').eq('id', orderId).single(),
@@ -244,9 +252,9 @@ test('admin sees carrier activity after the refund started and marks it reviewed
 
   const operations = ownerQuery<Record<string, unknown>>(
     stack,
-    `SELECT source, refund_status, refund_id, external_started_at, late_carrier_activity_at, late_carrier_activity_event_type,
-            late_carrier_activity_acknowledged_at, late_carrier_activity_acknowledged_by, late_carrier_activity_acknowledged_note
-       FROM public.shipment_cancellation_operations WHERE shipment_id = ${sqlText(shipmentId)}`,
+    `SELECT o.source, ${newestRefund}, o.external_started_at, o.late_carrier_activity_at, o.late_carrier_activity_event_type,
+            o.late_carrier_activity_acknowledged_at, o.late_carrier_activity_acknowledged_by, o.late_carrier_activity_acknowledged_note
+       FROM public.shipment_cancellation_operations o WHERE o.shipment_id = ${sqlText(shipmentId)}`,
   );
   expect(operations).toHaveLength(1);
   const [operation] = operations;

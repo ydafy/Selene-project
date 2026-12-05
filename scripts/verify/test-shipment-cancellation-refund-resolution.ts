@@ -153,12 +153,33 @@ async function resolve(
 async function snapshot(tx: Tx, shipmentId: string) {
   const [shipment] =
     await tx`SELECT status FROM public.shipments WHERE id = ${shipmentId}`;
-  const [operation] = await asOwnerFor(
-    tx,
-    () =>
-      tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId}`,
-  );
-  return { shipment: shipment.status as string, operation };
+  // The operation row and its records (#648): refunds (oldest recorded first, so `refund` is the
+  // newest), their events, the escalation and the resolution.
+  return asOwnerFor(tx, async () => {
+    const refunds = [
+      ...(await tx`SELECT * FROM public.refunds WHERE cancellation_operation_id = ${shipmentId} ORDER BY recorded_seq`),
+    ];
+    return {
+      shipment: shipment.status as string,
+      operation: (
+        await tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId}`
+      )[0],
+      refunds,
+      refund: refunds.at(-1) ?? null,
+      events: [
+        ...(await tx`SELECT e.* FROM internal.refund_events e JOIN public.refunds r ON r.id = e.refund_id
+          WHERE r.cancellation_operation_id = ${shipmentId} ORDER BY e.recorded_at, e.id`),
+      ],
+      escalation:
+        (
+          await tx`SELECT * FROM public.shipment_refund_escalations WHERE shipment_id = ${shipmentId}`
+        )[0] ?? null,
+      resolution:
+        (
+          await tx`SELECT * FROM public.shipment_refund_resolutions WHERE shipment_id = ${shipmentId}`
+        )[0] ?? null,
+    };
+  });
 }
 
 async function productStatus(tx: Tx, productId: string) {
@@ -229,10 +250,11 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
 
       const state = await snapshot(tx, ids.shipment);
       assert.equal(state.shipment, 'cancelled');
-      assert.equal(state.operation.refund_status, 'failed');
-      assert.equal(state.operation.refund_resolved_by, ids.admin);
-      assert.equal(state.operation.refund_resolution_reference, reference);
-      assert.ok(state.operation.refund_resolved_at instanceof Date);
+      assert.equal(state.refund.status, 'failed');
+      assert.equal(state.resolution.refund_id, state.refund.id);
+      assert.equal(state.resolution.resolved_by, ids.admin);
+      assert.equal(state.resolution.reference, reference);
+      assert.ok(state.resolution.resolved_at instanceof Date);
       assert.equal(
         (await notifications(tx, 'shipment.cancelled')).length,
         noticesBefore,
@@ -421,7 +443,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       async (tx) => {
         await start(tx, ids.shipment, 'buyer', 300);
         await tx`SELECT public.fn_escalate_shipment_cancellation(${ids.shipment}::uuid, ${reason})`;
-        const escalated = (await snapshot(tx, ids.shipment)).operation;
+        const escalated = (await snapshot(tx, ids.shipment)).escalation;
 
         assert.deepEqual(await resolve(tx, ids.shipment), {
           resolved: true,
@@ -433,15 +455,12 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         const state = await snapshot(tx, ids.shipment);
         assert.equal(state.shipment, 'cancelled');
         assert.equal(await productStatus(tx, ids.product), 'verified');
-        assert.equal(state.operation.refund_id, null);
-        assert.equal(state.operation.refund_status, null);
-        assert.equal(state.operation.refund_resolved_by, ids.admin);
-        assert.equal(state.operation.refund_resolution_reference, reference);
-        assert.deepEqual(
-          state.operation.recovery_escalated_at,
-          escalated.recovery_escalated_at,
-        );
-        assert.equal(state.operation.recovery_escalation_reason, reason);
+        assert.deepEqual(state.refunds, []);
+        assert.equal(state.resolution.refund_id, null);
+        assert.equal(state.resolution.resolved_by, ids.admin);
+        assert.equal(state.resolution.reference, reference);
+        assert.deepEqual(state.escalation, escalated);
+        assert.equal(state.escalation.reason, reason);
         const [order] =
           await tx`SELECT cancellation_loss_cents FROM public.orders WHERE id = ${ids.order}`;
         assert.equal(Number(order.cancellation_loss_cents), 300);
@@ -548,8 +567,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         longest,
       );
       assert.equal(
-        (await snapshot(tx, ids.shipment)).operation
-          .refund_resolution_reference,
+        (await snapshot(tx, ids.shipment)).resolution.reference,
         longest,
       );
     },
@@ -569,7 +587,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         'SHIPMENT_STATUS_UNEXPECTED',
       );
       assert.deepEqual(await snapshot(tx, ids.shipment), before);
-      assert.equal(before.operation.refund_resolved_at, null);
+      assert.equal(before.resolution, null);
       assert.equal((await auditRows(tx)).length, 0);
       assert.equal(await productStatus(tx, ids.product), 'sold');
     },
