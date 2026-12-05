@@ -332,4 +332,51 @@ describe('heavy CLI', () => {
     },
     SPAWN_TIMEOUT_MS,
   );
+
+  // S2-S3: a run from another worktree waits, prints the holder, then runs.
+  it('run from another worktree waits for the holder and runs after it ends', async () => {
+    const other = join(tempDir('heavy-wt-'), 'w2');
+    scratchGit(repo, ['worktree', 'add', '-q', other, '-b', 'w2-wait']);
+    const spawn = (cwd: string, args: string[]) =>
+      Bun.spawn(['bun', SCRIPT, ...args], {
+        cwd,
+        env: scratchGitEnv(),
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+    const first = spawn(repo, [
+      'run',
+      'first',
+      'bun',
+      '-e',
+      'await Bun.sleep(4000)',
+    ]);
+    while (!existsSync(join(lockDir, 'owner.json'))) await Bun.sleep(50);
+    const second = spawn(other, [
+      'run',
+      'second',
+      '--wait',
+      '1',
+      ...childCmd(0),
+    ]);
+    const [a, b] = await Promise.all([first.exited, second.exited]);
+    const out = await new Response(second.stdout).text();
+    expect([a, b]).toEqual([0, 0]);
+    expect(out).toContain('[heavy] waiting up to 1 min; held by first');
+    expect(out).toContain('child saw second');
+    expect(existsSync(lockDir)).toBe(false);
+  }, 60_000);
+
+  // S3: the lock is released even when the command cannot start.
+  it(
+    'run releases the lock when the command cannot start',
+    () => {
+      const result = heavy(['run', 'nocmd', 'definitely-not-a-command-xyz']);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('[heavy]');
+      expect(existsSync(lockDir)).toBe(false);
+    },
+    SPAWN_TIMEOUT_MS,
+  );
 });
