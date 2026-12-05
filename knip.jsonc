@@ -21,7 +21,7 @@
     },
     "apps/admin-web": {
       // `bun test` finds these by name; nothing imports them.
-      "entry": ["*.test.ts", "src/**/*.test.{ts,tsx}"],
+      "entry": ["src/**/*.test.{ts,tsx}"],
     },
   },
 }
