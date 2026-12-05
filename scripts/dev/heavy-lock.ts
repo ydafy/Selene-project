@@ -4,10 +4,6 @@
 // step is `mkdir` (it works on Windows, where flock does not exist), and
 // `owner.json` inside it names the holder and its lease end. A holder that
 // stops renewing its lease (a crashed run) loses the lock when it expires.
-// A run admitted because its worktree already holds the lock writes
-// `participant-<token>.json` next to it, renews it, and keeps a same-worktree
-// holder's lease alive; when the holder releases first, the lock passes to a
-// live participant instead of being removed.
 //
 // Usage:
 //   bun run heavy status                         who holds the lock, or "free"
@@ -16,13 +12,12 @@
 //                                                run the command, release
 //   bun run heavy take <label> [--ttl <min>]     hold it for a run this script
 //                                                cannot wrap (default 15, max 60)
-//   bun run heavy release                        release this worktree's lock
-// A run in the worktree that already holds the lock proceeds without waiting.
+//   bun run heavy release                        release this worktree's `take`
+// A run in the worktree that holds the lock waits like any other.
 // HEAVY_LOCK_SKIP="<reason>" makes `run` run the command without the lock.
 
 import {
   mkdirSync,
-  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -35,6 +30,8 @@ import { withoutGitVariables } from './git-env';
 
 export type Holder = {
   token: string;
+  // A `run` renews its lease and releases itself; a `take` is released by hand.
+  kind: 'run' | 'take';
   label: string;
   worktree: string;
   branch: string;
@@ -45,12 +42,10 @@ export type Holder = {
 
 export type AcquireResult =
   // `holder` is undefined while another process is still writing owner.json.
-  { status: 'acquired' | 'reentrant' | 'held'; holder?: Holder };
+  { status: 'acquired' | 'held'; holder?: Holder };
 
 const PREFIX = '[heavy]';
 const OWNER = 'owner.json';
-const PARTICIPANT = /^participant-[\w-]+\.json$/;
-const participantFile = (token: string) => `participant-${token}.json`;
 // A lock dir without owner.json is being written by its taker for this long.
 const GRACE_MS = 30_000;
 const RUN_LEASE_MS = 2 * 60_000;
@@ -72,13 +67,9 @@ const USAGE = [
 // hand-made file is no holder. Only a missing file (ENOENT) is absent; any
 // other read error throws, so it never lets a live lock be cleared.
 export function readHolder(lockDir: string): Holder | undefined {
-  return readRecord(join(lockDir, OWNER));
-}
-
-function readRecord(path: string): Holder | undefined {
   let text: string;
   try {
-    text = readFileSync(path, 'utf8');
+    text = readFileSync(join(lockDir, OWNER), 'utf8');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
@@ -96,6 +87,7 @@ function readRecord(path: string): Holder | undefined {
     if (
       strings.every((key) => typeof value[key] === 'string') &&
       typeof value.pid === 'number' &&
+      (value.kind === 'run' || value.kind === 'take') &&
       !Number.isNaN(Date.parse(value.expiresAt as string))
     )
       return value as unknown as Holder;
@@ -107,10 +99,7 @@ function readRecord(path: string): Holder | undefined {
 
 // Write and rename, so a reader never sees a partial record.
 function writeHolder(lockDir: string, holder: Holder): void {
-  writeRecord(join(lockDir, OWNER), holder);
-}
-
-function writeRecord(path: string, holder: Holder): void {
+  const path = join(lockDir, OWNER);
   const partial = `${path}.${process.pid}.${holder.token}.tmp`;
   writeFileSync(partial, `${JSON.stringify(holder, null, 2)}\n`);
   renameSync(partial, path);
@@ -134,7 +123,7 @@ function isStale(lockDir: string, holder: Holder | undefined, now: Date) {
 }
 
 // One attempt, no waiting. `me` is the record to write; its expiresAt is
-// replaced by now + leaseMs.
+// replaced by now + leaseMs. A live holder blocks, whatever its worktree.
 export function tryAcquire(options: {
   lockDir: string;
   me: Holder;
@@ -156,11 +145,7 @@ export function tryAcquire(options: {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
     }
     const holder = readHolder(lockDir);
-    if (!isStale(lockDir, holder, now)) {
-      if (holder && sameWorktree(holder.worktree, me.worktree))
-        return { status: 'reentrant', holder };
-      return { status: 'held', holder };
-    }
+    if (!isStale(lockDir, holder, now)) return { status: 'held', holder };
     rmSync(lockDir, { recursive: true, force: true });
   }
   return { status: 'held', holder: readHolder(lockDir) };
@@ -183,102 +168,10 @@ export function renewLease(
   return true;
 }
 
-// The live participant records, oldest first. Expired ones are removed.
-export function liveParticipants(lockDir: string, now: Date): Holder[] {
-  let names: string[];
-  try {
-    names = readdirSync(lockDir).filter((name) => PARTICIPANT.test(name));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
-  const live: Holder[] = [];
-  for (const name of names) {
-    const record = readRecord(join(lockDir, name));
-    if (record && Date.parse(record.expiresAt) > now.getTime())
-      live.push(record);
-    else rmSync(join(lockDir, name), { force: true });
-  }
-  return live.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
-}
-
-// Writes this run's participant record (false when the lock dir is gone) and
-// keeps a same-worktree holder's lease at least as long as the record's.
-export function joinAsParticipant(
-  lockDir: string,
-  me: Holder,
-  now: Date,
-  leaseMs: number,
-): boolean {
-  const record = {
-    ...me,
-    startedAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + leaseMs).toISOString(),
-  };
-  try {
-    writeRecord(join(lockDir, participantFile(me.token)), record);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-    throw error;
-  }
-  extendHolder(lockDir, record);
-  return true;
-}
-
-// False when this token has no participant record (it left, or the lock passed
-// to it, or the lock is gone).
-export function renewParticipant(
-  lockDir: string,
-  token: string,
-  now: Date,
-  leaseMs: number,
-): boolean {
-  const path = join(lockDir, participantFile(token));
-  const record = readRecord(path);
-  if (!record) return false;
-  const renewed = {
-    ...record,
-    expiresAt: new Date(now.getTime() + leaseMs).toISOString(),
-  };
-  writeRecord(path, renewed);
-  extendHolder(lockDir, renewed);
-  return true;
-}
-
-function extendHolder(lockDir: string, participant: Holder): void {
-  const holder = readHolder(lockDir);
-  if (
-    holder &&
-    holder.token !== participant.token &&
-    sameWorktree(holder.worktree, participant.worktree) &&
-    Date.parse(holder.expiresAt) < Date.parse(participant.expiresAt)
-  )
-    writeHolder(lockDir, { ...holder, expiresAt: participant.expiresAt });
-}
-
-// Removes the lock, or passes it to the oldest live participant: that run
-// becomes the holder and renews and releases it like any holder.
-export function releaseByToken(
-  lockDir: string,
-  token: string,
-  now = new Date(),
-): boolean {
+export function releaseByToken(lockDir: string, token: string): boolean {
   if (readHolder(lockDir)?.token !== token) return false;
-  const [heir] = liveParticipants(lockDir, now);
-  if (!heir) {
-    rmSync(lockDir, { recursive: true, force: true });
-    return true;
-  }
-  writeHolder(lockDir, heir);
-  rmSync(join(lockDir, participantFile(heir.token)), { force: true });
+  rmSync(lockDir, { recursive: true, force: true });
   return true;
-}
-
-// Called by a run on its way out: it stops being a participant and, if the
-// lock had passed to it, releases it.
-function leave(lockDir: string, token: string): void {
-  rmSync(join(lockDir, participantFile(token)), { force: true });
-  releaseByToken(lockDir, token);
 }
 
 type Child = {
@@ -316,6 +209,18 @@ export function describeHolder(holder: Holder | undefined): string {
   return `held by ${holder.label} in ${holder.worktree} (branch ${holder.branch}, pid ${holder.pid}), started ${holder.startedAt}, lease until ${holder.expiresAt}`;
 }
 
+// describeHolder, marked when the holder is this worktree. A `take` from this
+// worktree also gets a hint, because only `bun run heavy release` ends it.
+function describeFor(holder: Holder | undefined, worktree: string): string[] {
+  const text = describeHolder(holder);
+  if (!holder || !sameWorktree(holder.worktree, worktree)) return [text];
+  if (holder.kind === 'run') return [`${text} (this worktree)`];
+  return [
+    `${text} (this worktree)`,
+    'if its START has returned, run `bun run heavy release`',
+  ];
+}
+
 // Hooks export GIT_DIR and friends (#775): git must use the repository at cwd.
 const GIT_ENV = withoutGitVariables();
 
@@ -332,7 +237,7 @@ function git(cwd: string, args: string[]): string {
   return run.stdout.toString().trim();
 }
 
-function context(cwd: string, label: string) {
+function context(cwd: string, label: string, kind: Holder['kind']) {
   const common = resolve(cwd, git(cwd, ['rev-parse', '--git-common-dir']));
   let branch = '(unknown)';
   try {
@@ -342,6 +247,7 @@ function context(cwd: string, label: string) {
   }
   const me: Holder = {
     token: crypto.randomUUID(),
+    kind,
     label,
     worktree: git(cwd, ['rev-parse', '--show-toplevel']),
     branch,
@@ -354,10 +260,12 @@ function context(cwd: string, label: string) {
 
 type Io = { out: (line: string) => void; err: (line: string) => void };
 
-// A positive or zero number of minutes, or undefined when the value is not one.
+// A positive or zero number of minutes, or undefined when the value is not
+// one. A long run of digits parses to Infinity, which is not a number of minutes.
 function minutes(value: string | undefined): number | undefined {
   if (value === undefined || !/^\d+(\.\d+)?$/.test(value)) return undefined;
-  return Number(value);
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function usage(io: Io): number {
@@ -366,7 +274,7 @@ function usage(io: Io): number {
 }
 
 function status(cwd: string, io: Io): number {
-  const { lockDir, me } = context(cwd, '');
+  const { lockDir, me } = context(cwd, '', 'run');
   const holder = readHolder(lockDir);
   let exists = true;
   try {
@@ -374,23 +282,18 @@ function status(cwd: string, io: Io): number {
   } catch {
     exists = false;
   }
-  const now = new Date();
-  if (!exists || isStale(lockDir, holder, now)) {
+  if (!exists || isStale(lockDir, holder, new Date())) {
     io.out(`${PREFIX} free`);
     return 0;
   }
-  io.out(
-    `${PREFIX} ${describeHolder(holder)}${holder && sameWorktree(holder.worktree, me.worktree) ? ' (this worktree)' : ''}`,
+  describeFor(holder, me.worktree).forEach((line) =>
+    io.out(`${PREFIX} ${line}`),
   );
-  for (const run of liveParticipants(lockDir, now))
-    io.out(
-      `${PREFIX} also running in this worktree: ${run.label} (pid ${run.pid}), lease until ${run.expiresAt}`,
-    );
   return 0;
 }
 
 function take(cwd: string, label: string, ttlMin: number, io: Io): number {
-  const { lockDir, me } = context(cwd, label);
+  const { lockDir, me } = context(cwd, label, 'take');
   const result = tryAcquire({
     lockDir,
     me,
@@ -398,20 +301,22 @@ function take(cwd: string, label: string, ttlMin: number, io: Io): number {
     leaseMs: ttlMin * 60_000,
   });
   if (result.status === 'held') {
-    io.err(`${PREFIX} ${describeHolder(result.holder)}`);
+    describeFor(result.holder, me.worktree).forEach((line) =>
+      io.err(`${PREFIX} ${line}`),
+    );
     io.err(`${PREFIX} not taken; check it with \`bun run heavy status\``);
     return 1;
   }
   io.out(
-    result.status === 'acquired'
-      ? `${PREFIX} lock taken: ${label} for ${ttlMin} min; release it with \`bun run heavy release\``
-      : `${PREFIX} this worktree already holds the lock (${result.holder?.label})`,
+    `${PREFIX} lock taken: ${label} for ${ttlMin} min; release it with \`bun run heavy release\``,
   );
   return 0;
 }
 
+// Removes a `take` of this worktree. A `run` releases itself when its command
+// ends, so `release` never removes one.
 function release(cwd: string, io: Io): number {
-  const { lockDir, me } = context(cwd, '');
+  const { lockDir, me } = context(cwd, '', 'take');
   const holder = readHolder(lockDir);
   let exists = true;
   try {
@@ -433,13 +338,15 @@ function release(cwd: string, io: Io): number {
     io.err(`${PREFIX} not released: only its own worktree releases it`);
     return 1;
   }
+  if (holder.kind === 'run') {
+    io.err(`${PREFIX} ${describeHolder(holder)}`);
+    io.err(
+      `${PREFIX} not released: a run releases the lock itself when its command ends`,
+    );
+    return 1;
+  }
   releaseByToken(lockDir, holder.token);
-  const heir = readHolder(lockDir);
-  io.out(
-    heir
-      ? `${PREFIX} released; the lock passes to ${heir.label}, a run still going in this worktree`
-      : `${PREFIX} released`,
-  );
+  io.out(`${PREFIX} released`);
   return 0;
 }
 
@@ -463,7 +370,7 @@ async function run(
     io.out(`${PREFIX} HEAVY_LOCK_SKIP: ${skip}; running without the lock`);
     return spawnInherited(command);
   }
-  const { lockDir, me } = context(cwd, label);
+  const { lockDir, me } = context(cwd, label, 'run');
   const deadline = Date.now() + waitMin * 60_000;
   let seen: string | undefined | null = null;
   for (;;) {
@@ -473,28 +380,22 @@ async function run(
       now: new Date(),
       leaseMs: RUN_LEASE_MS,
     });
-    if (result.status === 'reentrant') {
-      if (!joinAsParticipant(lockDir, me, new Date(), RUN_LEASE_MS)) continue;
-      io.out(
-        `${PREFIX} this worktree already holds the lock (${result.holder?.label}); running`,
-      );
-      break;
-    }
     if (result.status === 'acquired') {
       io.out(`${PREFIX} lock taken: ${label}`);
       break;
     }
+    const [holderLine, ...hints] = describeFor(result.holder, me.worktree);
     if (Date.now() >= deadline) {
-      io.err(`${PREFIX} ${describeHolder(result.holder)}`);
+      io.err(`${PREFIX} ${holderLine}`);
+      hints.forEach((line) => io.err(`${PREFIX} ${line}`));
       io.err(
         `${PREFIX} ${waitMin === 0 ? 'not waiting (--wait 0)' : `gave up after ${waitMin} min`}; check it with \`bun run heavy status\``,
       );
       return 1;
     }
     if (result.holder?.token !== seen) {
-      io.out(
-        `${PREFIX} waiting up to ${waitMin} min; ${describeHolder(result.holder)}`,
-      );
+      io.out(`${PREFIX} waiting up to ${waitMin} min; ${holderLine}`);
+      hints.forEach((line) => io.out(`${PREFIX} ${line}`));
       seen = result.holder?.token;
     }
     await Bun.sleep(Math.min(POLL_MS, Math.max(0, deadline - Date.now())));
@@ -502,7 +403,7 @@ async function run(
 
   const timer = setInterval(() => {
     try {
-      if (!keepAlive(lockDir, me, new Date())) {
+      if (!renewLease(lockDir, me.token, new Date(), RUN_LEASE_MS)) {
         io.err(
           `${PREFIX} lease lost: another process took the lock; the run continues without it`,
         );
@@ -512,6 +413,21 @@ async function run(
       io.err(`${PREFIX} lease renewal failed, retrying: ${String(error)}`);
     }
   }, RENEW_EVERY_MS);
+  // Releases once. A failed release is a warning: it must not replace the
+  // command's exit code.
+  let released = false;
+  const releaseOnce = () => {
+    clearInterval(timer);
+    if (released) return;
+    released = true;
+    try {
+      releaseByToken(lockDir, me.token);
+    } catch (error) {
+      io.err(
+        `${PREFIX} warning: could not release the lock: ${String(error)}; check it with \`bun run heavy status\``,
+      );
+    }
+  };
   let child: ReturnType<typeof Bun.spawn> | undefined;
   let stopping: Promise<number> | undefined;
   const onSignal = (signal: 'SIGINT' | 'SIGTERM', code: number) => () => {
@@ -522,10 +438,7 @@ async function run(
           child,
           signal,
           graceMs: SHUTDOWN_GRACE_MS,
-          release: () => {
-            clearInterval(timer);
-            leave(lockDir, me.token);
-          },
+          release: releaseOnce,
         }).then(() => code)
       : Promise.resolve(code);
   };
@@ -539,25 +452,10 @@ async function run(
     const code = await child.exited;
     return stopping ? await stopping : code;
   } finally {
-    clearInterval(timer);
     process.off('SIGINT', onInt);
     process.off('SIGTERM', onTerm);
-    leave(lockDir, me.token);
+    releaseOnce();
   }
-}
-
-// One renewal tick of a run: as the holder, as a participant, or, when its
-// record is gone (the lock was cleared, or a hand-over raced a renewal), by
-// taking or joining the lock again. False when another worktree holds it.
-function keepAlive(lockDir: string, me: Holder, now: Date): boolean {
-  if (renewLease(lockDir, me.token, now, RUN_LEASE_MS)) return true;
-  if (renewParticipant(lockDir, me.token, now, RUN_LEASE_MS)) return true;
-  const result = tryAcquire({ lockDir, me, now, leaseMs: RUN_LEASE_MS });
-  if (result.status === 'acquired') return true;
-  return (
-    result.status === 'reentrant' &&
-    joinAsParticipant(lockDir, me, now, RUN_LEASE_MS)
-  );
 }
 
 // Splits `<label> [--<option> <value>] [--] <command...>`: the first token

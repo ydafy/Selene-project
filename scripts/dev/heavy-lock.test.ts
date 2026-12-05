@@ -10,7 +10,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -22,10 +21,8 @@ import { join } from 'node:path';
 import { scratchGit, scratchGitEnv } from './git-env';
 import {
   type Holder,
-  joinAsParticipant,
   releaseByToken,
   renewLease,
-  renewParticipant,
   shutdownChild,
   tryAcquire,
 } from './heavy-lock';
@@ -53,6 +50,7 @@ function tempDir(prefix: string): string {
 function holder(worktree: string, overrides: Partial<Holder> = {}): Holder {
   return {
     token: `token-${worktree}`,
+    kind: 'run',
     label: 'e2e',
     worktree,
     branch: 'feat/x',
@@ -101,13 +99,15 @@ describe('tryAcquire', () => {
     expect(ownerText(lockDir)).toBe(before);
   });
 
-  it('is reentrant for a holder from the same worktree', () => {
+  // S3: no reentrancy. A holder from this worktree blocks like any other.
+  it('is blocked by a live holder from the same worktree', () => {
     const before = writeOwner(
       lockDir,
       holder('C:/dev/mine', { token: 'other' }),
     );
     const result = acquire();
-    expect(result.status).toBe('reentrant');
+    expect(result.status).toBe('held');
+    expect(result.holder?.token).toBe('other');
     expect(ownerText(lockDir)).toBe(before);
   });
 
@@ -164,93 +164,6 @@ describe('renewLease and releaseByToken', () => {
     expect(releaseByToken(lockDir, 'mine')).toBe(false);
     expect(ownerText(lockDir)).toBe(before);
     expect(releaseByToken(lockDir, 'theirs')).toBe(true);
-    expect(existsSync(lockDir)).toBe(false);
-  });
-});
-
-// A run admitted because its worktree already holds the lock (S3) stays
-// protected until it ends, even when the outer holder releases first.
-describe('participants', () => {
-  let lockDir = '';
-  beforeEach(() => {
-    lockDir = join(tempDir('heavy-unit-'), 'heavy-run.lock');
-  });
-  const MINE = 'C:/dev/mine';
-  const outer = holder(MINE, { token: 'outer', label: 'review-start' });
-  const inner = holder(MINE, { token: 'inner', label: 'inner', pid: 77 });
-  const participantFiles = () =>
-    readdirSync(lockDir).filter((name) => name.startsWith('participant-'));
-
-  it('hands the lock to a live participant when the owner releases', () => {
-    writeOwner(lockDir, outer);
-    expect(joinAsParticipant(lockDir, inner, NOW, LEASE_MS)).toBe(true);
-    expect(participantFiles()).toEqual(['participant-inner.json']);
-    expect(releaseByToken(lockDir, 'outer', NOW)).toBe(true);
-    expect(existsSync(lockDir)).toBe(true);
-    const saved = JSON.parse(ownerText(lockDir)) as Holder;
-    expect(saved.token).toBe('inner');
-    expect(saved.label).toBe('inner');
-    expect(saved.pid).toBe(77);
-    expect(saved.expiresAt).toBe(
-      new Date(NOW.getTime() + LEASE_MS).toISOString(),
-    );
-    expect(participantFiles()).toEqual([]);
-    // The new owner releases like any holder.
-    expect(releaseByToken(lockDir, 'inner', NOW)).toBe(true);
-    expect(existsSync(lockDir)).toBe(false);
-  });
-
-  it('removes the lock when the only participant expired', () => {
-    writeOwner(lockDir, outer);
-    writeFileSync(
-      join(lockDir, 'participant-inner.json'),
-      JSON.stringify({
-        ...inner,
-        expiresAt: new Date(NOW.getTime() - 1).toISOString(),
-      }),
-    );
-    expect(releaseByToken(lockDir, 'outer', NOW)).toBe(true);
-    expect(existsSync(lockDir)).toBe(false);
-  });
-
-  it('participant renewal extends a same-worktree holder lease', () => {
-    writeOwner(lockDir, {
-      ...outer,
-      expiresAt: new Date(NOW.getTime() + 10_000).toISOString(),
-    });
-    expect(joinAsParticipant(lockDir, inner, NOW, LEASE_MS)).toBe(true);
-    expect((JSON.parse(ownerText(lockDir)) as Holder).expiresAt).toBe(
-      new Date(NOW.getTime() + LEASE_MS).toISOString(),
-    );
-    const later = new Date(NOW.getTime() + 60_000);
-    expect(renewParticipant(lockDir, 'inner', later, LEASE_MS)).toBe(true);
-    const saved = JSON.parse(ownerText(lockDir)) as Holder;
-    expect(saved.token).toBe('outer');
-    expect(saved.expiresAt).toBe(
-      new Date(later.getTime() + LEASE_MS).toISOString(),
-    );
-    const record = JSON.parse(
-      readFileSync(join(lockDir, 'participant-inner.json'), 'utf8'),
-    ) as Holder;
-    expect(record.expiresAt).toBe(
-      new Date(later.getTime() + LEASE_MS).toISOString(),
-    );
-    expect(renewParticipant(lockDir, 'nobody', later, LEASE_MS)).toBe(false);
-  });
-
-  it('participant renewal never extends a holder from another worktree', () => {
-    const before = writeOwner(lockDir, holder(FOREIGN, { token: 'theirs' }));
-    writeFileSync(
-      join(lockDir, 'participant-inner.json'),
-      JSON.stringify(inner),
-    );
-    const later = new Date(NOW.getTime() + 60_000);
-    expect(renewParticipant(lockDir, 'inner', later, LEASE_MS)).toBe(true);
-    expect(ownerText(lockDir)).toBe(before);
-  });
-
-  it('cannot join a lock that is gone', () => {
-    expect(joinAsParticipant(lockDir, inner, NOW, LEASE_MS)).toBe(false);
     expect(existsSync(lockDir)).toBe(false);
   });
 });
@@ -469,7 +382,17 @@ describe('heavy CLI', () => {
   it(
     'prints usage and exits 2 on a bad call',
     () => {
-      for (const args of [[], ['nope'], ['run'], ['run', 'e2e'], ['take']]) {
+      // 310 nines parse to Infinity: not a number of minutes.
+      const huge = '9'.repeat(310);
+      for (const args of [
+        [],
+        ['nope'],
+        ['run'],
+        ['run', 'e2e'],
+        ['take'],
+        ['run', 'e2e', '--wait', huge, ...childCmd(0)],
+        ['take', 'e2e', '--ttl', huge],
+      ]) {
         const result = heavy(args);
         expect(result.code).toBe(2);
         expect(result.stderr).toContain('[heavy] usage:');
@@ -533,52 +456,91 @@ describe('heavy CLI', () => {
     expect(existsSync(lockDir)).toBe(false);
   }, 60_000);
 
-  // A reentrant run stays protected after the outer `take` is released.
-  it('a reentrant run keeps the lock after the outer take is released', async () => {
-    expect(heavy(['take', 'outer']).code).toBe(0);
-    const gate = join(tempDir('heavy-gate-'), 'open');
-    const inner = Bun.spawn(
-      [
-        'bun',
-        SCRIPT,
-        'run',
-        'inner',
-        'bun',
-        '-e',
-        `const end = Date.now() + 50_000; while (!(await Bun.file(${JSON.stringify(gate)}).exists()) && Date.now() < end) await Bun.sleep(50);`,
-      ],
-      {
-        cwd: repo,
-        env: scratchGitEnv({ HEAVY_LOCK_SKIP: '' }),
-        stdin: 'ignore',
-        stdout: 'pipe',
-        stderr: 'pipe',
-      },
-    );
-    try {
-      const end = Date.now() + 30_000;
-      while (
-        Date.now() < end &&
-        !(
-          existsSync(lockDir) &&
-          readdirSync(lockDir).some((name) => name.startsWith('participant-'))
-        )
-      )
-        await Bun.sleep(50);
-      expect(heavy(['status']).stdout).toContain('inner');
-      const release = heavy(['release']);
-      expect(release.code).toBe(0);
-      expect(release.stdout).toContain(
-        '[heavy] released; the lock passes to inner',
+  // S3: a run in the worktree that holds the lock waits like any other.
+  it(
+    'run --wait 0 refuses against a take from this worktree and suggests release',
+    () => {
+      const before = writeOwner(
+        lockDir,
+        holder(repo, {
+          kind: 'take',
+          label: 'review-start',
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        }),
       );
-      expect(existsSync(lockDir)).toBe(true);
-      expect((JSON.parse(ownerText(lockDir)) as Holder).label).toBe('inner');
-    } finally {
-      writeFileSync(gate, '');
-    }
-    expect(await inner.exited).toBe(0);
-    expect(existsSync(lockDir)).toBe(false);
-  }, 60_000);
+      const result = heavy(['run', 'e2e', '--wait', '0', ...childCmd(0)]);
+      expect(result.code).toBe(1);
+      expect(result.stdout).not.toContain('child saw');
+      expect(result.stderr).toContain('[heavy] held by review-start');
+      expect(result.stderr).toContain('(this worktree)');
+      expect(result.stderr).toContain('bun run heavy release');
+      expect(ownerText(lockDir)).toBe(before);
+    },
+    SPAWN_TIMEOUT_MS,
+  );
+
+  it(
+    'release refuses a run holder from this worktree',
+    () => {
+      const before = writeOwner(
+        lockDir,
+        holder(repo, {
+          kind: 'run',
+          label: 'e2e',
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        }),
+      );
+      const result = heavy(['release']);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('[heavy] held by e2e');
+      expect(result.stderr).toContain(
+        '[heavy] not released: a run releases the lock itself when its command ends',
+      );
+      expect(ownerText(lockDir)).toBe(before);
+    },
+    SPAWN_TIMEOUT_MS,
+  );
+
+  it(
+    'release removes a take from this worktree',
+    () => {
+      writeOwner(
+        lockDir,
+        holder(repo, {
+          kind: 'take',
+          label: 'review-start',
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        }),
+      );
+      const result = heavy(['release']);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toBe('[heavy] released\n');
+      expect(existsSync(lockDir)).toBe(false);
+    },
+    SPAWN_TIMEOUT_MS,
+  );
+
+  // A failure while releasing must not replace the command's exit code.
+  it(
+    'run keeps the exit code of the command when the release fails',
+    () => {
+      const breaker = join(tempDir('heavy-breaker-'), 'break.ts');
+      writeFileSync(
+        breaker,
+        [
+          "import { mkdirSync, rmSync } from 'node:fs';",
+          'rmSync(process.argv[2]);',
+          'mkdirSync(process.argv[2]);',
+          'process.exit(3);',
+        ].join('\n'),
+      );
+      const owner = join(lockDir, 'owner.json');
+      const result = heavy(['run', 'broken', 'bun', breaker, owner]);
+      expect(result.code).toBe(3);
+      expect(result.stderr).toContain('[heavy] warning: could not release');
+    },
+    SPAWN_TIMEOUT_MS,
+  );
 
   // S3: the lock is released even when the command cannot start.
   it(
