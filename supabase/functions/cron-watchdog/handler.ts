@@ -27,7 +27,7 @@ export interface OpsFailureRow {
 /** A lasting unhealthy reason; the only ones the report state tracks (#620). */
 export type CronLastingReason = Exclude<CronUnhealthyReason, 'http-failed'>;
 
-/** One active job as `fn_cron_watch_sync` takes it; null means healthy or http-failed. */
+/** One active job as `fn_cron_watch_sync` takes it: its lasting condition, ignoring HTTP failures; null when it has none. */
 export interface CronWatchJob {
   jobname: string;
   reason: CronLastingReason | null;

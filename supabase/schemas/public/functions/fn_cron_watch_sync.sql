@@ -1,8 +1,9 @@
 -- cron-watchdog report state (#620, odd/tasks/sentry-observability.md S9, T11).
 -- p_jobs is the full list of active cron jobs as the watchdog classified them:
 -- [{"jobname": text, "reason": 'failed' | 'overdue' | 'unsupported-schedule' | null}],
--- null meaning healthy (the watchdog maps http-failed to null; it stays out of
--- this table). In one call it records jobs not seen before (first_seen_at =
+-- the job's lasting condition, null when it has none. HTTP failures are not a
+-- lasting condition: the watchdog reports them directly and they stay out of
+-- this table. In one call it records jobs not seen before (first_seen_at =
 -- now(), the start of their grace), deletes rows of jobs missing from the list,
 -- and returns only what the watchdog must act on, ordered by jobname:
 --   'report' with the reason: a new or changed reason, or the same reason 24
