@@ -2,4 +2,5 @@ bun scripts/dev/review-local.ts --pre-push
 # Git exports GIT_DIR and friends to its hooks (githooks(5)). A test that runs
 # git in a scratch repository would act on this repository instead (#775).
 unset $(git rev-parse --local-env-vars)
-bun test
+# The full suite waits for the shared heavy run lock (#835, docs/worktrees.md).
+bun scripts/dev/heavy-lock.ts run pre-push bun test
