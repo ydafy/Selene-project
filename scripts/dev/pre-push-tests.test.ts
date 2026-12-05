@@ -1,3 +1,4 @@
+// source-text: the affected-mode fixtures write a scratch test that names readFileSync, so the detector sees its text; this file reads no source.
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
   chmodSync,
