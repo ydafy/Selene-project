@@ -180,20 +180,6 @@ describe('mapConfirmationRpcResult', () => {
     ).toThrow(new ApiError(409, 'SHIPMENT_CANCELLATION_OPERATION_ACTIVE'));
   });
 
-  it('no longer maps the removed wallet error code to a conflict', () => {
-    expect(() =>
-      mapConfirmationRpcResult(
-        {
-          success: false,
-          error: 'SELLER_WALLET_NOT_FOUND',
-          completion_source: null,
-          idempotent: false,
-        },
-        shipmentId,
-      ),
-    ).toThrow(new ApiError(500, 'INTERNAL_ERROR'));
-  });
-
   it('fails closed for malformed or unexpected RPC output', () => {
     expect(() => mapConfirmationRpcResult(null, shipmentId)).toThrow(
       new ApiError(500, 'INTERNAL_ERROR'),
