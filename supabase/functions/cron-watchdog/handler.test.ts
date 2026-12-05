@@ -827,6 +827,19 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     expect(ctx.markCalls).toEqual([]);
   });
 
+  it('keeps the lasting reason of a job that also has a recent HTTP failure', async () => {
+    const ctx = setup({
+      data: [{ ...httpFailed('weekly'), schedule: '0 9 * * 1' }],
+      error: null,
+    });
+    await ctx.handler(authorized());
+
+    expect(ctx.syncCalls).toEqual([
+      [{ jobname: 'weekly', reason: 'unsupported-schedule' }],
+    ]);
+    expect(ctx.infos).toEqual([]);
+  });
+
   it('leaves every copy of a duplicated jobname out of the sync and reports it once', async () => {
     const ctx = setup({
       data: [failed('dup'), healthyRow('dup'), failed('solo')],

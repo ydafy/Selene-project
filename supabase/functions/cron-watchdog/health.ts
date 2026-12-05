@@ -81,6 +81,30 @@ const intervalMinutes = (schedule: string): number | null => {
 export const isSupportedSchedule = (schedule: string): boolean =>
   intervalMinutes(schedule) !== null;
 
+/**
+ * The lasting condition of a job, ignoring HTTP failures: 'failed',
+ * 'unsupported-schedule', 'overdue', or null. A recent HTTP failure does not
+ * end a lasting condition (#620).
+ */
+export const lastingCondition = (
+  row: CronHealthRow,
+  now: Date,
+): 'failed' | 'unsupported-schedule' | 'overdue' | null => {
+  if (row.last_status === 'failed') return 'failed';
+
+  const interval = intervalMinutes(row.schedule);
+  if (interval === null) return 'unsupported-schedule';
+
+  const thresholdMs = (2 * interval + GRACE_MINUTES) * MINUTE_MS;
+  // A job that never ran gets the same threshold from when the watchdog first
+  // saw it, and none while it has not seen it yet (#620).
+  const since = row.last_start ?? row.first_seen_at;
+  if (!since) return null;
+  return now.getTime() - new Date(since).getTime() > thresholdMs
+    ? 'overdue'
+    : null;
+};
+
 const classify = (row: CronHealthRow, now: Date): CronUnhealthyJob | null => {
   const { jobname } = row;
   if (row.last_status === 'failed') return { jobname, reason: 'failed' };
@@ -98,17 +122,8 @@ const classify = (row: CronHealthRow, now: Date): CronUnhealthyJob | null => {
     };
   }
 
-  const interval = intervalMinutes(row.schedule);
-  if (interval === null) return { jobname, reason: 'unsupported-schedule' };
-
-  const thresholdMs = (2 * interval + GRACE_MINUTES) * MINUTE_MS;
-  // A job that never ran gets the same threshold from when the watchdog first
-  // saw it, and none while it has not seen it yet (#620).
-  const since = row.last_start ?? row.first_seen_at;
-  if (!since) return null;
-  return now.getTime() - new Date(since).getTime() > thresholdMs
-    ? { jobname, reason: 'overdue' }
-    : null;
+  const reason = lastingCondition(row, now);
+  return reason ? { jobname, reason } : null;
 };
 
 /**

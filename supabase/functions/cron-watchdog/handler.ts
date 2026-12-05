@@ -9,6 +9,7 @@ import {
 } from '../_shared/auth/cron-auth.ts';
 import {
   evaluateCronHealth,
+  lastingCondition,
   type CronHealthRow,
   type CronUnhealthyJob,
   type CronUnhealthyReason,
@@ -251,6 +252,7 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
   const reportCronHealth = async (
     rows: CronHealthRow[],
     unhealthy: CronUnhealthyJob[],
+    now: Date,
   ): Promise<void> => {
     const activeNames = rows.filter((row) => row.active).map((r) => r.jobname);
     const counts = new Map<string, number>();
@@ -278,8 +280,12 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
     }
 
     const lasting = unhealthy.filter((job) => job.reason !== 'http-failed');
+    // From each row, not from `unhealthy`: a recent HTTP failure hides a
+    // lasting condition there, and must not read as a recovery.
     const lastingByName = new Map(
-      lasting.map((job) => [job.jobname, job.reason as CronLastingReason]),
+      rows
+        .filter((row) => row.active)
+        .map((row) => [row.jobname, lastingCondition(row, now)]),
     );
     const watchJobs: CronWatchJob[] = [...counts.keys()]
       .filter((name) => counts.get(name) === 1)
@@ -359,8 +365,9 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
       throw new Error('CRON_HEALTH_RPC_FAILED');
     }
 
-    const unhealthy = evaluateCronHealth(data, deps.now());
-    await reportCronHealth(data, unhealthy);
+    const now = deps.now();
+    const unhealthy = evaluateCronHealth(data, now);
+    await reportCronHealth(data, unhealthy, now);
     const opsFailures = await drainOpsFailures();
     // The response lists only names, reasons, counts and codes, never error text.
     return json(
