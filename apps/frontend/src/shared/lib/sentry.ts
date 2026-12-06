@@ -86,3 +86,6 @@ export const initSentry = (): boolean =>
     dsn: process.env.EXPO_PUBLIC_SENTRY_DSN,
     environment: process.env.EXPO_PUBLIC_SENTRY_ENVIRONMENT,
   });
+
+/** Reports the error and returns its Sentry event id; null when Sentry is off or fails. */
+export const captureError = reporting.captureError;

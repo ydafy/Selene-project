@@ -1,18 +1,20 @@
 /**
- * @file app/error.tsx
- * Versión 1.1: Auditada. Incluye trazabilidad real y i18n.
+ * Root error boundary, exported as `ErrorBoundary` from `src/app/_layout.tsx`.
+ * It replaces the root layout, so it brings its own theme providers. Reports the
+ * error to Sentry and shows the Sentry event id as REPORT_ID only when Sentry
+ * returned one (no reporting in development or local builds, so no id).
  */
-
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ErrorBoundaryProps } from 'expo-router';
+import type { ErrorBoundaryProps } from 'expo-router';
 import Animated, { withSpring } from 'react-native-reanimated';
+import { ThemeProvider, useTheme } from '@shopify/restyle';
+import { PaperProvider } from 'react-native-paper';
 import { Box, Text } from '@/shared/ui/base';
 import { PrimaryButton } from '@/shared/ui/button/primary-button';
 import { getSharedStyles } from '@/shared/theme/shared-styles';
-import { useTheme } from '@shopify/restyle';
-import { Theme } from '@/shared/theme';
-import { supabase } from '@/shared/lib/supabase';
+import { paperTheme, theme as appTheme, type Theme } from '@/shared/theme';
+import { captureError } from '@/shared/lib/sentry';
 
 // Mount entrance: scale 0.9 -> 1 with a fade, driven by a spring.
 const contentEntering = () => {
@@ -26,38 +28,24 @@ const contentEntering = () => {
   };
 };
 
-export default function GlobalErrorBoundary({
-  error,
-  retry,
-}: ErrorBoundaryProps) {
+export function GlobalErrorBoundary(props: ErrorBoundaryProps) {
+  return (
+    <ThemeProvider theme={appTheme}>
+      <PaperProvider theme={paperTheme}>
+        <GlobalErrorContent {...props} />
+      </PaperProvider>
+    </ThemeProvider>
+  );
+}
+
+function GlobalErrorContent({ error, retry }: ErrorBoundaryProps) {
   const { t } = useTranslation('common');
   const theme = useTheme<Theme>();
   const styles = getSharedStyles(theme);
   const [reportId, setReportId] = useState<string | null>(null);
 
   useEffect(() => {
-    const logError = async () => {
-      try {
-        const { data, error: insertError } = await supabase
-          .from('system_logs')
-          .insert({
-            message: error?.message ?? 'Unknown error',
-            stack_trace: error?.stack ?? null,
-            level: 'ERROR',
-          })
-          .select();
-
-        if (insertError) {
-          if (__DEV__) console.error('Supabase insert error:', insertError);
-        } else {
-          if (data?.[0]) setReportId(data[0].id.slice(0, 8).toUpperCase());
-        }
-      } catch (e) {
-        if (__DEV__) console.error('logError fatal:', e);
-      }
-    };
-
-    logError();
+    setReportId(captureError(error));
   }, [error]);
 
   return (
@@ -126,7 +114,7 @@ export default function GlobalErrorBoundary({
         {reportId && (
           <Box marginTop="xl" opacity={0.3}>
             <Text style={[styles.monoText, { fontSize: 7 }]}>
-              REPORT_ID: {reportId}
+              {t('globalError.reportId', { id: reportId })}
             </Text>
           </Box>
         )}

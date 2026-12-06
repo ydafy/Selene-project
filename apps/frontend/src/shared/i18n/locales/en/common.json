@@ -76,7 +76,8 @@
     "systemAnomaly": "SYSTEM_ANOMALY_DETECTED",
     "title": "Kernel Failure",
     "message": "Selene has stopped a process to protect the integrity of your data. The technical report has been sent to the NetRunners.",
-    "retryButton": "REBOOT SYSTEM"
+    "retryButton": "REBOOT SYSTEM",
+    "reportId": "REPORT_ID: {{id}}"
   },
 
   "imageViewer": {

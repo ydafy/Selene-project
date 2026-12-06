@@ -51,6 +51,7 @@ import { pushRegistrar } from '@/features/notifications/lib/push-registration';
 
 import { SystemGuard } from '@/shared/ui/feedback/system-guard';
 import { initSentry } from '@/shared/lib/sentry';
+import { GlobalErrorBoundary } from '@/shared/ui/feedback/global-error-boundary';
 
 // --- 1. BOOTSTRAP (Configuración Global Permanente - FUERA DEL COMPONENTE) ---
 SplashScreen.preventAutoHideAsync();
@@ -228,6 +229,9 @@ function RootLayout() {
 }
 
 export default Sentry.wrap(RootLayout);
+
+// Expo Router renders a route's named `ErrorBoundary` export when the route throws.
+export { GlobalErrorBoundary as ErrorBoundary };
 
 function RootStack() {
   return (
