@@ -7,7 +7,7 @@
 -- undetermined destination stay in the admin queue.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(44);
+select plan(43);
 \ir ../fixtures/money.psql
 
 -- A completed shipment: completed p_ago ago with 1000 cents of label, which the
@@ -180,9 +180,6 @@ select is(
    where f.source = 'fn_notify_held_payouts' and f.context ->> 'shipment_id' = pg_temp.mu(126)::text),
   '23514|' || jsonb_build_object('shipment_id', pg_temp.mu(126), 'stage', 0)::text || '|true',
   'the failed notice records one ops failure with its SQLSTATE, the shipment, the stage and the message');
-select is(
-  (select count(*) from public.system_logs where metadata ->> 'shipment_id' = pg_temp.mu(126)::text),
-  0::bigint, 'the failed notice writes no system_logs row');
 
 -- 6. Push policy, grants and the cron job --------------------------------
 select is(

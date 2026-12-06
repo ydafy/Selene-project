@@ -6,7 +6,7 @@
 -- scans the migration files and seed.sql for the same secret patterns.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(32);
+select plan(33);
 
 -- Same patterns as scripts/guards/migration-secrets.ts: a JWT, Stripe secret,
 -- restricted and webhook keys, and a Supabase secret key.
@@ -51,6 +51,10 @@ select is_empty(
 select is_empty(
   $$select srvname from pg_foreign_server where srvname = 'stripe_server'$$,
   'the stripe_server foreign server is gone');
+
+-- Legacy error log (#641): errors go to Sentry and internal.ops_failures -----
+
+select hasnt_table('public', 'system_logs', 'system_logs is gone');
 
 -- Legacy wallet ----------------------------------------------------------------
 

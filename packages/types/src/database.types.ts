@@ -3290,37 +3290,6 @@ export type Database = {
           },
         ];
       };
-      system_logs: {
-        Row: {
-          created_at: string | null;
-          id: string;
-          level: string | null;
-          message: string;
-          metadata: Json | null;
-          stack_trace: string | null;
-          user_id: string | null;
-        };
-        ComputedFields: never;
-        Insert: {
-          created_at?: string | null;
-          id?: string;
-          level?: string | null;
-          message: string;
-          metadata?: Json | null;
-          stack_trace?: string | null;
-          user_id?: string | null;
-        };
-        Update: {
-          created_at?: string | null;
-          id?: string;
-          level?: string | null;
-          message?: string;
-          metadata?: Json | null;
-          stack_trace?: string | null;
-          user_id?: string | null;
-        };
-        Relationships: [];
-      };
       system_settings: {
         Row: {
           checkout_recovery_enabled: boolean;

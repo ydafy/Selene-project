@@ -9,7 +9,7 @@
 -- a skipped one gets nothing.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(14);
+select plan(13);
 \ir ../fixtures/money.psql
 
 -- Users: 15001 seller, 15002 buyer.
@@ -146,10 +146,6 @@ select is(
   (select (c.total_errors - b.errors)::text || ':' || (c.total_processed - b.processed)::text
    from return_cron c, pg_temp.cron_baseline b),
   '2:0', 'return cron: returns the picked disputes as errors and none as processed');
-select is(
-  (select count(*) from public.system_logs l
-   where l.message like 'Cron return-delivery-timeout%' and l.created_at = now()),
-  0::bigint, 'return cron: writes no system_logs summary; cron.job_run_details records the run');
 
 select * from finish();
 rollback;

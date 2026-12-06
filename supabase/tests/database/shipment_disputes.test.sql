@@ -220,13 +220,11 @@ select is(
 -- 3. _as_admin resolution: the actor rule ---------------------------------------------
 -- success:error_message, or the raised error; then whether dispute 9421
 -- changed; then the errors of the internal.ops_failures rows the call wrote for
--- it (S6d: no system_logs row).
+-- it (S6d).
 create function pg_temp.t9_resolve(p_to text, p_actor uuid) returns text language plpgsql as $$
 declare
   v_before text := (select d::text from public.disputes d where d.id = pg_temp.mu(9421));
   v_last bigint := (select coalesce(max(f.id), 0) from internal.ops_failures f);
-  v_system_logs bigint := (select count(*) from public.system_logs l
-    where l.metadata ->> 'dispute_id' = pg_temp.mu(9421)::text);
   v_result text;
 begin
   begin
@@ -244,10 +242,7 @@ begin
     then 'unchanged' else 'changed' end
     || '|' || coalesce((select 'log ' || string_agg(f.source || ':' || f.code || ':' || (f.context ->> 'error'), ',' order by f.id)
                         from internal.ops_failures f
-                        where f.id > v_last and f.context ->> 'dispute_id' = pg_temp.mu(9421)::text), 'no log')
-    || case when (select count(*) from public.system_logs l
-                  where l.metadata ->> 'dispute_id' = pg_temp.mu(9421)::text) = v_system_logs
-            then '' else '|system_logs' end;
+                        where f.id > v_last and f.context ->> 'dispute_id' = pg_temp.mu(9421)::text), 'no log');
 end $$;
 
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);

@@ -60,8 +60,7 @@ select results_eq(
       ('authenticated', 'reviews', 'SELECT'),
       ('authenticated', 'seller_trust_stats', 'SELECT'),
       ('authenticated', 'shipment_tracking_events', 'SELECT'),
-      ('authenticated', 'shipments', 'SELECT'),
-      ('authenticated', 'system_logs', 'INSERT')
+      ('authenticated', 'shipments', 'SELECT')
     ) as m(role_name, rel, privilege)
     order by 1, 2, 3$$,
   'anon and authenticated hold exactly the client grant matrix on public relations and sequences');

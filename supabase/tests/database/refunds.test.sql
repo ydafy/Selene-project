@@ -1,13 +1,13 @@
 -- Dispute refunds (#276 T2): the non-Connect order and refund functions are
 -- gone; fn_record_dispute_refund is service-role only, locks the shipment
 -- before the dispute, refuses in a fixed order without writing, and records a
--- Stripe refund on the shipment and the dispute (its notes keep the refund id;
--- no system_logs row repeats it); the two dispute crons leave a dispute whose
+-- Stripe refund on the shipment and the dispute (its notes keep the refund
+-- id); the two dispute crons leave a dispute whose
 -- shipment has no Stripe payment intent alone and record it in
 -- internal.ops_failures for manual intervention.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(37);
+select plan(36);
 \ir ../fixtures/money.psql
 
 -- Users: 7001 seller, 7002 buyer.
@@ -125,10 +125,7 @@ where id in (select pg_temp.mu(n) from generate_series(7301, 7309) n);
 create table pg_temp.sig (n integer primary key, v text);
 insert into pg_temp.sig select n, pg_temp.refund_sig(n) from generate_series(7301, 7309) n;
 create table pg_temp.before_writes as
-select (select count(*) from public.system_logs
-        where metadata->>'dispute_id' in (select pg_temp.mu(n)::text from generate_series(7300, 7309) n)
-           or metadata->>'shipment_id' in (select pg_temp.mu(n)::text from generate_series(7101, 7109) n)) as logs,
-       (select count(*) from public.notifications where user_id in (pg_temp.mu(7001), pg_temp.mu(7002))) as notices;
+select (select count(*) from public.notifications where user_id in (pg_temp.mu(7001), pg_temp.mu(7002))) as notices;
 
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 create table pg_temp.xmax_before as
@@ -162,12 +159,9 @@ select is(
   (select count(*) from pg_temp.sig where v is distinct from pg_temp.refund_sig(n)),
   0::bigint, 'record: every refusal and the replay leave the shipment and the dispute unchanged');
 select is(
-  (select (select count(*) from public.system_logs
-           where metadata->>'dispute_id' in (select pg_temp.mu(n)::text from generate_series(7300, 7309) n)
-              or metadata->>'shipment_id' in (select pg_temp.mu(n)::text from generate_series(7101, 7109) n))
-          || ':' || (select count(*) from public.notifications where user_id in (pg_temp.mu(7001), pg_temp.mu(7002)))),
-  (select logs || ':' || notices from pg_temp.before_writes),
-  'record: every refusal and the replay write no log and no notice');
+  (select count(*) from public.notifications where user_id in (pg_temp.mu(7001), pg_temp.mu(7002))),
+  (select notices from pg_temp.before_writes),
+  'record: every refusal and the replay write no notice');
 
 -- Lock order: the shipment row is locked before the shipment checks, the
 -- dispute row only after them.
@@ -207,20 +201,14 @@ select is(
   (select d.admin_notes from public.disputes d where d.id = pg_temp.mu(7311)),
   E'Prior note\n[SYSTEM]: Reembolso Stripe unknown registrado.',
   'record: earlier notes are kept and a missing refund id is written as unknown');
-select is(
-  (select count(*) from public.system_logs l
-   where l.metadata->>'dispute_id' in (pg_temp.mu(7310)::text, pg_temp.mu(7311)::text)
-      or l.metadata->>'shipment_id' in (pg_temp.mu(7110)::text, pg_temp.mu(7111)::text)),
-  0::bigint, 'record: a recorded refund writes no system_logs row; the dispute notes hold the refund id');
 
 create table pg_temp.recorded as select pg_temp.refund_sig(7310) as v;
 set local role service_role;
 select is(pg_temp.record(7310, 're_test_again'), 'true:ALREADY_RECORDED', 'record: a second call is ALREADY_RECORDED');
 reset role;
 select is(
-  pg_temp.refund_sig(7310) || ':' || (select count(*) from public.system_logs
-                                        where metadata->>'dispute_id' = pg_temp.mu(7310)::text),
-  (select v from pg_temp.recorded) || ':0', 'record: a second call changes nothing and logs nothing');
+  pg_temp.refund_sig(7310),
+  (select v from pg_temp.recorded), 'record: a second call changes nothing');
 
 -- 6. Dispute crons: a shipment without a Stripe payment intent -----------------------
 -- Keep the disputes above out of the crons' selection.
