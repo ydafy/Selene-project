@@ -19,6 +19,7 @@
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@react-native-vector-icons/material-design-icons": "^14.0.0",
     "@selene/types": "workspace:*",
+    "@sentry/react-native": "~8.28.1",
     "@shopify/flash-list": "2.3.2",
     "@shopify/restyle": "^2.4.5",
     "@stripe/stripe-react-native": "0.81.0",

@@ -19,6 +19,7 @@ import { ThemeProvider as NavThemeProvider } from 'expo-router/react-navigation'
 import { Platform, AppState, Animated, StyleSheet } from 'react-native';
 import { onlineManager, focusManager } from '@tanstack/react-query';
 import NetInfo from '@react-native-community/netinfo';
+import * as Sentry from '@sentry/react-native';
 
 // Configuración y Temas
 import { toastConfig } from '@/shared/ui/feedback/toast-config';
@@ -49,9 +50,13 @@ import { useReviewStore } from '@/features/orders/store/use-review-store';
 import { pushRegistrar } from '@/features/notifications/lib/push-registration';
 
 import { SystemGuard } from '@/shared/ui/feedback/system-guard';
+import { initSentry } from '@/shared/lib/sentry';
 
 // --- 1. BOOTSTRAP (Configuración Global Permanente - FUERA DEL COMPONENTE) ---
 SplashScreen.preventAutoHideAsync();
+
+// Crash reporting: on only in staging and production builds with a DSN (shared/lib/sentry.ts).
+initSentry();
 
 // A. Configuración de Red: Se hace una sola vez al cargar el archivo
 onlineManager.setEventListener((setOnline) => {
@@ -153,7 +158,7 @@ function AnimatedSplashOverlay({
 }
 
 // --- 3. COMPONENTE PRINCIPAL ---
-export default function RootLayout() {
+function RootLayout() {
   const [splashFinished, setSplashFinished] = useState(false);
   const [fontsLoaded, fontError] = useFonts({
     'Montserrat-Regular': require('@/assets/fonts/Montserrat-Regular.ttf'),
@@ -221,6 +226,8 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+export default Sentry.wrap(RootLayout);
 
 function RootStack() {
   return (
