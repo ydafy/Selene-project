@@ -194,18 +194,22 @@ test.afterAll(async () => {
 // The operation's newest refund record (public.refunds, recorded last, #648), as JSON.
 const newestRefund = `(SELECT to_jsonb(r) FROM public.refunds r WHERE r.cancellation_operation_id = o.shipment_id
     ORDER BY r.recorded_seq DESC LIMIT 1) AS refund`;
+// The operation with its late carrier activity record (#648).
+const withLateActivity = `FROM public.shipment_cancellation_operations o
+       LEFT JOIN public.shipment_late_carrier_activities a ON a.shipment_id = o.shipment_id`;
 
 test('admin sees carrier activity after the refund started and marks it reviewed without changing the cancellation', async ({
   page,
 }) => {
   const operationsBefore = ownerQuery<Record<string, unknown>>(
     stack,
-    `SELECT o.source, ${newestRefund}, o.external_started_at, o.late_carrier_activity_at, o.late_carrier_activity_event_type
-       FROM public.shipment_cancellation_operations o WHERE o.shipment_id = ${sqlText(shipmentId)}`,
+    `SELECT o.source, ${newestRefund}, o.external_started_at, a.first_activity_at, a.event_type
+       ${withLateActivity} WHERE o.shipment_id = ${sqlText(shipmentId)}`,
   );
   expect(operationsBefore).toHaveLength(1);
   const [operationBefore] = operationsBefore;
-  expect(operationBefore.late_carrier_activity_event_type).toBe('in_transit');
+  expect(operationBefore.first_activity_at).not.toBeNull();
+  expect(operationBefore.event_type).toBe('in_transit');
   expect(operationBefore.refund).toMatchObject({
     stripe_refund_id: 're_e2e_late_activity',
     status: 'pending',
@@ -252,46 +256,22 @@ test('admin sees carrier activity after the refund started and marks it reviewed
 
   const operations = ownerQuery<Record<string, unknown>>(
     stack,
-    `SELECT o.source, ${newestRefund}, o.external_started_at, o.late_carrier_activity_at, o.late_carrier_activity_event_type,
-            o.late_carrier_activity_acknowledged_at, o.late_carrier_activity_acknowledged_by, o.late_carrier_activity_acknowledged_note
-       FROM public.shipment_cancellation_operations o WHERE o.shipment_id = ${sqlText(shipmentId)}`,
+    `SELECT o.source, ${newestRefund}, o.external_started_at, a.first_activity_at, a.event_type,
+            a.acknowledged_at, a.acknowledged_by, a.acknowledged_note
+       ${withLateActivity} WHERE o.shipment_id = ${sqlText(shipmentId)}`,
   );
   expect(operations).toHaveLength(1);
   const [operation] = operations;
-  expect(operation.late_carrier_activity_acknowledged_by).toBe(adminId);
-  expect(operation.late_carrier_activity_acknowledged_note).toBe(note);
-  expect(operation.late_carrier_activity_acknowledged_at).not.toBeNull();
+  expect(operation.acknowledged_by).toBe(adminId);
+  expect(operation.acknowledged_note).toBe(note);
+  expect(operation.acknowledged_at).not.toBeNull();
   // Only the acknowledgement columns changed: the refund and the recorded activity are as they were.
-  const {
-    late_carrier_activity_acknowledged_at,
-    late_carrier_activity_acknowledged_by,
-    late_carrier_activity_acknowledged_note,
-    ...unchanged
-  } = operation;
-  void late_carrier_activity_acknowledged_at;
-  void late_carrier_activity_acknowledged_by;
-  void late_carrier_activity_acknowledged_note;
+  const { acknowledged_at, acknowledged_by, acknowledged_note, ...unchanged } =
+    operation;
+  void acknowledged_at;
+  void acknowledged_by;
+  void acknowledged_note;
   expect(unchanged).toEqual(operationBefore);
-  // While both copies exist (#648), the late activity row holds the same values.
-  const activities = ownerQuery<Record<string, unknown>>(
-    stack,
-    `SELECT a.first_activity_at = o.late_carrier_activity_at AS same_at,
-            a.event_type = o.late_carrier_activity_event_type AS same_type,
-            a.acknowledged_at = o.late_carrier_activity_acknowledged_at AS same_ack_at,
-            a.acknowledged_by, a.acknowledged_note
-       FROM public.shipment_late_carrier_activities a
-       JOIN public.shipment_cancellation_operations o ON o.shipment_id = a.shipment_id
-      WHERE a.shipment_id = ${sqlText(shipmentId)}`,
-  );
-  expect(activities).toEqual([
-    {
-      same_at: true,
-      same_type: true,
-      same_ack_at: true,
-      acknowledged_by: adminId,
-      acknowledged_note: note,
-    },
-  ]);
 
   const shipment = await ok(
     db.from('shipments').select('status').eq('id', shipmentId).single(),

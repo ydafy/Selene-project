@@ -98,9 +98,8 @@ async function claim(tx: Tx, source: Source = 'seller') {
   assert.equal(claimed.status, 'claimed');
 }
 
-// The refund, escalation and resolution records each state needs (#648 P18), written as the
-// writers write them beside the columns; records only move forward. The review record is still
-// copied from the operation's review columns (#648 P21).
+// The refund, escalation, resolution and review records each state needs (#648 P18, P21),
+// written as the writers write them beside the columns; records only move forward.
 const records = {
   refund: (status: string, at = 'now()', reason: string | null = null) =>
     `INSERT INTO public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
@@ -115,22 +114,13 @@ const records = {
     `INSERT INTO public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
      SELECT '${ids.shipment}', (SELECT r.id FROM public.refunds r WHERE r.cancellation_operation_id = '${ids.shipment}'
        ORDER BY r.recorded_seq DESC LIMIT 1), '${reference}', '${ids.admin}'`,
+  review: (reason: string) =>
+    `INSERT INTO public.shipment_cancellation_reviews (shipment_id, reason) VALUES ('${ids.shipment}', '${reason}')`,
+  reviewResolution: (resolution: string, note: string) =>
+    `UPDATE public.shipment_cancellation_reviews SET resolution = '${resolution}', resolved_at = clock_timestamp(),
+       resolved_by = '${ids.admin}', resolution_note = '${note}'
+     WHERE shipment_id = '${ids.shipment}' AND resolution IS NULL`,
 };
-
-const reviewCopies = [
-  `INSERT INTO public.shipment_cancellation_reviews (shipment_id, reason, required_at, resolution, resolved_at,
-     resolved_by, resolution_note)
-   SELECT o.shipment_id, o.review_reason, o.review_required_at, o.review_resolution, o.review_resolved_at,
-     o.review_resolved_by, o.review_resolution_note
-   FROM public.shipment_cancellation_operations o
-   WHERE o.shipment_id = '${ids.shipment}' AND o.review_required_at IS NOT NULL
-     AND NOT EXISTS (SELECT 1 FROM public.shipment_cancellation_reviews rv WHERE rv.shipment_id = o.shipment_id)`,
-  `UPDATE public.shipment_cancellation_reviews rv SET resolution = o.review_resolution,
-     resolved_at = o.review_resolved_at, resolved_by = o.review_resolved_by, resolution_note = o.review_resolution_note
-   FROM public.shipment_cancellation_operations o
-   WHERE o.shipment_id = '${ids.shipment}' AND rv.shipment_id = o.shipment_id
-     AND rv.resolution IS NULL AND o.review_resolution IS NOT NULL`,
-];
 
 /** Direct row edits put the operation into each state the cancellation RPCs can leave it in,
  * in the columns and in the records, as the writers write both. */
@@ -139,8 +129,7 @@ async function set(tx: Tx, assignments: string, ...recordWrites: string[]) {
     await tx.unsafe(
       `UPDATE public.shipment_cancellation_operations SET ${assignments} WHERE shipment_id = '${ids.shipment}'`,
     );
-    for (const statement of [...recordWrites, ...reviewCopies])
-      await tx.unsafe(statement);
+    for (const statement of recordWrites) await tx.unsafe(statement);
   });
 }
 
@@ -263,6 +252,8 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         `refund_id = NULL, refund_status = NULL, refund_status_updated_at = NULL,
         review_reason = 'carrier_refused', review_required_at = now(), review_resolution = 'refund_approved',
         review_resolved_at = now(), review_resolved_by = '${ids.admin}', review_resolution_note = 'approved'`,
+        records.review('carrier_refused'),
+        records.reviewResolution('refund_approved', 'approved'),
       );
       assert.equal(await stateFor(tx), 'processing');
     },
@@ -318,12 +309,14 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         tx,
         `recovery_escalated_at = NULL, recovery_escalation_reason = NULL,
         review_reason = 'tracking_unknown', review_required_at = now()`,
+        records.review('tracking_unknown'),
       );
       assert.equal(await stateFor(tx), 'delayed');
       await set(
         tx,
         `review_resolution = 'closed_no_refund', review_resolved_at = now(),
         review_resolved_by = '${ids.admin}', review_resolution_note = 'no refund'`,
+        records.reviewResolution('closed_no_refund', 'no refund'),
       );
       assert.equal(await stateFor(tx), 'delayed');
     },

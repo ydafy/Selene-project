@@ -193,12 +193,15 @@ async function operation(tx: Tx, shipmentId: string) {
   const [row] = await asOwnerFor(
     tx,
     () =>
-      // refund_status is the operation's newest refund record (#648).
+      // refund_status is the operation's newest refund record, and the late
+      // activity comes from its shipment_late_carrier_activities record (#648).
       tx`SELECT o.source, o.external_started_at,
         (SELECT r.status::text FROM public.refunds r WHERE r.cancellation_operation_id = o.shipment_id
           ORDER BY r.recorded_seq DESC LIMIT 1) AS refund_status,
-        o.late_carrier_activity_at, o.late_carrier_activity_event_type
-        FROM public.shipment_cancellation_operations o WHERE o.shipment_id = ${shipmentId}`,
+        a.first_activity_at AS late_first_activity_at, a.event_type AS late_event_type
+        FROM public.shipment_cancellation_operations o
+        LEFT JOIN public.shipment_late_carrier_activities a ON a.shipment_id = o.shipment_id
+        WHERE o.shipment_id = ${shipmentId}`,
   );
   return row;
 }
@@ -221,15 +224,20 @@ async function acknowledge(
   return result;
 }
 
-// Everything on the operation except the three acknowledgement columns, as JSON.
+// Everything on the operation and its late activity record except the
+// acknowledgement columns, as JSON. The operation still carries its own copy of
+// those columns until the writer stops writing them (#648).
 async function operationWithoutAcknowledgement(tx: Tx, shipmentId: string) {
   const [row] = await asOwnerFor(
     tx,
     () => tx`SELECT to_jsonb(o) - 'late_carrier_activity_acknowledged_at'
-      - 'late_carrier_activity_acknowledged_by' - 'late_carrier_activity_acknowledged_note' AS op
-    FROM public.shipment_cancellation_operations o WHERE shipment_id = ${shipmentId}`,
+      - 'late_carrier_activity_acknowledged_by' - 'late_carrier_activity_acknowledged_note' AS op,
+      to_jsonb(a) - 'acknowledged_at' - 'acknowledged_by' - 'acknowledged_note' AS late
+    FROM public.shipment_cancellation_operations o
+    LEFT JOIN public.shipment_late_carrier_activities a ON a.shipment_id = o.shipment_id
+    WHERE o.shipment_id = ${shipmentId}`,
   );
-  return row.op;
+  return row;
 }
 
 async function withLateActivity(tx: Tx) {
@@ -285,8 +293,8 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         await tx`SELECT count(*)::int AS n FROM public.shipment_tracking_events WHERE shipment_id = ${ids.preparing}`;
       assert.equal(n, 1);
       const op = await operation(tx, ids.preparing);
-      assert.notEqual(op.late_carrier_activity_at, null);
-      assert.equal(op.late_carrier_activity_event_type, 'in_transit');
+      assert.notEqual(op.late_first_activity_at, null);
+      assert.equal(op.late_event_type, 'in_transit');
     },
   ],
   [
@@ -313,7 +321,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       assert.equal((await shipment(tx, ids.preparing)).delivered_at, null);
       // Only the first scan is recorded; a repeat changes nothing.
       const op = await operation(tx, ids.preparing);
-      assert.equal(op.late_carrier_activity_event_type, 'in_transit');
+      assert.equal(op.late_event_type, 'in_transit');
     },
   ],
   [
@@ -477,7 +485,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       const op = await operation(tx, ids.preparing);
       assert.equal(op.external_started_at, null);
       // A scan before the refund started is a normal status change, not late activity.
-      assert.equal(op.late_carrier_activity_at, null);
+      assert.equal(op.late_first_activity_at, null);
     },
   ],
   [
@@ -553,7 +561,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       }
       assert.equal((await shipment(tx, ids.preparing)).status, 'preparing');
       assert.equal(
-        (await operation(tx, ids.preparing)).late_carrier_activity_at,
+        (await operation(tx, ids.preparing)).late_first_activity_at,
         null,
       );
     },
@@ -668,7 +676,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     },
   ],
   [
-    'a tracking event without a status transition after the refund started leaves late_carrier_activity_at NULL',
+    'a tracking event without a status transition after the refund started records no late carrier activity',
     async (tx) => {
       await startPreparingCancellation(tx, 'pending');
       const result = await track(
@@ -684,8 +692,8 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         await tx`SELECT count(*)::int AS n FROM public.shipment_tracking_events WHERE shipment_id = ${ids.preparing}`;
       assert.equal(n, 1);
       const op = await operation(tx, ids.preparing);
-      assert.equal(op.late_carrier_activity_at, null);
-      assert.equal(op.late_carrier_activity_event_type, null);
+      assert.equal(op.late_first_activity_at, null);
+      assert.equal(op.late_event_type, null);
       assert.equal((await shipment(tx, ids.preparing)).status, 'preparing');
     },
   ],
@@ -747,6 +755,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         tx,
         ids.preparing,
       );
+      assert.notEqual(operationBefore.late, null);
       const result = await acknowledge(
         tx,
         ids.preparing,
@@ -771,6 +780,18 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       assert.deepEqual(
         await operationWithoutAcknowledgement(tx, ids.preparing),
         operationBefore,
+      );
+      const [record] = await asOwnerFor(
+        tx,
+        () =>
+          tx`SELECT acknowledged_at, acknowledged_by, acknowledged_note
+            FROM public.shipment_late_carrier_activities WHERE shipment_id = ${ids.preparing}`,
+      );
+      assert.notEqual(record.acknowledged_at, null);
+      assert.equal(record.acknowledged_by, ids.admin);
+      assert.equal(
+        record.acknowledged_note,
+        'Seller shipped it anyway; called the buyer',
       );
       const [{ orders }] =
         await tx`SELECT count(*)::int AS orders FROM public.orders WHERE id = ${ids.order} AND status = 'paid'`;
@@ -851,7 +872,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       const [{ n }] = await asOwnerFor(
         tx,
         () =>
-          tx`SELECT count(*)::int AS n FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.preparing} AND late_carrier_activity_acknowledged_at IS NOT NULL`,
+          tx`SELECT count(*)::int AS n FROM public.shipment_late_carrier_activities WHERE shipment_id = ${ids.preparing} AND acknowledged_at IS NOT NULL`,
       );
       assert.equal(n, 0);
     },
