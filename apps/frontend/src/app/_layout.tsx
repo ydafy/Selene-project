@@ -5,6 +5,8 @@
  * Configura proveedores globales, inicializa servicios, maneja la Splash Animada y gestiona el estado del sistema.
  */
 
+// First import: starts Sentry before every other module loads (shared/lib/sentry-init.ts).
+import '@/shared/lib/sentry-init';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ThemeProvider } from '@shopify/restyle';
 import { PaperProvider } from 'react-native-paper';
@@ -19,6 +21,7 @@ import { ThemeProvider as NavThemeProvider } from 'expo-router/react-navigation'
 import { Platform, AppState, Animated, StyleSheet } from 'react-native';
 import { onlineManager, focusManager } from '@tanstack/react-query';
 import NetInfo from '@react-native-community/netinfo';
+import * as Sentry from '@sentry/react-native';
 
 // Configuración y Temas
 import { toastConfig } from '@/shared/ui/feedback/toast-config';
@@ -49,6 +52,7 @@ import { useReviewStore } from '@/features/orders/store/use-review-store';
 import { pushRegistrar } from '@/features/notifications/lib/push-registration';
 
 import { SystemGuard } from '@/shared/ui/feedback/system-guard';
+import { GlobalErrorBoundary } from '@/shared/ui/feedback/global-error-boundary';
 
 // --- 1. BOOTSTRAP (Configuración Global Permanente - FUERA DEL COMPONENTE) ---
 SplashScreen.preventAutoHideAsync();
@@ -153,7 +157,7 @@ function AnimatedSplashOverlay({
 }
 
 // --- 3. COMPONENTE PRINCIPAL ---
-export default function RootLayout() {
+function RootLayout() {
   const [splashFinished, setSplashFinished] = useState(false);
   const [fontsLoaded, fontError] = useFonts({
     'Montserrat-Regular': require('@/assets/fonts/Montserrat-Regular.ttf'),
@@ -221,6 +225,11 @@ export default function RootLayout() {
     </GestureHandlerRootView>
   );
 }
+
+export default Sentry.wrap(RootLayout);
+
+// Expo Router renders a route's named `ErrorBoundary` export when the route throws.
+export { GlobalErrorBoundary as ErrorBoundary };
 
 function RootStack() {
   return (

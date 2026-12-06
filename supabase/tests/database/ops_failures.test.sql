@@ -4,14 +4,14 @@
 -- and an ids-only context; no client role reaches it, and service_role may only
 -- read and delete it (cron-watchdog drains it, S6b). Each cron below records a
 -- forced failure there and still processes the other rows; the writers that
--- only repeated a fact stored elsewhere no longer write system_logs.
+-- only repeated a fact stored elsewhere write nothing.
 -- fn_cron_dispute_shipping_timeout and fn_complete_shipment_transfer are pinned
 -- in shipment_funds_release.test.sql, fn_notify_held_payouts in
 -- held_payout_notice.test.sql, fn_record_dispute_refund in refunds.test.sql and
 -- shipment_cancellation_refund_problems.test.sql.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(29);
+select plan(27);
 \ir ../fixtures/money.psql
 
 -- 1. The table ------------------------------------------------------------------
@@ -165,21 +165,13 @@ select is(
 select is(
   (select status::text from public.orders where id = pg_temp.mu(16211)),
   'dispute', 'dispute opened: the order still moves to dispute');
-select is(
-  (select count(*) from public.system_logs
-   where metadata ->> 'dispute_id' in (select pg_temp.mu(16300 + n)::text from generate_series(1, 13) n)),
-  0::bigint, 'dispute opened and the crons: no system_logs row names these disputes');
--- A seller who initiates the return label gets success and writes no log.
+-- A seller who initiates the return label gets success.
 select pg_temp.money_shipment(16221, 16121, 16001, 16002, 'delivered');
 select pg_temp.money_dispute(16321, 16121, 'waiting_return');
 select is(
   (select r.success::text || ':' || coalesce(r.error_message, '-')
-   from public.fn_seller_initiate_return_label(pg_temp.mu(16321), pg_temp.mu(16001)) r)
-  || '|' || (select count(*) from public.system_logs where metadata ->> 'dispute_id' = pg_temp.mu(16321)::text),
-  'true:-|0', 'return label initiated: success, and no system_logs row');
-select is(
-  (select count(*) from public.system_logs where created_at = now()),
-  0::bigint, 'nothing in this file wrote a system_logs row, the return cron summary included');
+   from public.fn_seller_initiate_return_label(pg_temp.mu(16321), pg_temp.mu(16001)) r),
+  'true:-', 'return label initiated: success');
 
 select * from finish();
 rollback;

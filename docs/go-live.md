@@ -288,6 +288,14 @@ The development project's cron jobs sent the anon JWT, or a service-role JWT for
 - iOS needs the Apple Developer Program. Register the device and run `bunx eas-cli build --profile development --platform ios`, accepting the push key prompt. The first iOS build also moves Stripe to Swift Package Manager (the Stripe plugin in `apps/frontend/app.json` sets `"disableSPM": true` until then) and checks the other iOS-only items in #217.
 - Check: a push sent by `dispatch-push` reaches a production build, and its ticket and receipt in `push_deliveries` are `ok`.
 
+### Crash reporting (Sentry)
+
+The app reports crashes and render errors to Sentry only from `preview` (environment `staging`) and `production` builds (`docs/observability.md`, "Only deployed projects report, each under its own environment"). `apps/frontend/eas.json` sets `EXPO_PUBLIC_SENTRY_ENVIRONMENT` per profile; the rest lives in the EAS environments, run in `apps/frontend`:
+
+- Staging: create the Sentry project `selene-mobile` (platform React Native, organization `selene-ze`). Set its DSN as `EXPO_PUBLIC_SENTRY_DSN` in the EAS `preview` environment (`bunx eas-cli@27 env:set --name EXPO_PUBLIC_SENTRY_DSN --visibility plaintext --environment preview`; a DSN is public; `@27` until #860 moves the `cli.version` range). EAS builds never read the local `.env`, so the `preview` environment also needs every `EXPO_PUBLIC_*` value the app reads, with `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` from staging; without them the app closes at launch. Create a Sentry organization auth token with the release scope and set it as `SENTRY_AUTH_TOKEN` (`--visibility sensitive`) in the `preview` and `production` environments; the `@sentry/react-native/expo` plugin uses it to upload source maps during the build. Never put the token in the repository.
+- Production: create a separate project (suggested `selene-mobile-prod`), for the same reason as the Edge Functions, and set its DSN in the EAS `production` environment. The plugin in `apps/frontend/app.json` names `selene-mobile`, so make the production build upload its source maps to the production project (`SENTRY_PROJECT` in the EAS `production` environment) and check on the first production build that its events show a readable stack trace. Connect its Issue Stream to the production issue rules ("12. Verification", Sentry step 2).
+- Check: a test crash from a `preview` build appears in Sentry with environment `staging`, a readable stack trace, and no user or request data; the error screen shows its event id as the report id.
+
 ## 12. Verification
 
 1. `get_advisors` security and performance: no new findings.

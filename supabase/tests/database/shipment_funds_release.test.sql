@@ -134,9 +134,8 @@ select throws_ok($$select pg_temp.release(2106)$$, 'P0001', 'TEST_RELEASE_FAILUR
 reset role;
 drop trigger t2_fail_release on public.shipments;
 select is(
-  (select count(*) from public.system_logs where metadata ->> 'shipment_id' = pg_temp.mu(2106)::text)
-  + (select count(*) from internal.ops_failures where context ->> 'shipment_id' = pg_temp.mu(2106)::text),
-  0::bigint, 'release: the error writes no system_logs row and no ops_failures row');
+  (select count(*) from internal.ops_failures where context ->> 'shipment_id' = pg_temp.mu(2106)::text),
+  0::bigint, 'release: the error writes no ops_failures row');
 select is(pg_temp.ship_sig(2106), (select v from pg_temp.sig where n = 2106), 'release: the failed release leaves the shipment unchanged');
 
 -- 3. fn_cron_dispute_shipping_timeout ------------------------------------------------
