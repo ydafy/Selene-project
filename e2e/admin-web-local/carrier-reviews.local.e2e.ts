@@ -162,22 +162,25 @@ test('admin sees the pending carrier review and closes it without refund against
 
   await expect(row).toHaveCount(0, { timeout: 30_000 });
 
-  const operations = ownerQuery<{
-    review_resolution: string | null;
-    review_resolved_by: string | null;
-    review_resolution_note: string | null;
-    review_resolved_at: string | null;
+  // The review record (#648); the shipment was marked for review once.
+  const reviews = ownerQuery<{
+    reason: string;
+    resolution: string | null;
+    resolved_by: string | null;
+    resolution_note: string | null;
+    resolved_at: string | null;
   }>(
     stack,
-    `SELECT review_resolution, review_resolved_by, review_resolution_note, review_resolved_at
-       FROM public.shipment_cancellation_operations WHERE shipment_id = ${sqlText(shipmentId)}`,
+    `SELECT reason, resolution, resolved_by, resolution_note, resolved_at
+       FROM public.shipment_cancellation_reviews WHERE shipment_id = ${sqlText(shipmentId)}`,
   );
-  expect(operations).toHaveLength(1);
-  const [operation] = operations;
-  expect(operation.review_resolution).toBe('closed_no_refund');
-  expect(operation.review_resolved_by).toBe(adminId);
-  expect(operation.review_resolution_note).toBe(note);
-  expect(operation.review_resolved_at).not.toBeNull();
+  expect(reviews).toHaveLength(1);
+  const [review] = reviews;
+  expect(review.reason).toBe('carrier_refused');
+  expect(review.resolution).toBe('closed_no_refund');
+  expect(review.resolved_by).toBe(adminId);
+  expect(review.resolution_note).toBe(note);
+  expect(review.resolved_at).not.toBeNull();
 
   const shipment = await ok(
     db.from('shipments').select('status').eq('id', shipmentId).single(),

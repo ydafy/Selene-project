@@ -124,13 +124,17 @@ async function outcomeRpc(
   return result;
 }
 
+// The carrier fields come from the shipment_carrier_cancellations record (#648), under
+// the names fn_record_shipment_carrier_cancellation returns.
 async function operation(tx: Tx, shipmentId = ids.shipment) {
   const [row] = await asOwnerFor(
     tx,
-    () => tx`SELECT carrier_cancellation_outcome, carrier_cancellation_recorded_at,
-      carrier_balance_returned, carrier_balance_returned_at, label_cost_loss_cents,
-      cancellation_loss_cents, external_started_at, refund_request
-    FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId}`,
+    () => tx`SELECT c.outcome AS carrier_cancellation_outcome, c.recorded_at AS carrier_cancellation_recorded_at,
+      c.balance_returned AS carrier_balance_returned, c.balance_returned_at AS carrier_balance_returned_at,
+      o.label_cost_loss_cents, o.cancellation_loss_cents, o.external_started_at, o.refund_request
+    FROM public.shipment_cancellation_operations o
+    LEFT JOIN public.shipment_carrier_cancellations c ON c.shipment_id = o.shipment_id
+    WHERE o.shipment_id = ${shipmentId}`,
   );
   return row;
 }

@@ -169,13 +169,29 @@ async function list(tx: Tx) {
   return await tx`SELECT * FROM public.fn_list_shipment_cancellation_reviews()`;
 }
 
+// The operation with its carrier and review fields read from their records (#648), under
+// the names fn_get_shipment_carrier_cancellation returns; the operation's own copies of
+// those columns are left out until the writers stop writing them.
 async function operation(tx: Tx, shipmentId = ids.shipment) {
   const [row] = await asOwnerFor(
     tx,
     () =>
-      tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${shipmentId}`,
+      tx`SELECT to_jsonb(o) - ARRAY['carrier_cancellation_outcome', 'carrier_cancellation_recorded_at',
+          'carrier_balance_returned', 'carrier_balance_returned_at', 'review_reason', 'review_required_at',
+          'review_resolution', 'review_resolved_at', 'review_resolved_by', 'review_resolution_note']
+        || jsonb_build_object(
+          'carrier_cancellation_outcome', c.outcome, 'carrier_cancellation_recorded_at', c.recorded_at,
+          'carrier_balance_returned', c.balance_returned, 'carrier_balance_returned_at', c.balance_returned_at,
+          'review_reason', r.reason, 'review_required_at', r.required_at, 'review_resolution', r.resolution,
+          'review_resolved_at', r.resolved_at, 'review_resolved_by', r.resolved_by,
+          'review_resolution_note', r.resolution_note) AS row
+      FROM public.shipment_cancellation_operations o
+      LEFT JOIN public.shipment_carrier_cancellations c ON c.shipment_id = o.shipment_id
+      LEFT JOIN LATERAL (SELECT v.* FROM public.shipment_cancellation_reviews v
+        WHERE v.shipment_id = o.shipment_id ORDER BY v.required_at DESC, v.id DESC LIMIT 1) r ON true
+      WHERE o.shipment_id = ${shipmentId}`,
   );
-  return row;
+  return row?.row;
 }
 
 // Runs body in a savepoint that is always rolled back, so the operation returns to its
