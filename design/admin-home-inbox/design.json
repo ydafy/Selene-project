@@ -1,0 +1,28 @@
+{
+  "title": "Admin home: Necesita atención",
+  "brief": "New admin-web home for Selene: one count per admin queue (Confianza, Dinero, Envíos), each linking to the screen where the admin acts, plus the existing audit feed. No money amounts, no KPI cards. States: normal day, all clear, loading, counts error; narrow screen at 390 px.",
+  "feature": "odd/tasks/admin-home-inbox.md",
+  "artboards": [
+    {
+      "file": "01-lista-priorizada.html",
+      "title": "Lista priorizada",
+      "tradeoff": "Chosen. One list in a fixed order by severity, with plain hints, the unit of each count and the age of its oldest item, made for non-technical partners. Lists at 0 fold into a named 'Al día' group, and a wider feed shows who did what. A list moves up or down depending on whether it has items, but never changes order relative to the others. Rows are tall, so on a busy day the last ones fall below the fold.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "02-paneles-por-area.html",
+      "title": "Paneles por área",
+      "tradeoff": "Fixed panels for Confianza, Dinero and Envíos keep every queue in the same place, so partners learn the layout once and a 0 is always visible in its slot. Urgency across areas is harder to compare, and the feed sits below the panels, mostly under the fold at 900 px.",
+      "width": 1440,
+      "height": 900
+    },
+    {
+      "file": "03-bandeja-compacta.html",
+      "title": "Bandeja compacta",
+      "tradeoff": "Dense rows grouped by area with J/K, Enter and R keys and the feed in a narrow side column. All 9 queues and the feed fit in the first view with no scrolling, which makes it the fastest for daily use by the maintainer. It is the least explanatory for non-technical partners: there is no hint text, and the shortcuts are hidden on touch devices.",
+      "width": 1440,
+      "height": 900
+    }
+  ]
+}
