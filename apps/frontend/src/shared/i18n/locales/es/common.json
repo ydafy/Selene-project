@@ -75,7 +75,8 @@
     "systemAnomaly": "SYSTEM_ANOMALY_DETECTED",
     "title": "Falla en el Núcleo",
     "message": "Selene ha detenido un proceso para proteger la integridad de tus datos. El reporte técnico ha sido enviado a los NetRunners.",
-    "retryButton": "REINICIAR SISTEMA"
+    "retryButton": "REINICIAR SISTEMA",
+    "reportId": "REPORT_ID: {{id}}"
   },
 
   "imageViewer": {

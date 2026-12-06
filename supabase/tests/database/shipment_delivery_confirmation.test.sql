@@ -6,7 +6,7 @@
 -- and the plain auto success live in shipment_cancellation_tracking.test.sql.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(47);
+select plan(44);
 \ir ../fixtures/money.psql
 
 -- Users: 8001 seller, 8002 buyer, 8003 another user.
@@ -36,12 +36,6 @@ create function pg_temp.event(p_ship integer) returns text language sql as $$
   select e.order_id || '|' || e.source || '|' || coalesce(e.actor_id::text, '-') || '|' || e.idempotency_key
     || '|' || e.completed_at::text || '|' || e.is_connect::text
   from public.shipment_completion_events e where e.shipment_id = pg_temp.mu(p_ship)
-$$;
-
--- level|message|metadata of every system_logs row about a shipment.
-create function pg_temp.logs(p_ship integer) returns text language sql as $$
-  select coalesce(string_agg(l.level || '|' || l.message || '|' || l.metadata::text, ' / ' order by l.created_at), '-')
-  from public.system_logs l where l.metadata ->> 'shipment_id' = pg_temp.mu(p_ship)::text
 $$;
 
 -- Fixtures: shipment n of order n + 100. 8108 and 8114 have no Connect payment.
@@ -139,8 +133,6 @@ select is((select count(*) from pg_temp.before b where pg_temp.sig(b.n) is disti
   'every refused shipment keeps its status, completed_at, buyer_confirmed_at and updated_at');
 select is((select count(*) from public.shipment_completion_events e join pg_temp.before b on e.shipment_id = pg_temp.mu(b.n)), 0::bigint,
   'no refusal writes a completion event');
-select is((select count(*) from public.system_logs l join pg_temp.before b on l.metadata ->> 'shipment_id' = pg_temp.mu(b.n)::text),
-  0::bigint, 'no refusal writes a system log');
 
 -- 4. Buyer confirmation, then replay -------------------------------------------------------------
 select is(pg_temp.confirm(8120, 'buyer', 8002), 'true:-:buyer:false',
@@ -150,16 +142,13 @@ select is(pg_temp.sig(8120), 'completed|' || now() || '|' || now() || '|' || now
 select is(pg_temp.event(8120),
   pg_temp.mu(8220) || '|buyer|' || pg_temp.mu(8002) || '|confirm_shipment_' || pg_temp.mu(8120) || '|' || now() || '|true',
   'buyer: one completion event with the order, source buyer, the buyer as actor, the key, the time and is_connect');
-select is(pg_temp.logs(8120), '-',
-  'buyer: no system log; the completion event is the record');
 create table pg_temp.done as select pg_temp.sig(8120) as sig;
 select is(pg_temp.confirm(8120, 'buyer', 8002), 'true:-:buyer:true', 'replay with the same key answers success, idempotent');
 select is(pg_temp.confirm(8120, 'buyer', 8003) || ' ' || pg_temp.confirm(8120, 'auto', null),
   'true:-:buyer:true true:-:buyer:true',
   'a completed shipment answers its stored source as idempotent before the actor or the 48-hour rule is checked');
-select is(pg_temp.sig(8120) || ' ' || (select count(*) from public.shipment_completion_events where shipment_id = pg_temp.mu(8120))
-    || ' ' || (select count(*) from public.system_logs where metadata ->> 'shipment_id' = pg_temp.mu(8120)::text),
-  (select sig from pg_temp.done) || ' 1 0', 'a replay writes nothing');
+select is(pg_temp.sig(8120) || ' ' || (select count(*) from public.shipment_completion_events where shipment_id = pg_temp.mu(8120)),
+  (select sig from pg_temp.done) || ' 1', 'a replay writes nothing');
 
 -- 5. Automatic completion at exactly 48 hours ---------------------------------------------------
 select is(pg_temp.confirm(8113, 'auto', null), 'true:-:auto:false', 'auto: due at exactly 48 hours after delivery');
@@ -168,8 +157,6 @@ select is(pg_temp.sig(8113), 'completed|' || now() || '|-|' || now(),
 select is(pg_temp.event(8113),
   pg_temp.mu(8213) || '|auto|-|auto_completion_' || pg_temp.mu(8113) || '|' || now() || '|true',
   'auto: one completion event with source auto and no actor');
-select is(pg_temp.logs(8113), '-',
-  'auto: no system log');
 
 -- 6. Unexpected errors -----------------------------------------------------------------------------
 -- 8122 holds a completion event that took 8121's key: the insert fails on UNIQUE(idempotency_key).
@@ -184,11 +171,10 @@ select is(pg_temp.sig(8121) || ' ' || (select count(*) from public.shipment_comp
 select is(
   (select coalesce(string_agg(f.code || '|' || f.context::text, ' / ' order by f.id), '-')
    from internal.ops_failures f
-   where f.source = 'fn_confirm_shipment_delivery' and f.context ->> 'shipment_id' = pg_temp.mu(8121)::text)
-  || ' ' || pg_temp.logs(8121),
+   where f.source = 'fn_confirm_shipment_delivery' and f.context ->> 'shipment_id' = pg_temp.mu(8121)::text),
   '23505|' || jsonb_build_object('shipment_id', pg_temp.mu(8121),
-    'error', 'duplicate key value violates unique constraint "shipment_completion_events_idempotency_key_key"')::text || ' -',
-  'INTERNAL_ERROR: one ops_failures row with the SQLSTATE, the shipment and the message remains, and no system log (S6d)');
+    'error', 'duplicate key value violates unique constraint "shipment_completion_events_idempotency_key_key"')::text,
+  'INTERNAL_ERROR: one ops_failures row with the SQLSTATE, the shipment and the message remains (S6d)');
 
 -- 7. shipment_completion_events constraints ---------------------------------------------------------
 create function pg_temp.ev_ins(p_ship integer, p_source text, p_actor integer, p_key text) returns void language sql as $$

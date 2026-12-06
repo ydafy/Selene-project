@@ -1,5 +1,5 @@
 -- RPC error paths (odd/tasks/table-cleanup.md T6b, S6d, #153): no RPC or
--- trigger error handler writes system_logs. An RPC that catches an unexpected
+-- trigger error handler names the dropped system_logs table. An RPC that catches an unexpected
 -- error and answers with a value records one internal.ops_failures row (the
 -- function, the SQLSTATE, the ids and the raw message) and answers its generic
 -- code, never the raw message. A function whose handler only logged and
@@ -11,21 +11,17 @@
 -- shipping timeout cron records them (shipment_funds_release.test.sql).
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(31);
+select plan(30);
 \ir ../fixtures/money.psql
 
--- 1. No handler writes system_logs -------------------------------------------------
+-- 1. No function names the dropped system_logs table ---------------------------------
+-- PL/pgSQL bodies are not checked at creation, so a leftover reference would
+-- only fail when its branch runs.
 select is_empty(
-  $$select p.proname::text from pg_proc p
-    where p.pronamespace = 'public'::regnamespace
-      and p.proname in ('fn_seller_initiate_return_label', 'fn_confirm_shipment_delivery', 'fn_cancel_shipment',
-        'fn_mark_shipment_delivered', 'fn_mark_return_delivered', 'fn_buyer_submit_return_evidence',
-        'fn_seller_submit_return_evidence', 'fn_resolve_dispute_to_buyer', 'fn_resolve_dispute_to_buyer_as_admin',
-        'fn_resolve_dispute_to_seller', 'fn_resolve_dispute_to_seller_as_admin', 'fn_lock_dispute',
-        'fn_unlock_dispute', 'fn_admin_update_user_status', 'fn_admin_toggle_verified_seller',
-        'fn_trigger_review_changes', 'fn_release_shipment_funds')
+  $$select p.pronamespace::regnamespace::text || '.' || p.proname from pg_proc p
+    where p.pronamespace in ('public'::regnamespace, 'internal'::regnamespace)
       and p.prosrc ilike '%system_logs%'$$,
-  'no RPC or trigger error handler in scope writes system_logs');
+  'no function in public or internal names system_logs');
 select is_empty(
   $$select p.proname::text from pg_proc p
     where p.pronamespace = 'public'::regnamespace
@@ -259,10 +255,6 @@ select is(
      and source in ('fn_lock_dispute', 'fn_unlock_dispute', 'fn_admin_update_user_status', 'fn_trigger_review_changes'))
   + (select count(*) from public.reviews where shipment_id = pg_temp.mu(17101)),
   0::bigint, 'the re-raised errors leave no failure row and no review');
-
--- 4. Nothing above wrote system_logs ------------------------------------------------
-select is((select count(*) from public.system_logs where created_at = now()), 0::bigint,
-  'no call in this file wrote a system_logs row');
 
 select * from finish();
 rollback;

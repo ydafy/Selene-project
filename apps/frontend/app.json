@@ -100,7 +100,14 @@
           "backgroundColor": "#121212"
         }
       ],
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "@sentry/react-native/expo",
+        {
+          "organization": "selene-ze",
+          "project": "selene-mobile"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
