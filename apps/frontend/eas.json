@@ -12,11 +12,17 @@
     },
     "preview": {
       "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "staging"
+      },
       "node": "24.22.3",
       "bun": "1.4.5"
     },
     "production": {
       "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_SENTRY_ENVIRONMENT": "production"
+      },
       "node": "24.22.3",
       "bun": "1.4.5"
     },

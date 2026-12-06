@@ -47,16 +47,19 @@ Until go-live, staging is the only deployed project, so the alert rules filter o
 
 Production does not share a Sentry project with staging. Sentry groups events into issues per project, so in a shared project an issue first seen on staging would absorb the first production event of the same fault: "A new issue is created" would not fire, and the regression rule would not fire while the issue stays unresolved. At go-live, production Edge Functions report to their own project (see the next section), and the first production event of each issue group creates a new issue and pages. A group is what the fingerprint says ("Group events by identifiers"): `withSentry` groups 5xx answers by function and status, so two different faults that both answer 500 in one function share one issue, and the second pages only through the volume rule. The one cron monitor the free plan allows (for the whole organization) moves to production at the same time: staging stops checking in when it removes `SENTRY_CRON_MONITOR`, and the order of the go-live steps is in `docs/go-live.md`, "12. Verification", step 6.
 
+The mobile app follows the same rule. `apps/frontend/src/shared/lib/sentry.ts` initializes `@sentry/react-native` only when `EXPO_PUBLIC_SENTRY_DSN` is set and `EXPO_PUBLIC_SENTRY_ENVIRONMENT` is exactly `staging` or `production`; otherwise the app runs without reporting. `apps/frontend/eas.json` sets the environment per build profile: `preview` builds report as `staging`, `production` builds as `production`, and development builds set none, so they never report. The DSN comes from the EAS environment of each profile.
+
 Staging events sent before 2026-12-03 are tagged `production` (SELENE-EDGE-FUNCTIONS-32/33/34). Staging set no `SENTRY_ENVIRONMENT` then, and the code fell back to `production` until #621 removed the fallback. The maintainer set `SENTRY_ENVIRONMENT=staging` on staging on 2026-12-03.
 
 ## One Sentry project per app
 
-| App                        | Sentry project                           | Status                                         |
-| -------------------------- | ---------------------------------------- | ---------------------------------------------- |
-| Edge Functions, staging    | `selene-edge-functions`                  | In place                                       |
-| Edge Functions, production | `selene-edge-functions-prod` (suggested) | Created at go-live (`docs/go-live.md`).        |
-| Mobile app                 | `selene-mobile` (suggested)              | Pending, #685. The project is not created yet. |
-| Admin-web                  | None                                     | No reporting. Pending, #828.                   |
+| App                        | Sentry project                           | Status                                        |
+| -------------------------- | ---------------------------------------- | --------------------------------------------- |
+| Edge Functions, staging    | `selene-edge-functions`                  | In place                                      |
+| Edge Functions, production | `selene-edge-functions-prod` (suggested) | Created at go-live (`docs/go-live.md`).       |
+| Mobile app, staging        | `selene-mobile`                          | SDK in place (#685); project not created yet. |
+| Mobile app, production     | `selene-mobile-prod` (suggested)         | Created at go-live (`docs/go-live.md`).       |
+| Admin-web                  | None                                     | No reporting. Pending, #828.                  |
 
 ## 4xx is the client's fault, 5xx is the server's
 
@@ -93,6 +96,7 @@ Today: `cron-watchdog` keeps one row per active cron job in `internal.cron_job_w
 ## Keep personal data out
 
 - `withSentry` initializes the SDK with `sendDefaultPii: false`. Its `beforeSend` drops `event.user` and `event.request`. `withSentry` never attaches bodies, headers, URLs, query strings, user ids, or emails. In place. One exception carries free data: `cron-watchdog` attaches the `context` of each `internal.ops_failures` row as an extra, so code that writes that row keeps personal data out of `context`.
+- The mobile app initializes the SDK with `sendDefaultPii: false`, and its `beforeSend` drops `event.user` and `event.request` (`apps/frontend/src/shared/lib/sentry.ts`). In place.
 - Sentry infers the client IP at ingest anyway. Turn on the setting **Prevent Storing of IP Addresses**, and keep **Data Scrubber** and **Use Default Scrubbers** on (Settings, Security & Privacy). Advanced Data Scrubbing rules are not needed. In place since 2026-12-03 (organization setting); `docs/go-live.md`, "12. Verification", checks it again at launch.
 
 ## Every deploy is a release
