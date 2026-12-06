@@ -692,8 +692,10 @@ describe('review-local --pre-push (S5)', () => {
     expect(stamps(cwd)).toEqual([]);
   });
 
-  const NO_REFS =
-    'review-local: git sent no refs to check, and HEAD is not on its push branch; the CodeRabbit CLI check cannot see what is pushed';
+  const NO_REFS = [
+    'review-local: git sent no refs to check, and HEAD is not on its push branch; the CodeRabbit CLI check cannot see what is pushed',
+    'Git sends no refs when it would reject every ref (non-fast-forward, an existing tag) or has nothing new to push; `git push --dry-run --no-verify ...` shows its own answer.',
+  ];
 
   it('S5: empty stdin on a branch without a push branch is refused (#842)', () => {
     const cwd = repo();
@@ -704,7 +706,7 @@ describe('review-local --pre-push (S5)', () => {
     expect(result.code).toBe(1);
     expect(result.calls).toEqual([]);
     expect(result.out).toEqual([]);
-    expect(result.err).toEqual([NO_REFS, ...BYPASS]);
+    expect(result.err).toEqual([...NO_REFS, ...BYPASS]);
     expect(stamps(cwd)).toEqual([]);
   });
 
@@ -719,8 +721,50 @@ describe('review-local --pre-push (S5)', () => {
     expect(result.code).toBe(1);
     expect(result.calls).toEqual([]);
     expect(result.out).toEqual([]);
-    expect(result.err).toEqual([NO_REFS, ...BYPASS]);
+    expect(result.err).toEqual([...NO_REFS, ...BYPASS]);
     expect(stamps(cwd)).toEqual([]);
+  });
+
+  it('S5: empty stdin on a detached HEAD is refused (#842)', () => {
+    const cwd = repo();
+    const head = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+    track(cwd, head);
+    git(cwd, 'checkout', '-q', '--detach');
+
+    const result = run(cwd, ['--pre-push'], { stdin: '' });
+
+    expect(result.code).toBe(1);
+    expect(result.out).toEqual([]);
+    expect(result.err).toEqual([...NO_REFS, ...BYPASS]);
+  });
+
+  it('S5: a stdin line that is not a ref line counts as no refs (#842)', () => {
+    const cwd = repo();
+    commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+
+    const result = run(cwd, ['--pre-push'], { stdin: 'garbage\n' });
+
+    expect(result.code).toBe(1);
+    expect(result.out).toEqual([]);
+    expect(result.err).toEqual([...NO_REFS, ...BYPASS]);
+  });
+
+  it('S5: CODERABBIT_CLI_SKIP passes with empty stdin and HEAD ahead (#842)', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+    track(cwd, first);
+    commit(cwd, { 'supabase/y.sql': 'select 2;\n' });
+
+    const result = run(cwd, ['--pre-push'], {
+      stdin: '',
+      env: { CODERABBIT_CLI_SKIP: 'quota' },
+    });
+
+    expect(result.code).toBe(0);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      'review-local: CODERABBIT_CLI_SKIP: quota; CodeRabbit CLI check skipped',
+    ]);
   });
 
   it('S5: CODERABBIT_CLI_SKIP with a reason prints it and passes; a blank one does not', () => {

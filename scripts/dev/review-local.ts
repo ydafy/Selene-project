@@ -67,6 +67,8 @@ const BYPASS = [
 // newer critical files as the branch's.
 const STALE_BASE =
   'The paths come from a comparison with origin/main; if it is behind, run `git fetch origin main` and push again.';
+const NO_REFS_HINT =
+  'Git sends no refs when it would reject every ref (non-fast-forward, an existing tag) or has nothing new to push; `git push --dry-run --no-verify ...` shows its own answer.';
 const USAGE = 'usage: bun scripts/dev/review-local.ts [--pre-push | --full]';
 // From this round on, review:local points to the CLI round cap.
 const ROUND_CAP_FROM = 3;
@@ -427,6 +429,9 @@ function noRefs(deps: Deps): number {
   err(
     `${PREFIX} git sent no refs to check, and HEAD is not on its push branch; the CodeRabbit CLI check cannot see what is pushed`,
   );
+  // Git also sends no refs when it rejects every ref (non-fast-forward, a
+  // tag that exists), and this refusal then hides Git's own message.
+  err(NO_REFS_HINT);
   BYPASS.forEach((line) => err(line));
   return 1;
 }
