@@ -1,3 +1,4 @@
+// source-text: import order is the contract; Sentry must start before the root layout's other imports run, which no mounted test can observe.
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
