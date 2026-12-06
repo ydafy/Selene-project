@@ -1,379 +1,1261 @@
 <!doctype html>
 <html lang="es">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Selene Admin · Inicio · Lista priorizada</title>
-<style>
-  :root {
-    --night: #121212; --state-gray: #1e1e1e; --platinum: #e4e4e4; --blue-light: #6f839f;
-    --lion: #bd9f65; --forest: #28a745; --fire: #dc3545;
-    --hair: rgba(255,255,255,.05); --hair-2: rgba(255,255,255,.1); --fill: rgba(255,255,255,.05);
-    --surface-subtle: rgba(255,255,255,.03); --lion-10: rgba(189,159,101,.1); --lion-20: rgba(189,159,101,.2);
-    --fire-10: rgba(220,53,69,.1); --skeleton: rgba(255,255,255,.08); --backdrop: rgba(18,18,18,.8);
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; }
-  body { background: var(--night); color: var(--platinum); font-family: Montserrat, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 14px; line-height: 1.5; }
-  a { color: inherit; text-decoration: none; }
-  button { font: inherit; color: inherit; cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--lion); outline-offset: 2px; border-radius: 8px; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .num { font-variant-numeric: tabular-nums; }
-  .ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .ic.sm { width: 16px; height: 16px; }
-  .ic.xs { width: 14px; height: 14px; }
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Selene Admin · Inicio · Lista priorizada</title>
+    <style>
+      :root {
+        --night: #121212;
+        --state-gray: #1e1e1e;
+        --platinum: #e4e4e4;
+        --blue-light: #6f839f;
+        --lion: #bd9f65;
+        --forest: #28a745;
+        --fire: #dc3545;
+        --hair: rgba(255, 255, 255, 0.05);
+        --hair-2: rgba(255, 255, 255, 0.1);
+        --fill: rgba(255, 255, 255, 0.05);
+        --surface-subtle: rgba(255, 255, 255, 0.03);
+        --lion-10: rgba(189, 159, 101, 0.1);
+        --lion-20: rgba(189, 159, 101, 0.2);
+        --fire-10: rgba(220, 53, 69, 0.1);
+        --skeleton: rgba(255, 255, 255, 0.08);
+        --backdrop: rgba(18, 18, 18, 0.8);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        background: var(--night);
+        color: var(--platinum);
+        font-family:
+          Montserrat,
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      :focus-visible {
+        outline: 2px solid var(--lion);
+        outline-offset: 2px;
+        border-radius: 8px;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+      .ic {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ic.sm {
+        width: 16px;
+        height: 16px;
+      }
+      .ic.xs {
+        width: 14px;
+        height: 14px;
+      }
 
-  /* Shell (apps/admin-web/src/app/layout.tsx), with the AA contrast fixes of S14 / #873:
+      /* Shell (apps/admin-web/src/app/layout.tsx), with the AA contrast fixes of S14 / #873:
      platinum labels on state-gray, blue-light only on icons, 11 px caption, fire only on icons. */
-  .app { container: app / inline-size; position: relative; display: flex; height: 100vh; margin: 0 auto; overflow: hidden; }
-  .app.narrow { width: 390px; border-inline: 1px solid var(--hair-2); }
-  .sidebar { width: 256px; flex: none; background: var(--state-gray); border-right: 1px solid var(--hair); display: flex; flex-direction: column; transition: transform .3s; }
-  .brand { padding: 24px; }
-  .brand strong { display: block; font-size: 24px; font-weight: 700; color: var(--lion); letter-spacing: -.05em; }
-  .brand span { font-size: 11px; text-transform: uppercase; letter-spacing: .1em; }
-  .nav { flex: 1; padding: 0 16px; margin: 0; list-style: none; display: grid; gap: 8px; align-content: start; }
-  .nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 14px; }
-  .nav a .ic { color: var(--blue-light); }
-  .nav a:hover { background: var(--fill); }
-  .nav a[aria-current="page"] { background: var(--lion); color: var(--night); font-weight: 600; }
-  .nav a[aria-current="page"] .ic { color: var(--night); }
-  .who { padding: 16px; border-top: 1px solid var(--hair); }
-  .who-row { display: flex; align-items: center; gap: 12px; padding: 8px; margin-bottom: 8px; }
-  .avatar { width: 32px; height: 32px; flex: none; border-radius: 999px; background: var(--lion-20); color: var(--lion); display: grid; place-items: center; font-weight: 700; }
-  .who small { display: block; font-size: 11px; }
-  .logout { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: none; font-size: 14px; }
-  .logout .ic { color: var(--fire); }
-  .logout:hover { background: var(--fire-10); }
-  .topbar { display: none; align-items: center; gap: 12px; margin-bottom: 16px; }
-  .menu-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--hair-2); border-radius: 12px; background: none; }
-  .scrim { display: none; }
-  main { flex: 1; min-width: 0; overflow-y: auto; padding: 32px; }
-  .content { animation: fadeIn .3s ease-out; max-width: 1180px; }
-  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+      .app {
+        container: app / inline-size;
+        position: relative;
+        display: flex;
+        height: 100vh;
+        margin: 0 auto;
+        overflow: hidden;
+      }
+      .app.narrow {
+        width: 390px;
+        border-inline: 1px solid var(--hair-2);
+      }
+      .sidebar {
+        width: 256px;
+        flex: none;
+        background: var(--state-gray);
+        border-right: 1px solid var(--hair);
+        display: flex;
+        flex-direction: column;
+        transition: transform 0.3s;
+      }
+      .brand {
+        padding: 24px;
+      }
+      .brand strong {
+        display: block;
+        font-size: 24px;
+        font-weight: 700;
+        color: var(--lion);
+        letter-spacing: -0.05em;
+      }
+      .brand span {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+      }
+      .nav {
+        flex: 1;
+        padding: 0 16px;
+        margin: 0;
+        list-style: none;
+        display: grid;
+        gap: 8px;
+        align-content: start;
+      }
+      .nav a {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;
+        padding: 0 12px;
+        border-radius: 12px;
+        font-size: 14px;
+      }
+      .nav a .ic {
+        color: var(--blue-light);
+      }
+      .nav a:hover {
+        background: var(--fill);
+      }
+      .nav a[aria-current='page'] {
+        background: var(--lion);
+        color: var(--night);
+        font-weight: 600;
+      }
+      .nav a[aria-current='page'] .ic {
+        color: var(--night);
+      }
+      .who {
+        padding: 16px;
+        border-top: 1px solid var(--hair);
+      }
+      .who-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px;
+        margin-bottom: 8px;
+      }
+      .avatar {
+        width: 32px;
+        height: 32px;
+        flex: none;
+        border-radius: 999px;
+        background: var(--lion-20);
+        color: var(--lion);
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+      }
+      .who small {
+        display: block;
+        font-size: 11px;
+      }
+      .logout {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 12px;
+        background: none;
+        font-size: 14px;
+      }
+      .logout .ic {
+        color: var(--fire);
+      }
+      .logout:hover {
+        background: var(--fire-10);
+      }
+      .topbar {
+        display: none;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .menu-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--hair-2);
+        border-radius: 12px;
+        background: none;
+      }
+      .scrim {
+        display: none;
+      }
+      main {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+        padding: 32px;
+      }
+      .content {
+        animation: fadeIn 0.3s ease-out;
+        max-width: 1180px;
+      }
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
 
-  /* Page */
-  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
-  h1 { margin: 0; font-size: 28px; line-height: 36px; font-weight: 500; }
-  .meta { margin: 4px 0 0; font-size: 13px; color: var(--blue-light); }
-  .btn-2 { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--fill); font-size: 14px; }
-  .btn-2:hover { background: var(--hair-2); }
-  .btn-1 { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--lion); color: var(--night); font-weight: 700; }
-  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 40px; align-items: start; }
-  .summary { margin: 0 0 8px; font-size: 14px; }
+      /* Page */
+      .page-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 28px;
+        line-height: 36px;
+        font-weight: 500;
+      }
+      .meta {
+        margin: 4px 0 0;
+        font-size: 13px;
+        color: var(--blue-light);
+      }
+      .btn-2 {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--fill);
+        font-size: 14px;
+      }
+      .btn-2:hover {
+        background: var(--hair-2);
+      }
+      .btn-1 {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--lion);
+        color: var(--night);
+        font-weight: 700;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 400px;
+        gap: 40px;
+        align-items: start;
+      }
+      .summary {
+        margin: 0 0 8px;
+        font-size: 14px;
+      }
 
-  /* Worklist: fixed severity order (S12) */
-  .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hair-2); }
-  .row { display: grid; grid-template-columns: 1fr auto 20px; align-items: center; gap: 16px; min-height: 88px; padding: 16px 8px 16px 12px; border-bottom: 1px solid var(--hair-2); }
-  .row:hover { background: var(--surface-subtle); }
-  .row-label { font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .row-hint { margin-top: 4px; font-size: 14px; color: var(--blue-light); max-width: 56ch; }
-  .row-meta { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--blue-light); }
-  .age { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
-  .age.stale { color: var(--platinum); font-weight: 600; }
-  .row-count { min-width: 72px; text-align: right; }
-  .row-count .n { display: block; font-size: 28px; line-height: 32px; font-weight: 700; }
-  .row-count .unit { display: block; font-size: 12px; color: var(--blue-light); }
-  .row .chev { color: var(--blue-light); }
-  .urgent { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--fire); border-radius: 999px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
-  .urgent::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: var(--fire); }
-  .row.quiet { min-height: 52px; padding-block: 8px; }
-  .row.quiet .row-label { font-size: 14px; font-weight: 400; }
-  .row.quiet .row-count { font-size: 13px; color: var(--blue-light); }
-  .nodata { font-size: 13px; font-weight: 500; color: var(--blue-light); }
-  .sk { display: inline-block; background: var(--skeleton); border-radius: 6px; animation: pulse 1.5s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: .4; } }
+      /* Worklist: fixed severity order (S12) */
+      .list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        border-top: 1px solid var(--hair-2);
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr auto 20px;
+        align-items: center;
+        gap: 16px;
+        min-height: 88px;
+        padding: 16px 8px 16px 12px;
+        border-bottom: 1px solid var(--hair-2);
+      }
+      .row:hover {
+        background: var(--surface-subtle);
+      }
+      .row-label {
+        font-size: 16px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .row-hint {
+        margin-top: 4px;
+        font-size: 14px;
+        color: var(--blue-light);
+        max-width: 56ch;
+      }
+      .row-meta {
+        margin-top: 6px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        font-size: 13px;
+        color: var(--blue-light);
+      }
+      .age {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-variant-numeric: tabular-nums;
+      }
+      .age.stale {
+        color: var(--platinum);
+        font-weight: 600;
+      }
+      .row-count {
+        min-width: 72px;
+        text-align: right;
+      }
+      .row-count .n {
+        display: block;
+        font-size: 28px;
+        line-height: 32px;
+        font-weight: 700;
+      }
+      .row-count .unit {
+        display: block;
+        font-size: 12px;
+        color: var(--blue-light);
+      }
+      .row .chev {
+        color: var(--blue-light);
+      }
+      .urgent {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 8px;
+        border: 1px solid var(--fire);
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+      .urgent::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--fire);
+      }
+      .row.quiet {
+        min-height: 52px;
+        padding-block: 8px;
+      }
+      .row.quiet .row-label {
+        font-size: 14px;
+        font-weight: 400;
+      }
+      .row.quiet .row-count {
+        font-size: 13px;
+        color: var(--blue-light);
+      }
+      .nodata {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--blue-light);
+      }
+      .sk {
+        display: inline-block;
+        background: var(--skeleton);
+        border-radius: 6px;
+        animation: pulse 1.5s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.4;
+        }
+      }
 
-  .uptodate { margin-top: 24px; }
-  .uptodate summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px; border-radius: 8px; cursor: pointer; list-style: none; font-size: 14px; }
-  .uptodate summary::-webkit-details-marker { display: none; }
-  .uptodate summary .ic { color: var(--forest); }
-  .uptodate summary .names { color: var(--blue-light); }
-  .uptodate summary .toggle { margin-left: auto; color: var(--blue-light); font-size: 13px; white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
-  .uptodate[open] .toggle-closed, .uptodate:not([open]) .toggle-open { display: none; }
+      .uptodate {
+        margin-top: 24px;
+      }
+      .uptodate summary {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 8px;
+        border-radius: 8px;
+        cursor: pointer;
+        list-style: none;
+        font-size: 14px;
+      }
+      .uptodate summary::-webkit-details-marker {
+        display: none;
+      }
+      .uptodate summary .ic {
+        color: var(--forest);
+      }
+      .uptodate summary .names {
+        color: var(--blue-light);
+      }
+      .uptodate summary .toggle {
+        margin-left: auto;
+        color: var(--blue-light);
+        font-size: 13px;
+        white-space: nowrap;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .uptodate[open] .toggle-closed,
+      .uptodate:not([open]) .toggle-open {
+        display: none;
+      }
 
-  .banner { display: flex; gap: 12px; align-items: flex-start; padding: 16px; border-radius: 16px; margin-bottom: 16px; }
-  .banner p { margin: 0; }
-  .banner .title { font-size: 16px; font-weight: 600; }
-  .banner .body { font-size: 14px; margin-top: 2px; }
-  .banner.error { background: var(--fire-10); border: 1px solid var(--fire); }
-  .banner.error > .ic { color: var(--fire); }
-  .banner.error .btn-1 { margin-left: auto; flex: none; }
-  .banner.calm { border: 1px solid var(--hair-2); }
-  .banner.calm > .ic { color: var(--forest); }
-  .banner.calm .body { color: var(--blue-light); }
+      .banner {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        padding: 16px;
+        border-radius: 16px;
+        margin-bottom: 16px;
+      }
+      .banner p {
+        margin: 0;
+      }
+      .banner .title {
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .banner .body {
+        font-size: 14px;
+        margin-top: 2px;
+      }
+      .banner.error {
+        background: var(--fire-10);
+        border: 1px solid var(--fire);
+      }
+      .banner.error > .ic {
+        color: var(--fire);
+      }
+      .banner.error .btn-1 {
+        margin-left: auto;
+        flex: none;
+      }
+      .banner.calm {
+        border: 1px solid var(--hair-2);
+      }
+      .banner.calm > .ic {
+        color: var(--forest);
+      }
+      .banner.calm .body {
+        color: var(--blue-light);
+      }
 
-  /* Feed: who did what, for three operators */
-  .feed { border-left: 1px solid var(--hair-2); padding-left: 24px; position: sticky; top: 0; }
-  .feed h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
-  .feed h2 .ic { color: var(--blue-light); }
-  .feed-sub { margin: 0 0 8px; font-size: 13px; color: var(--blue-light); }
-  .feed h3 { margin: 16px 0 0; padding-bottom: 6px; border-bottom: 1px solid var(--hair-2); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--blue-light); }
-  .feed ol { list-style: none; margin: 0; padding: 0; }
-  .feed li { display: grid; grid-template-columns: 32px 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--hair); font-size: 14px; line-height: 1.45; }
-  .initials { width: 32px; height: 32px; border-radius: 999px; background: var(--fill); border: 1px solid var(--hair-2); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
-  .feed .obj { font-weight: 500; text-decoration: underline; text-decoration-color: var(--blue-light); text-underline-offset: 3px; }
-  .feed .obj:hover { text-decoration-color: var(--platinum); }
-  .feed time { display: block; margin-top: 2px; font-size: 13px; color: var(--blue-light); font-variant-numeric: tabular-nums; }
+      /* Feed: who did what, for three operators */
+      .feed {
+        border-left: 1px solid var(--hair-2);
+        padding-left: 24px;
+        position: sticky;
+        top: 0;
+      }
+      .feed h2 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .feed h2 .ic {
+        color: var(--blue-light);
+      }
+      .feed-sub {
+        margin: 0 0 8px;
+        font-size: 13px;
+        color: var(--blue-light);
+      }
+      .feed h3 {
+        margin: 16px 0 0;
+        padding-bottom: 6px;
+        border-bottom: 1px solid var(--hair-2);
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--blue-light);
+      }
+      .feed ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .feed li {
+        display: grid;
+        grid-template-columns: 32px 1fr;
+        gap: 12px;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--hair);
+        font-size: 14px;
+        line-height: 1.45;
+      }
+      .initials {
+        width: 32px;
+        height: 32px;
+        border-radius: 999px;
+        background: var(--fill);
+        border: 1px solid var(--hair-2);
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .feed .obj {
+        font-weight: 500;
+        text-decoration: underline;
+        text-decoration-color: var(--blue-light);
+        text-underline-offset: 3px;
+      }
+      .feed .obj:hover {
+        text-decoration-color: var(--platinum);
+      }
+      .feed time {
+        display: block;
+        margin-top: 2px;
+        font-size: 13px;
+        color: var(--blue-light);
+        font-variant-numeric: tabular-nums;
+      }
 
-  /* Review controls: artboard tooling, not part of the design */
-  .review { position: fixed; right: 16px; bottom: 16px; z-index: 100; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: calc(100vw - 32px); padding: 8px; border: 1px dashed var(--hair-2); border-radius: 12px; background: var(--state-gray); font-size: 12px; }
-  .review span { padding: 0 6px; }
-  .review button { min-height: 32px; padding: 0 10px; border: 1px solid transparent; border-radius: 8px; background: none; }
-  .review button[aria-pressed="true"] { background: var(--lion-10); border-color: var(--lion-20); }
-  .review .sep { width: 1px; height: 20px; background: var(--hair-2); padding: 0; }
+      /* Review controls: artboard tooling, not part of the design */
+      .review {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 100;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        max-width: calc(100vw - 32px);
+        padding: 8px;
+        border: 1px dashed var(--hair-2);
+        border-radius: 12px;
+        background: var(--state-gray);
+        font-size: 12px;
+      }
+      .review span {
+        padding: 0 6px;
+      }
+      .review button {
+        min-height: 32px;
+        padding: 0 10px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: none;
+      }
+      .review button[aria-pressed='true'] {
+        background: var(--lion-10);
+        border-color: var(--lion-20);
+      }
+      .review .sep {
+        width: 1px;
+        height: 20px;
+        background: var(--hair-2);
+        padding: 0;
+      }
 
-  /* Adaptive: below 1024 px the sidebar becomes a drawer (same breakpoint as layout.tsx) */
-  @container app (max-width: 1023px) {
-    .sidebar { position: absolute; inset: 0 auto 0 0; z-index: 50; transform: translateX(-100%); visibility: hidden; }
-    .app.nav-open .sidebar { transform: none; visibility: visible; }
-    .app.nav-open .scrim { display: block; position: absolute; inset: 0; z-index: 40; background: var(--backdrop); }
-    .topbar { display: flex; }
-    main { padding: 16px; }
-  }
-  @container app (max-width: 900px) {
-    .cols { grid-template-columns: 1fr; gap: 32px; }
-    .feed { border-left: 0; padding-left: 0; position: static; border-top: 1px solid var(--hair-2); padding-top: 16px; }
-  }
-  @container app (max-width: 560px) {
-    .page-head { flex-direction: column; align-items: stretch; }
-    h1 { font-size: 22px; line-height: 29px; }
-    .row { grid-template-columns: 1fr auto; align-items: start; padding-inline: 4px; }
-    .row .chev { display: none; }
-    .row-count { min-width: 56px; }
-    .banner.error { flex-wrap: wrap; }
-    .banner.error .btn-1 { margin-left: 32px; }
-    .uptodate summary .names { display: none; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation: none !important; transition: none !important; }
-  }
-</style>
-</head>
-<body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></symbol>
-  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
-  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-5.6"/></symbol>
-  <symbol id="i-gavel" viewBox="0 0 24 24"><path d="m14 4 6 6M8 10l6 6M11 7l6 6M3 21l7-7"/></symbol>
-  <symbol id="i-package" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></symbol>
-  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18M16 15h2"/></symbol>
-  <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
-  <symbol id="i-badge" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
-  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5V3h4M16 17l5-5-5-5M21 12H9"/></symbol>
-  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
-  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
-  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
-  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></symbol>
-  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9s10 4 10 9"/></symbol>
-</svg>
+      /* Adaptive: below 1024 px the sidebar becomes a drawer (same breakpoint as layout.tsx) */
+      @container app (max-width: 1023px) {
+        .sidebar {
+          position: absolute;
+          inset: 0 auto 0 0;
+          z-index: 50;
+          transform: translateX(-100%);
+          visibility: hidden;
+        }
+        .app.nav-open .sidebar {
+          transform: none;
+          visibility: visible;
+        }
+        .app.nav-open .scrim {
+          display: block;
+          position: absolute;
+          inset: 0;
+          z-index: 40;
+          background: var(--backdrop);
+        }
+        .topbar {
+          display: flex;
+        }
+        main {
+          padding: 16px;
+        }
+      }
+      @container app (max-width: 900px) {
+        .cols {
+          grid-template-columns: 1fr;
+          gap: 32px;
+        }
+        .feed {
+          border-left: 0;
+          padding-left: 0;
+          position: static;
+          border-top: 1px solid var(--hair-2);
+          padding-top: 16px;
+        }
+      }
+      @container app (max-width: 560px) {
+        .page-head {
+          flex-direction: column;
+          align-items: stretch;
+        }
+        h1 {
+          font-size: 22px;
+          line-height: 29px;
+        }
+        .row {
+          grid-template-columns: 1fr auto;
+          align-items: start;
+          padding-inline: 4px;
+        }
+        .row .chev {
+          display: none;
+        }
+        .row-count {
+          min-width: 56px;
+        }
+        .banner.error {
+          flex-wrap: wrap;
+        }
+        .banner.error .btn-1 {
+          margin-left: 32px;
+        }
+        .uptodate summary .names {
+          display: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-home" viewBox="0 0 24 24">
+        <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="i-users" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="4" />
+        <path
+          d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-5.6"
+        />
+      </symbol>
+      <symbol id="i-gavel" viewBox="0 0 24 24">
+        <path d="m14 4 6 6M8 10l6 6M11 7l6 6M3 21l7-7" />
+      </symbol>
+      <symbol id="i-package" viewBox="0 0 24 24">
+        <path d="M3 7l9-4 9 4v10l-9 4-9-4z" />
+        <path d="M3 7l9 4 9-4M12 11v10" />
+      </symbol>
+      <symbol id="i-wallet" viewBox="0 0 24 24">
+        <rect x="3" y="6" width="18" height="14" rx="2" />
+        <path d="M3 10h18M16 15h2" />
+      </symbol>
+      <symbol id="i-truck" viewBox="0 0 24 24">
+        <path d="M3 6h11v10H3zM14 10h4l3 3v3h-7" />
+        <circle cx="7" cy="18" r="2" />
+        <circle cx="17" cy="18" r="2" />
+      </symbol>
+      <symbol id="i-badge" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8.5 12 2.5 2.5 4.5-5" />
+      </symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24">
+        <path d="M9 21H5V3h4M16 17l5-5-5-5M21 12H9" />
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M4 6h16M4 12h16M4 18h16" />
+      </symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v6M12 16.5v.5" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12 5 5 9-10" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </symbol>
+      <symbol id="i-hourglass" viewBox="0 0 24 24">
+        <path
+          d="M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9s10 4 10 9"
+        />
+      </symbol>
+    </svg>
 
-<div class="app" id="app">
-  <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
-    <div class="brand"><strong>SELENE</strong><span>Panel de administración</span></div>
-    <nav aria-label="Secciones"><ul class="nav">
-      <li><a href="/" aria-current="page"><svg class="ic"><use href="#i-home"/></svg>Inicio</a></li>
-      <li><a href="/verify"><svg class="ic"><use href="#i-shield"/></svg>Verificación</a></li>
-      <li><a href="/users"><svg class="ic"><use href="#i-users"/></svg>Usuarios</a></li>
-      <li><a href="/disputes"><svg class="ic"><use href="#i-gavel"/></svg>Disputas</a></li>
-      <li><a href="/products"><svg class="ic"><use href="#i-package"/></svg>Productos</a></li>
-      <li><a href="/payments"><svg class="ic"><use href="#i-wallet"/></svg>Pagos</a></li>
-      <li><a href="/shipments"><svg class="ic"><use href="#i-truck"/></svg>Envíos</a></li>
-      <li><a href="/seller-onboarding"><svg class="ic"><use href="#i-badge"/></svg>Onboarding de vendedores</a></li>
-    </ul></nav>
-    <div class="who">
-      <div class="who-row"><div class="avatar" aria-hidden="true">D</div><div><div>dani_selene</div><small>admin</small></div></div>
-      <button class="logout" type="button"><svg class="ic"><use href="#i-logout"/></svg>Cerrar sesión</button>
-    </div>
-  </aside>
-  <div class="scrim" id="scrim"></div>
-
-  <main id="main">
-    <div class="topbar">
-      <button class="menu-btn" id="menu-btn" type="button" aria-expanded="false" aria-controls="sidebar"><svg class="ic"><use href="#i-menu"/></svg>Menú</button>
-      <strong style="color:var(--lion);letter-spacing:-.05em">SELENE</strong>
-    </div>
-    <div class="content">
-      <header class="page-head">
-        <div>
-          <h1>Necesita atención</h1>
-          <p class="meta" id="meta" aria-live="polite"></p>
+    <div class="app" id="app">
+      <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
+        <div class="brand">
+          <strong>SELENE</strong><span>Panel de administración</span>
         </div>
-        <button class="btn-2" id="refresh" type="button"><svg class="ic sm"><use href="#i-refresh"/></svg>Actualizar</button>
-      </header>
+        <nav aria-label="Secciones">
+          <ul class="nav">
+            <li>
+              <a href="/" aria-current="page"
+                ><svg class="ic"><use href="#i-home" /></svg>Inicio</a
+              >
+            </li>
+            <li>
+              <a href="/verify"
+                ><svg class="ic"><use href="#i-shield" /></svg>Verificación</a
+              >
+            </li>
+            <li>
+              <a href="/users"
+                ><svg class="ic"><use href="#i-users" /></svg>Usuarios</a
+              >
+            </li>
+            <li>
+              <a href="/disputes"
+                ><svg class="ic"><use href="#i-gavel" /></svg>Disputas</a
+              >
+            </li>
+            <li>
+              <a href="/products"
+                ><svg class="ic"><use href="#i-package" /></svg>Productos</a
+              >
+            </li>
+            <li>
+              <a href="/payments"
+                ><svg class="ic"><use href="#i-wallet" /></svg>Pagos</a
+              >
+            </li>
+            <li>
+              <a href="/shipments"
+                ><svg class="ic"><use href="#i-truck" /></svg>Envíos</a
+              >
+            </li>
+            <li>
+              <a href="/seller-onboarding"
+                ><svg class="ic"><use href="#i-badge" /></svg>Onboarding de
+                vendedores</a
+              >
+            </li>
+          </ul>
+        </nav>
+        <div class="who">
+          <div class="who-row">
+            <div class="avatar" aria-hidden="true">D</div>
+            <div>
+              <div>dani_selene</div>
+              <small>admin</small>
+            </div>
+          </div>
+          <button class="logout" type="button">
+            <svg class="ic"><use href="#i-logout" /></svg>Cerrar sesión
+          </button>
+        </div>
+      </aside>
+      <div class="scrim" id="scrim"></div>
 
-      <div class="cols">
-        <section class="work" id="work" aria-labelledby="work-h">
-          <h2 id="work-h" class="sr-only">Listas de pendientes</h2>
-          <div id="banner"></div>
-          <p class="summary" id="summary"></p>
-          <ul class="list" id="list"></ul>
-          <details class="uptodate" id="uptodate">
-            <summary><svg class="ic sm"><use href="#i-check"/></svg><span id="uptodate-title"></span><span class="names" id="uptodate-names"></span><span class="toggle"><span class="toggle-closed">Mostrar</span><span class="toggle-open">Ocultar</span></span></summary>
-            <ul class="list" id="zero-list"></ul>
-          </details>
-        </section>
+      <main id="main">
+        <div class="topbar">
+          <button
+            class="menu-btn"
+            id="menu-btn"
+            type="button"
+            aria-expanded="false"
+            aria-controls="sidebar"
+          >
+            <svg class="ic"><use href="#i-menu" /></svg>Menú
+          </button>
+          <strong style="color: var(--lion); letter-spacing: -0.05em"
+            >SELENE</strong
+          >
+        </div>
+        <div class="content">
+          <header class="page-head">
+            <div>
+              <h1>Necesita atención</h1>
+              <p class="meta" id="meta" aria-live="polite"></p>
+            </div>
+            <button class="btn-2" id="refresh" type="button">
+              <svg class="ic sm"><use href="#i-refresh" /></svg>Actualizar
+            </button>
+          </header>
 
-        <aside class="feed" aria-labelledby="feed-h">
-          <h2 id="feed-h"><svg class="ic sm"><use href="#i-clock"/></svg>Actividad reciente</h2>
-          <p class="feed-sub">Lo último que hizo cada administrador.</p>
-          <div id="feed"></div>
-        </aside>
-      </div>
+          <div class="cols">
+            <section class="work" id="work" aria-labelledby="work-h">
+              <h2 id="work-h" class="sr-only">Listas de pendientes</h2>
+              <div id="banner"></div>
+              <p class="summary" id="summary"></p>
+              <ul class="list" id="list"></ul>
+              <details class="uptodate" id="uptodate">
+                <summary>
+                  <svg class="ic sm"><use href="#i-check" /></svg
+                  ><span id="uptodate-title"></span
+                  ><span class="names" id="uptodate-names"></span
+                  ><span class="toggle"
+                    ><span class="toggle-closed">Mostrar</span
+                    ><span class="toggle-open">Ocultar</span></span
+                  >
+                </summary>
+                <ul class="list" id="zero-list"></ul>
+              </details>
+            </section>
+
+            <aside class="feed" aria-labelledby="feed-h">
+              <h2 id="feed-h">
+                <svg class="ic sm"><use href="#i-clock" /></svg>Actividad
+                reciente
+              </h2>
+              <p class="feed-sub">Lo último que hizo cada administrador.</p>
+              <div id="feed"></div>
+            </aside>
+          </div>
+        </div>
+      </main>
     </div>
-  </main>
-</div>
 
-<div class="review" role="group" aria-label="Controles de la maqueta, no forman parte del diseño">
-  <span>Maqueta</span>
-  <button type="button" data-state="normal" aria-pressed="true">Día normal</button>
-  <button type="button" data-state="clear" aria-pressed="false">Todo al día</button>
-  <button type="button" data-state="loading" aria-pressed="false">Cargando</button>
-  <button type="button" data-state="error" aria-pressed="false">Error</button>
-  <span class="sep" aria-hidden="true"></span>
-  <button type="button" data-width="wide" aria-pressed="true">1440 px</button>
-  <button type="button" data-width="narrow" aria-pressed="false">390 px</button>
-</div>
+    <div
+      class="review"
+      role="group"
+      aria-label="Controles de la maqueta, no forman parte del diseño"
+    >
+      <span>Maqueta</span>
+      <button type="button" data-state="normal" aria-pressed="true">
+        Día normal
+      </button>
+      <button type="button" data-state="clear" aria-pressed="false">
+        Todo al día
+      </button>
+      <button type="button" data-state="loading" aria-pressed="false">
+        Cargando
+      </button>
+      <button type="button" data-state="error" aria-pressed="false">
+        Error
+      </button>
+      <span class="sep" aria-hidden="true"></span>
+      <button type="button" data-width="wide" aria-pressed="true">
+        1440 px
+      </button>
+      <button type="button" data-width="narrow" aria-pressed="false">
+        390 px
+      </button>
+    </div>
 
-<script>
-  // Fixed severity order (S12): money of a person stuck, then disputes and shipments, then routine.
-  // Only the first three can be "Urgente". Any queue whose oldest item is older than 2 days is emphasized (S13, L8).
-  const QUEUES = [
-    { k: 'refunds', label: 'Reembolsos con problema', hint: 'El reembolso a un comprador no se completó. Ábrelo para que el comprador reciba su dinero.', dest: 'Pagos › Necesita atención › Reembolsos', href: '/payments', unit: ['reembolso', 'reembolsos'], urgent: true, money: true },
-    { k: 'failed', label: 'Pagos con error o detenidos', hint: 'El dinero de un vendedor no se pudo enviar o quedó en pausa. Revisa el motivo y vuelve a intentarlo.', dest: 'Pagos › Necesita atención', href: '/payments', unit: ['pago', 'pagos'], urgent: true, money: true },
-    { k: 'overdue', label: 'Pagos vencidos', hint: 'Pagos a vendedores que ya pasaron su fecha límite. Revísalos hoy para decidir qué hacer.', dest: 'Pagos › Pagos vencidos', href: '/payments', unit: ['pago', 'pagos'], urgent: true, money: true },
-    { k: 'disputes', label: 'Disputas abiertas', hint: 'Un comprador reportó un problema con su pedido. Revisa el caso y decide cómo resolverlo.', dest: 'Disputas', href: '/disputes', unit: ['disputa', 'disputas'] },
-    { k: 'cancel', label: 'Cancelaciones por revisar', hint: 'Intentamos cancelar la guía, pero la paquetería no lo confirmó. Revisa el caso y decide.', dest: 'Envíos', href: '/shipments', unit: ['envío', 'envíos'] },
-    { k: 'labels', label: 'Guías sin confirmar', hint: 'No sabemos si la guía de estos envíos se creó. Revisa con la paquetería y marca si existe o no.', dest: 'Envíos', href: '/shipments', unit: ['guía', 'guías'] },
-    { k: 'late', label: 'Paquetes que se movieron después de cancelar', hint: 'Un paquete se movió después de cancelar el envío. Revisa que no vaya en camino.', dest: 'Envíos', href: '/shipments', unit: ['envío', 'envíos'] },
-    { k: 'verify', label: 'Productos en revisión', hint: 'Revisa las fotos y los datos, y aprueba o rechaza la publicación.', dest: 'Verificación', href: '/verify', unit: ['producto', 'productos'] },
-    { k: 'ready', label: 'Pagos listos para liberar', hint: 'Solo aparecen los que ya se pueden liberar. Libera el dinero al vendedor.', dest: 'Pagos › Por liberar', href: '/payments', unit: ['pago', 'pagos'], money: true },
-  ];
-  // count + age of the oldest item in hours (the server read returns the oldest timestamp, S13)
-  const DATA = {
-    normal: { refunds: [0], failed: [1, 72], overdue: [0], disputes: [1, 26], cancel: [0], labels: [0], late: [2, 5], verify: [3, 50], ready: [5, 6] },
-    clear: { refunds: [0], failed: [0], overdue: [0], disputes: [0], cancel: [0], labels: [0], late: [0], verify: [0], ready: [0] },
-  };
-  const ADMINS = { dani_selene: 'D', memo_selene: 'M', karla_selene: 'K' };
-  const FEED = [
-    { day: 'Hoy', who: 'memo_selene', text: 'aprobó la publicación {obj} de @carlos_pc', obj: 'RTX 3070 Gaming OC 8 GB', href: '/products', when: 'hace 12 minutos', at: '10:30' },
-    { day: 'Hoy', who: 'dani_selene', text: 'liberó el pago al vendedor del envío {obj}', obj: '#A1B2C3', href: '/shipments', when: 'hace 38 minutos', at: '10:04' },
-    { day: 'Hoy', who: 'karla_selene', text: 'suspendió la cuenta de {obj}', obj: '@user_x', href: '/users', when: 'hace 1 hora', at: '09:41' },
-    { day: 'Hoy', who: 'dani_selene', text: 'resolvió a favor del vendedor la disputa del envío {obj}', obj: '#F7K2Q9', href: '/disputes', when: 'hace 3 horas', at: '07:52' },
-    { day: 'Hoy', who: 'memo_selene', text: 'rechazó la publicación {obj} de @tecnomty', obj: 'Ryzen 7 5800X', href: '/products', when: 'hace 5 horas', at: '05:40' },
-    { day: 'Ayer', who: 'karla_selene', text: 'le dio el sello de verificación a {obj}', obj: '@pcbuilder_mx', href: '/users', when: 'ayer, 19:05' },
-    { day: 'Ayer', who: 'dani_selene', text: 'restauró la publicación {obj} de @gpu_gdl', obj: 'Fuente EVGA 750 W Gold', href: '/products', when: 'ayer, 18:42' },
-    { day: 'Ayer', who: 'memo_selene', text: 'aprobó la publicación {obj} de @pcbuilder_mx', obj: 'Tarjeta madre B550M Aorus Elite', href: '/products', when: 'ayer, 16:10' },
-    { day: 'Ayer', who: 'dani_selene', text: 'liberó el pago al vendedor del envío {obj}', obj: '#K9M4T2', href: '/shipments', when: 'ayer, 12:31' },
-  ];
-  const $ = (id) => document.getElementById(id);
-  const icon = (n, c = 'ic xs') => `<svg class="${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
-  let state = 'normal';
-  let lastLoaded = 'normal';
+    <script>
+      // Fixed severity order (S12): money of a person stuck, then disputes and shipments, then routine.
+      // Only the first three can be "Urgente". Any queue whose oldest item is older than 2 days is emphasized (S13, L8).
+      const QUEUES = [
+        {
+          k: 'refunds',
+          label: 'Reembolsos con problema',
+          hint: 'El reembolso a un comprador no se completó. Ábrelo para que el comprador reciba su dinero.',
+          dest: 'Pagos › Necesita atención › Reembolsos',
+          href: '/payments',
+          unit: ['reembolso', 'reembolsos'],
+          urgent: true,
+          money: true,
+        },
+        {
+          k: 'failed',
+          label: 'Pagos con error o detenidos',
+          hint: 'El dinero de un vendedor no se pudo enviar o quedó en pausa. Revisa el motivo y vuelve a intentarlo.',
+          dest: 'Pagos › Necesita atención',
+          href: '/payments',
+          unit: ['pago', 'pagos'],
+          urgent: true,
+          money: true,
+        },
+        {
+          k: 'overdue',
+          label: 'Pagos vencidos',
+          hint: 'Pagos a vendedores que ya pasaron su fecha límite. Revísalos hoy para decidir qué hacer.',
+          dest: 'Pagos › Pagos vencidos',
+          href: '/payments',
+          unit: ['pago', 'pagos'],
+          urgent: true,
+          money: true,
+        },
+        {
+          k: 'disputes',
+          label: 'Disputas abiertas',
+          hint: 'Un comprador reportó un problema con su pedido. Revisa el caso y decide cómo resolverlo.',
+          dest: 'Disputas',
+          href: '/disputes',
+          unit: ['disputa', 'disputas'],
+        },
+        {
+          k: 'cancel',
+          label: 'Cancelaciones por revisar',
+          hint: 'Intentamos cancelar la guía, pero la paquetería no lo confirmó. Revisa el caso y decide.',
+          dest: 'Envíos',
+          href: '/shipments',
+          unit: ['envío', 'envíos'],
+        },
+        {
+          k: 'labels',
+          label: 'Guías sin confirmar',
+          hint: 'No sabemos si la guía de estos envíos se creó. Revisa con la paquetería y marca si existe o no.',
+          dest: 'Envíos',
+          href: '/shipments',
+          unit: ['guía', 'guías'],
+        },
+        {
+          k: 'late',
+          label: 'Paquetes que se movieron después de cancelar',
+          hint: 'Un paquete se movió después de cancelar el envío. Revisa que no vaya en camino.',
+          dest: 'Envíos',
+          href: '/shipments',
+          unit: ['envío', 'envíos'],
+        },
+        {
+          k: 'verify',
+          label: 'Productos en revisión',
+          hint: 'Revisa las fotos y los datos, y aprueba o rechaza la publicación.',
+          dest: 'Verificación',
+          href: '/verify',
+          unit: ['producto', 'productos'],
+        },
+        {
+          k: 'ready',
+          label: 'Pagos listos para liberar',
+          hint: 'Solo aparecen los que ya se pueden liberar. Libera el dinero al vendedor.',
+          dest: 'Pagos › Por liberar',
+          href: '/payments',
+          unit: ['pago', 'pagos'],
+          money: true,
+        },
+      ];
+      // count + age of the oldest item in hours (the server read returns the oldest timestamp, S13)
+      const DATA = {
+        normal: {
+          refunds: [0],
+          failed: [1, 72],
+          overdue: [0],
+          disputes: [1, 26],
+          cancel: [0],
+          labels: [0],
+          late: [2, 5],
+          verify: [3, 50],
+          ready: [5, 6],
+        },
+        clear: {
+          refunds: [0],
+          failed: [0],
+          overdue: [0],
+          disputes: [0],
+          cancel: [0],
+          labels: [0],
+          late: [0],
+          verify: [0],
+          ready: [0],
+        },
+      };
+      const ADMINS = { dani_selene: 'D', memo_selene: 'M', karla_selene: 'K' };
+      const FEED = [
+        {
+          day: 'Hoy',
+          who: 'memo_selene',
+          text: 'aprobó la publicación {obj} de @carlos_pc',
+          obj: 'RTX 3070 Gaming OC 8 GB',
+          href: '/products',
+          when: 'hace 12 minutos',
+          at: '10:30',
+        },
+        {
+          day: 'Hoy',
+          who: 'dani_selene',
+          text: 'liberó el pago al vendedor del envío {obj}',
+          obj: '#A1B2C3',
+          href: '/shipments',
+          when: 'hace 38 minutos',
+          at: '10:04',
+        },
+        {
+          day: 'Hoy',
+          who: 'karla_selene',
+          text: 'suspendió la cuenta de {obj}',
+          obj: '@user_x',
+          href: '/users',
+          when: 'hace 1 hora',
+          at: '09:41',
+        },
+        {
+          day: 'Hoy',
+          who: 'dani_selene',
+          text: 'resolvió a favor del vendedor la disputa del envío {obj}',
+          obj: '#F7K2Q9',
+          href: '/disputes',
+          when: 'hace 3 horas',
+          at: '07:52',
+        },
+        {
+          day: 'Hoy',
+          who: 'memo_selene',
+          text: 'rechazó la publicación {obj} de @tecnomty',
+          obj: 'Ryzen 7 5800X',
+          href: '/products',
+          when: 'hace 5 horas',
+          at: '05:40',
+        },
+        {
+          day: 'Ayer',
+          who: 'karla_selene',
+          text: 'le dio el sello de verificación a {obj}',
+          obj: '@pcbuilder_mx',
+          href: '/users',
+          when: 'ayer, 19:05',
+        },
+        {
+          day: 'Ayer',
+          who: 'dani_selene',
+          text: 'restauró la publicación {obj} de @gpu_gdl',
+          obj: 'Fuente EVGA 750 W Gold',
+          href: '/products',
+          when: 'ayer, 18:42',
+        },
+        {
+          day: 'Ayer',
+          who: 'memo_selene',
+          text: 'aprobó la publicación {obj} de @pcbuilder_mx',
+          obj: 'Tarjeta madre B550M Aorus Elite',
+          href: '/products',
+          when: 'ayer, 16:10',
+        },
+        {
+          day: 'Ayer',
+          who: 'dani_selene',
+          text: 'liberó el pago al vendedor del envío {obj}',
+          obj: '#K9M4T2',
+          href: '/shipments',
+          when: 'ayer, 12:31',
+        },
+      ];
+      const $ = (id) => document.getElementById(id);
+      const icon = (n, c = 'ic xs') =>
+        `<svg class="${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+      let state = 'normal';
+      let lastLoaded = 'normal';
 
-  function ageText(h) {
-    if (h < 1) return 'hace menos de 1 hora';
-    if (h < 24) return `hace ${h} ${h === 1 ? 'hora' : 'horas'}`;
-    const d = Math.floor(h / 24);
-    return `hace ${d} ${d === 1 ? 'día' : 'días'}`;
-  }
+      function ageText(h) {
+        if (h < 1) return 'hace menos de 1 hora';
+        if (h < 24) return `hace ${h} ${h === 1 ? 'hora' : 'horas'}`;
+        const d = Math.floor(h / 24);
+        return `hace ${d} ${d === 1 ? 'día' : 'días'}`;
+      }
 
-  function row(q, entry, mode) {
-    const [n, h] = entry || [];
-    const dest = `Abrir en ${q.dest}`;
-    if (mode === 'zero') {
-      return `<li><a class="row quiet" href="${q.href}" aria-label="${q.label}: sin pendientes. ${dest}">
+      function row(q, entry, mode) {
+        const [n, h] = entry || [];
+        const dest = `Abrir en ${q.dest}`;
+        if (mode === 'zero') {
+          return `<li><a class="row quiet" href="${q.href}" aria-label="${q.label}: sin pendientes. ${dest}">
         <div class="row-label">${q.label}</div><div class="row-count">Sin pendientes</div>${icon('chev', 'ic sm chev')}</a></li>`;
-    }
-    let count, spoken, age = '';
-    if (mode === 'loading') { count = '<span class="sk" style="width:36px;height:28px"></span>'; spoken = 'cargando'; }
-    else if (mode === 'error') { count = '<span class="nodata">Sin dato</span>'; spoken = 'no se pudo cargar'; }
-    else {
-      const unit = q.unit[n === 1 ? 0 : 1];
-      count = `<span class="n num">${n}</span><span class="unit">${unit}</span>`;
-      spoken = `${n} ${unit}`;
-      const stale = h > 48;
-      age = `<span class="age${stale ? ' stale' : ''}">${icon(stale ? 'hourglass' : 'clock')}El más antiguo: ${ageText(h)}${stale ? ' · lleva más de 2 días esperando' : ''}</span>`;
-      spoken += `. El más antiguo: ${ageText(h)}`;
-    }
-    const badge = mode === 'count' && q.urgent ? '<span class="urgent">Urgente</span>' : '';
-    return `<li><a class="row" href="${q.href}" aria-label="${q.label}${q.urgent && mode === 'count' ? ', urgente' : ''}: ${spoken}. ${dest}">
+        }
+        let count,
+          spoken,
+          age = '';
+        if (mode === 'loading') {
+          count = '<span class="sk" style="width:36px;height:28px"></span>';
+          spoken = 'cargando';
+        } else if (mode === 'error') {
+          count = '<span class="nodata">Sin dato</span>';
+          spoken = 'no se pudo cargar';
+        } else {
+          const unit = q.unit[n === 1 ? 0 : 1];
+          count = `<span class="n num">${n}</span><span class="unit">${unit}</span>`;
+          spoken = `${n} ${unit}`;
+          const stale = h > 48;
+          age = `<span class="age${stale ? ' stale' : ''}">${icon(stale ? 'hourglass' : 'clock')}El más antiguo: ${ageText(h)}${stale ? ' · lleva más de 2 días esperando' : ''}</span>`;
+          spoken += `. El más antiguo: ${ageText(h)}`;
+        }
+        const badge =
+          mode === 'count' && q.urgent
+            ? '<span class="urgent">Urgente</span>'
+            : '';
+        return `<li><a class="row" href="${q.href}" aria-label="${q.label}${q.urgent && mode === 'count' ? ', urgente' : ''}: ${spoken}. ${dest}">
       <div><div class="row-label">${q.label}${badge}</div>
       <div class="row-hint">${q.hint}</div>
       <div class="row-meta">${age}<span>${dest}</span></div></div>
       <div class="row-count">${count}</div>${icon('chev', 'ic sm chev')}</a></li>`;
-  }
-
-  function renderFeed(loading) {
-    if (loading) {
-      $('feed').innerHTML = '<ol aria-hidden="true">' + Array.from({ length: 6 }, () => '<li><span class="sk" style="width:32px;height:32px;border-radius:999px"></span><div><span class="sk" style="width:90%;height:12px"></span><br><span class="sk" style="width:40%;height:10px"></span></div></li>').join('') + '</ol>';
-      return;
-    }
-    const days = [...new Set(FEED.map((f) => f.day))];
-    $('feed').innerHTML = days.map((d) => `<h3>${d}</h3><ol>${FEED.filter((f) => f.day === d).map((f) =>
-      `<li><span class="initials" aria-hidden="true">${ADMINS[f.who]}</span><div><strong>${f.who}</strong> ${f.text.replace('{obj}', `<a class="obj" href="${f.href}">${f.obj}</a>`)}<time${f.at ? ` title="Hoy a las ${f.at}"` : ''}>${f.when}</time></div></li>`).join('')}</ol>`).join('');
-  }
-
-  function render() {
-    $('work').setAttribute('aria-busy', state === 'loading');
-    $('banner').innerHTML = '';
-    $('summary').textContent = '';
-    $('uptodate').hidden = true;
-    $('list').hidden = false;
-    if (state === 'loading' || state === 'error') {
-      $('meta').textContent = state === 'loading' ? 'Buscando pendientes…' : 'No se pudo actualizar · último intento a las 10:42';
-      $('list').innerHTML = QUEUES.map((q) => row(q, null, state)).join('');
-      if (state === 'error') {
-        $('banner').innerHTML = `<div class="banner error" role="alert">${icon('alert', 'ic')}<div><p class="title">No pudimos cargar los pendientes.</p><p class="body">Esto no quiere decir que no haya nada que hacer. Intenta de nuevo, o abre cada lista desde aquí abajo.</p></div><button class="btn-1" type="button" id="retry">${icon('refresh', 'ic sm')}Intentar de nuevo</button></div>`;
-        $('retry').onclick = () => refresh('normal');
       }
-      renderFeed(state === 'loading');
-      return;
-    }
-    const data = DATA[state];
-    const open = QUEUES.filter((q) => data[q.k][0] > 0);
-    const zero = QUEUES.filter((q) => data[q.k][0] === 0);
-    $('meta').textContent = 'Actualizado hace 1 minuto (10:42)';
-    if (open.length) $('summary').textContent = `Tienes pendientes en ${open.length} de ${QUEUES.length} listas. Empieza por la de arriba.`;
-    else $('banner').innerHTML = `<div class="banner calm" role="status">${icon('check', 'ic')}<div><p class="title">Todo al día.</p><p class="body">No hay nada pendiente.</p></div></div>`;
-    $('list').innerHTML = open.map((q) => row(q, data[q.k], 'count')).join('');
-    $('list').hidden = !open.length;
-    $('uptodate').hidden = !zero.length;
-    $('uptodate').open = !open.length;
-    $('uptodate-title').textContent = `Al día · ${zero.length} ${zero.length === 1 ? 'lista' : 'listas'} sin pendientes`;
-    $('uptodate-names').textContent = open.length ? zero.map((q) => q.label).join(', ') : '';
-    $('zero-list').innerHTML = zero.map((q) => row(q, data[q.k], 'zero')).join('');
-    renderFeed(false);
-  }
 
-  function setState(s) {
-    state = s;
-    if (s !== 'loading') lastLoaded = s;
-    document.querySelectorAll('[data-state]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.state === s));
-    render();
-  }
-  function refresh(after) { setState('loading'); setTimeout(() => setState(after || (lastLoaded === 'error' ? 'normal' : lastLoaded)), 900); }
+      function renderFeed(loading) {
+        if (loading) {
+          $('feed').innerHTML =
+            '<ol aria-hidden="true">' +
+            Array.from(
+              { length: 6 },
+              () =>
+                '<li><span class="sk" style="width:32px;height:32px;border-radius:999px"></span><div><span class="sk" style="width:90%;height:12px"></span><br><span class="sk" style="width:40%;height:10px"></span></div></li>',
+            ).join('') +
+            '</ol>';
+          return;
+        }
+        const days = [...new Set(FEED.map((f) => f.day))];
+        $('feed').innerHTML = days
+          .map(
+            (d) =>
+              `<h3>${d}</h3><ol>${FEED.filter((f) => f.day === d)
+                .map(
+                  (f) =>
+                    `<li><span class="initials" aria-hidden="true">${ADMINS[f.who]}</span><div><strong>${f.who}</strong> ${f.text.replace('{obj}', `<a class="obj" href="${f.href}">${f.obj}</a>`)}<time${f.at ? ` title="Hoy a las ${f.at}"` : ''}>${f.when}</time></div></li>`,
+                )
+                .join('')}</ol>`,
+          )
+          .join('');
+      }
 
-  document.querySelectorAll('[data-state]').forEach((b) => (b.onclick = () => setState(b.dataset.state)));
-  document.querySelectorAll('[data-width]').forEach((b) => (b.onclick = () => {
-    $('app').classList.toggle('narrow', b.dataset.width === 'narrow');
-    document.querySelectorAll('[data-width]').forEach((x) => x.setAttribute('aria-pressed', x === b));
-  }));
-  $('refresh').onclick = () => refresh();
+      function render() {
+        $('work').setAttribute('aria-busy', state === 'loading');
+        $('banner').innerHTML = '';
+        $('summary').textContent = '';
+        $('uptodate').hidden = true;
+        $('list').hidden = false;
+        if (state === 'loading' || state === 'error') {
+          $('meta').textContent =
+            state === 'loading'
+              ? 'Buscando pendientes…'
+              : 'No se pudo actualizar · último intento a las 10:42';
+          $('list').innerHTML = QUEUES.map((q) => row(q, null, state)).join('');
+          if (state === 'error') {
+            $('banner').innerHTML =
+              `<div class="banner error" role="alert">${icon('alert', 'ic')}<div><p class="title">No pudimos cargar los pendientes.</p><p class="body">Esto no quiere decir que no haya nada que hacer. Intenta de nuevo, o abre cada lista desde aquí abajo.</p></div><button class="btn-1" type="button" id="retry">${icon('refresh', 'ic sm')}Intentar de nuevo</button></div>`;
+            $('retry').onclick = () => refresh('normal');
+          }
+          renderFeed(state === 'loading');
+          return;
+        }
+        const data = DATA[state];
+        const open = QUEUES.filter((q) => data[q.k][0] > 0);
+        const zero = QUEUES.filter((q) => data[q.k][0] === 0);
+        $('meta').textContent = 'Actualizado hace 1 minuto (10:42)';
+        if (open.length)
+          $('summary').textContent =
+            `Tienes pendientes en ${open.length} de ${QUEUES.length} listas. Empieza por la de arriba.`;
+        else
+          $('banner').innerHTML =
+            `<div class="banner calm" role="status">${icon('check', 'ic')}<div><p class="title">Todo al día.</p><p class="body">No hay nada pendiente.</p></div></div>`;
+        $('list').innerHTML = open
+          .map((q) => row(q, data[q.k], 'count'))
+          .join('');
+        $('list').hidden = !open.length;
+        $('uptodate').hidden = !zero.length;
+        $('uptodate').open = !open.length;
+        $('uptodate-title').textContent =
+          `Al día · ${zero.length} ${zero.length === 1 ? 'lista' : 'listas'} sin pendientes`;
+        $('uptodate-names').textContent = open.length
+          ? zero.map((q) => q.label).join(', ')
+          : '';
+        $('zero-list').innerHTML = zero
+          .map((q) => row(q, data[q.k], 'zero'))
+          .join('');
+        renderFeed(false);
+      }
 
-  // Drawer below 1024 px: focus moves into the nav, Escape and the scrim close it and return focus.
-  function setNav(open) {
-    $('app').classList.toggle('nav-open', open);
-    $('menu-btn').setAttribute('aria-expanded', open);
-    if (open) $('sidebar').querySelector('a').focus(); else $('menu-btn').focus();
-  }
-  $('menu-btn').onclick = () => setNav(true);
-  $('scrim').onclick = () => setNav(false);
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && $('app').classList.contains('nav-open')) setNav(false); });
+      function setState(s) {
+        state = s;
+        if (s !== 'loading') lastLoaded = s;
+        document
+          .querySelectorAll('[data-state]')
+          .forEach((b) =>
+            b.setAttribute('aria-pressed', b.dataset.state === s),
+          );
+        render();
+      }
+      function refresh(after) {
+        setState('loading');
+        setTimeout(
+          () =>
+            setState(after || (lastLoaded === 'error' ? 'normal' : lastLoaded)),
+          900,
+        );
+      }
 
-  setState('normal');
-</script>
-</body>
+      document
+        .querySelectorAll('[data-state]')
+        .forEach((b) => (b.onclick = () => setState(b.dataset.state)));
+      document.querySelectorAll('[data-width]').forEach(
+        (b) =>
+          (b.onclick = () => {
+            $('app').classList.toggle('narrow', b.dataset.width === 'narrow');
+            document
+              .querySelectorAll('[data-width]')
+              .forEach((x) => x.setAttribute('aria-pressed', x === b));
+          }),
+      );
+      $('refresh').onclick = () => refresh();
+
+      // Drawer below 1024 px: focus moves into the nav, Escape and the scrim close it and return focus.
+      function setNav(open) {
+        $('app').classList.toggle('nav-open', open);
+        $('menu-btn').setAttribute('aria-expanded', open);
+        if (open) $('sidebar').querySelector('a').focus();
+        else $('menu-btn').focus();
+      }
+      $('menu-btn').onclick = () => setNav(true);
+      $('scrim').onclick = () => setNav(false);
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && $('app').classList.contains('nav-open'))
+          setNav(false);
+      });
+
+      setState('normal');
+    </script>
+  </body>
 </html>
