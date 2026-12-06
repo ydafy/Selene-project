@@ -5,6 +5,8 @@
  * Configura proveedores globales, inicializa servicios, maneja la Splash Animada y gestiona el estado del sistema.
  */
 
+// First import: starts Sentry before every other module loads (shared/lib/sentry-init.ts).
+import '@/shared/lib/sentry-init';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ThemeProvider } from '@shopify/restyle';
 import { PaperProvider } from 'react-native-paper';
@@ -50,14 +52,10 @@ import { useReviewStore } from '@/features/orders/store/use-review-store';
 import { pushRegistrar } from '@/features/notifications/lib/push-registration';
 
 import { SystemGuard } from '@/shared/ui/feedback/system-guard';
-import { initSentry } from '@/shared/lib/sentry';
 import { GlobalErrorBoundary } from '@/shared/ui/feedback/global-error-boundary';
 
 // --- 1. BOOTSTRAP (Configuración Global Permanente - FUERA DEL COMPONENTE) ---
 SplashScreen.preventAutoHideAsync();
-
-// Crash reporting: on only in staging and production builds with a DSN (shared/lib/sentry.ts).
-initSentry();
 
 // A. Configuración de Red: Se hace una sola vez al cargar el archivo
 onlineManager.setEventListener((setOnline) => {
