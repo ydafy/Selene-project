@@ -10,3 +10,5 @@ e432c36536451bf2692a674ebd3cadb68c9c30ec
 8cf48a29619658179e86fdbd2defc8550a73ce85
 # style: format the repository with Prettier
 76a78b63744049290a9b603d4555b6d7fba4e9a6
+# style(design): format the admin home inbox artboards with Prettier
+9db690e36b153bed8a7e76353f071c1225c30370
