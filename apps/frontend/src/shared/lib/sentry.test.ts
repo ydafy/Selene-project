@@ -7,13 +7,15 @@ mock.module('@sentry/react-native', () => ({
   wrap: (component: unknown) => component,
 }));
 
-const { createSentryReporting, stripPersonalData } = await import('./sentry');
+const { createSentryReporting, dropConsoleBreadcrumbs, stripPersonalData } =
+  await import('./sentry');
 
 type InitOptions = {
   dsn?: string;
   environment?: string;
   sendDefaultPii?: boolean;
   beforeSend?: unknown;
+  beforeBreadcrumb?: unknown;
 };
 
 const DSN = 'https://public@o1.ingest.sentry.io/2';
@@ -51,6 +53,7 @@ describe('Sentry gating (docs/observability.md: only staging and production repo
         environment,
         sendDefaultPii: false,
         beforeSend: stripPersonalData,
+        beforeBreadcrumb: dropConsoleBreadcrumbs,
       });
     });
   }
@@ -154,5 +157,21 @@ describe('stripPersonalData (same rule as supabase/functions/_shared/sentry.ts)'
       message: 'boom',
       tags: { screen: 'home' },
     });
+  });
+});
+
+describe('dropConsoleBreadcrumbs (console output can carry ids and user text)', () => {
+  it('drops console breadcrumbs', () => {
+    expect(
+      dropConsoleBreadcrumbs({
+        category: 'console',
+        message: 'Review payload {"reviewer_id":"u1","comment":"text"}',
+      }),
+    ).toBeNull();
+  });
+
+  it('keeps the other breadcrumbs unchanged', () => {
+    const navigation = { category: 'navigation', data: { to: '/home' } };
+    expect(dropConsoleBreadcrumbs(navigation)).toBe(navigation);
   });
 });

@@ -27,6 +27,7 @@ export interface SentrySdk {
     environment: string;
     sendDefaultPii: false;
     beforeSend: typeof stripPersonalData;
+    beforeBreadcrumb: typeof dropConsoleBreadcrumbs;
   }): unknown;
   /** Returns the event id. */
   captureException(error: unknown): string;
@@ -43,6 +44,14 @@ export const stripPersonalData = <
   return event;
 };
 
+/**
+ * Drops console breadcrumbs: app logs can carry row ids and user text, and the
+ * SDK would attach them to any later event of the session.
+ */
+export const dropConsoleBreadcrumbs = <T extends { category?: string }>(
+  breadcrumb: T,
+): T | null => (breadcrumb.category === 'console' ? null : breadcrumb);
+
 export function createSentryReporting(sdk: SentrySdk) {
   let initialized = false;
 
@@ -57,6 +66,7 @@ export function createSentryReporting(sdk: SentrySdk) {
         environment,
         sendDefaultPii: false,
         beforeSend: stripPersonalData,
+        beforeBreadcrumb: dropConsoleBreadcrumbs,
       });
       initialized = true;
     } catch {
