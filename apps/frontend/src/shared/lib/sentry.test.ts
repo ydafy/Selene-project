@@ -7,8 +7,12 @@ mock.module('@sentry/react-native', () => ({
   wrap: (component: unknown) => component,
 }));
 
-const { createSentryReporting, dropConsoleBreadcrumbs, stripPersonalData } =
-  await import('./sentry');
+const {
+  createSentryReporting,
+  dropConsoleBreadcrumbs,
+  scrubBreadcrumb,
+  stripPersonalData,
+} = await import('./sentry');
 
 type InitOptions = {
   dsn?: string;
@@ -53,7 +57,7 @@ describe('Sentry gating (docs/observability.md: only staging and production repo
         environment,
         sendDefaultPii: false,
         beforeSend: stripPersonalData,
-        beforeBreadcrumb: dropConsoleBreadcrumbs,
+        beforeBreadcrumb: scrubBreadcrumb,
       });
     });
   }
@@ -170,8 +174,62 @@ describe('dropConsoleBreadcrumbs (console output can carry ids and user text)', 
     ).toBeNull();
   });
 
+  it('drops console breadcrumbs of every level', () => {
+    for (const level of ['log', 'info', 'warning', 'error', 'debug']) {
+      expect(
+        dropConsoleBreadcrumbs({ category: 'console', level, message: 'x' }),
+      ).toBeNull();
+    }
+  });
+
   it('keeps the other breadcrumbs unchanged', () => {
     const navigation = { category: 'navigation', data: { to: '/home' } };
     expect(dropConsoleBreadcrumbs(navigation)).toBe(navigation);
+    const noCategory: { category?: string; message: string } = {
+      message: 'no category',
+    };
+    expect(dropConsoleBreadcrumbs(noCategory)).toBe(noCategory);
+  });
+});
+
+describe('scrubBreadcrumb (request URLs carry row ids and search text in the query)', () => {
+  for (const category of ['xhr', 'fetch']) {
+    it(`removes the query and fragment of a ${category} URL and keeps the rest`, () => {
+      const crumb = {
+        category,
+        type: 'http',
+        data: {
+          method: 'GET',
+          url: 'https://acoiclkeymgtlwcxilun.supabase.co/rest/v1/products?select=*&seller_id=eq.0b7c-uuid#x',
+          status_code: 500,
+        },
+      };
+
+      expect(scrubBreadcrumb(crumb)).toEqual({
+        category,
+        type: 'http',
+        data: {
+          method: 'GET',
+          url: 'https://acoiclkeymgtlwcxilun.supabase.co/rest/v1/products',
+          status_code: 500,
+        },
+      });
+    });
+  }
+
+  it('drops console breadcrumbs', () => {
+    expect(
+      scrubBreadcrumb({ category: 'console', message: 'payload' }),
+    ).toBeNull();
+  });
+
+  it('keeps a request URL without a query and other breadcrumbs unchanged', () => {
+    const plain = {
+      category: 'fetch',
+      data: { url: 'https://x.mx/rest/v1/orders' },
+    };
+    expect(scrubBreadcrumb(plain)).toEqual(plain);
+    const navigation = { category: 'navigation', data: { to: '/home' } };
+    expect(scrubBreadcrumb(navigation)).toBe(navigation);
   });
 });

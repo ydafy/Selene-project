@@ -98,7 +98,7 @@ Today: `cron-watchdog` keeps one row per active cron job in `internal.cron_job_w
 ## Keep personal data out
 
 - `withSentry` initializes the SDK with `sendDefaultPii: false`. Its `beforeSend` drops `event.user` and `event.request`. `withSentry` never attaches bodies, headers, URLs, query strings, user ids, or emails. In place. One exception carries free data: `cron-watchdog` attaches the `context` of each `internal.ops_failures` row as an extra, so code that writes that row keeps personal data out of `context`.
-- The mobile app initializes the SDK with `sendDefaultPii: false`, and its `beforeSend` drops `event.user` and `event.request` (`apps/frontend/src/shared/lib/sentry.ts`). In place.
+- The mobile app initializes the SDK with `sendDefaultPii: false`, and its `beforeSend` drops `event.user` and `event.request`, and its `beforeBreadcrumb` drops console breadcrumbs and cuts the query from request URLs, where Supabase filters carry row ids and search text (`apps/frontend/src/shared/lib/sentry.ts`). Native HTTP breadcrumbs from iOS and Android bypass `beforeBreadcrumb`; the device proof (T17) checks what they carry. In place.
 - Sentry infers the client IP at ingest anyway. Turn on the setting **Prevent Storing of IP Addresses**, and keep **Data Scrubber** and **Use Default Scrubbers** on (Settings, Security & Privacy). Advanced Data Scrubbing rules are not needed. In place since 2026-12-03 (organization setting); `docs/go-live.md`, "12. Verification", checks it again at launch.
 
 ## Every deploy is a release
