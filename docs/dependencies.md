@@ -40,7 +40,7 @@ Run the steps in this order:
    1. Commit 1 updates every row under "Safe updates (patch and minor)".
    2. Commit 2 runs `npx expo install --fix` from `apps/frontend` for the rows under "Expo-pinned packages with a newer version in range".
 
-   Never change an Expo-pinned package outside `npx expo install --fix`. Never apply a held-back major. A held-back package still gets its patch and minor updates in commit 1.
+   Never change an Expo-pinned package outside `npx expo install --fix`, except the exclusion listed in "Move Expo-pinned packages only with Expo". Never apply a held-back major. A held-back package still gets its patch and minor updates in commit 1.
 
 3. Run the judgment lane. Review each major with `selene-dependency-review`. An Expo SDK upgrade is also reviewed there, but it keeps its own procedure (`odd/tasks/expo-sdk-upgrade.md`) and its own worktree.
    - If the recommendation is "update now", make one commit per major. Packages that must move together share one commit. Fix every breaking change the changelog lists.
@@ -208,6 +208,10 @@ Each Expo SDK pins the versions of its native packages (`expo-*`, `react-native`
 
 1. Run `npx expo install --fix` from `apps/frontend`, never from the root. Running it at the root breaks native autolinking.
 2. Run `npx expo install --check` from `apps/frontend` to list packages that do not match the installed SDK.
+
+One exception, listed in `expo.install.exclude` in `apps/frontend/package.json`, so `expo install` and `expo-doctor` skip it:
+
+- `@stripe/stripe-react-native` 0.82.0 instead of the 0.81.0 that Expo SDK 58 pins (#861). With 0.81.0 every Android release build fails in `lintVitalAnalyzeRelease`, because it cannot resolve Google's private `play-services-tapandpay` (expo/expo#52642); 0.82.0 excludes it (stripe/stripe-react-native#2704). Bump it by editing `package.json`, read its changelog, and check a card and a Google Pay payment on a device. Remove the exclusion when an Expo SDK pins 0.82.0 or later; 0.84.0 and later drop the `disableSPM` option that `apps/frontend/app.json` sets. The weekly report still lists it under "Expo-pinned packages with a newer major"; that row does not apply while the exclusion stands.
 
 ## Check before you add a dependency
 
