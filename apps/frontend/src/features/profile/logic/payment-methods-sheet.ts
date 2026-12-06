@@ -38,7 +38,7 @@ export type PaymentMethodsSession = {
  * Fetches a CustomerSession and a SetupIntent before the sheet opens, so a
  * failure keeps the sheet closed and the screen can offer a retry.
  *
- * stripe-react-native 0.81.0 does not catch a rejected
+ * stripe-react-native 0.82.0 does not catch a rejected
  * `provideSetupIntentClientSecret` and cannot pass an error to the native
  * request (`CustomerSheet.tsx` listener, string-only
  * `clientSecretProviderSetupIntentClientSecretCallback`), so a rejection would
