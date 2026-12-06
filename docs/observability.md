@@ -16,24 +16,26 @@ The three outputs follow Google SRE, "Monitoring Distributed Systems".
 
 Email is not an alert feed: only the four rules below send mail, and a mail filter moves them out of the inbox into the paging label. On the free Developer plan Sentry notifies by email only; Discord and Slack require the Team plan ("Requires Team Plan or above", checked 2026-12-03). When Selene moves to Team, pages go to the Discord server for Selene, channel `#alerts-prod`, already created, and the cron monitor keeps email as its backup.
 
-Today: the mail filter and the rules below are not set up. Which default Sentry alerts are active is unverified. Pending: launch steps in `docs/go-live.md`, "12. Verification".
+Today: the rules below are in place on staging (2026-12-04; mobile connected 2026-12-06). The mail filter is unverified. Pending: launch steps in `docs/go-live.md`, "12. Verification".
 
 ## Sentry alert rules
 
 The maintainer configures these rules in the Sentry dashboard. This list exists so the rules can be rebuilt. Every rule filters on one environment: `staging` until go-live, `production` after (see the next section). Sentry's default rule "Send a notification for high priority issues" filters on no environment; it is replaced by these.
 
-| Rule                                        | Output       |
-| ------------------------------------------- | ------------ |
-| A new issue is created                      | Page         |
-| A resolved issue comes back (regression)    | Page         |
-| One issue receives more than 50 events/hour | Page         |
-| The cron monitor misses a check-in or fails | Page + email |
+| Rule                                         | Output       |
+| -------------------------------------------- | ------------ |
+| A new issue is created                       | Page         |
+| A resolved issue comes back (regression)     | Page         |
+| One issue receives more than 100 events/hour | Page         |
+| The cron monitor misses a check-in or fails  | Page + email |
+
+In Sentry, the first three rows are two rules, `Page: new or regressed issue` and `Page: high volume`, each connected to the Issue Stream of both `selene-edge-functions` and `selene-mobile`, so one rule covers both apps. The volume rule sends at most one email per hour. The fourth row is `Page: cron monitor`, on `selene-edge-functions` only. Every rule emails the maintainer.
 
 Everything else waits for the weekly routine.
 
 Every page needs an action. If a page fires twice without anyone having to act, change the rule or stop the code from reporting that event.
 
-Today: not configured. Pending: launch step in `docs/go-live.md`, "12. Verification".
+Today: configured on `staging`. Pending: the switch to `production` at go-live, `docs/go-live.md`, "12. Verification".
 
 ## Only deployed projects report, each under its own environment
 
@@ -53,13 +55,13 @@ Staging events sent before 2026-12-03 are tagged `production` (SELENE-EDGE-FUNCT
 
 ## One Sentry project per app
 
-| App                        | Sentry project                           | Status                                        |
-| -------------------------- | ---------------------------------------- | --------------------------------------------- |
-| Edge Functions, staging    | `selene-edge-functions`                  | In place                                      |
-| Edge Functions, production | `selene-edge-functions-prod` (suggested) | Created at go-live (`docs/go-live.md`).       |
-| Mobile app, staging        | `selene-mobile`                          | SDK in place (#685); project not created yet. |
-| Mobile app, production     | `selene-mobile-prod` (suggested)         | Created at go-live (`docs/go-live.md`).       |
-| Admin-web                  | None                                     | No reporting. Pending, #828.                  |
+| App                        | Sentry project                           | Status                                   |
+| -------------------------- | ---------------------------------------- | ---------------------------------------- |
+| Edge Functions, staging    | `selene-edge-functions`                  | In place                                 |
+| Edge Functions, production | `selene-edge-functions-prod` (suggested) | Created at go-live (`docs/go-live.md`).  |
+| Mobile app, staging        | `selene-mobile`                          | Project and alert rules in place (#685). |
+| Mobile app, production     | `selene-mobile-prod` (suggested)         | Created at go-live (`docs/go-live.md`).  |
+| Admin-web                  | None                                     | No reporting. Pending, #828.             |
 
 ## 4xx is the client's fault, 5xx is the server's
 
