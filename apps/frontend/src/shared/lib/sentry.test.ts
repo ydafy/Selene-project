@@ -223,6 +223,15 @@ describe('scrubBreadcrumb (request URLs carry row ids and search text in the que
     ).toBeNull();
   });
 
+  it('keeps a request breadcrumb without data or with a non-string URL unchanged', () => {
+    const noData: { category: string; data?: { [key: string]: unknown } } = {
+      category: 'xhr',
+    };
+    expect(scrubBreadcrumb(noData)).toBe(noData);
+    const oddUrl = { category: 'fetch', data: { url: 42 } };
+    expect(scrubBreadcrumb(oddUrl)).toBe(oddUrl);
+  });
+
   it('keeps a request URL without a query and other breadcrumbs unchanged', () => {
     const plain = {
       category: 'fetch',
