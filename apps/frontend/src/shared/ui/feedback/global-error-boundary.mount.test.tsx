@@ -29,6 +29,8 @@ if (process.env.SELENE_GLOBAL_ERROR_MOUNT_CHILD !== '1') {
   let nextEventId: string | null = null;
   const captureError = mock((error: unknown) => (error ? nextEventId : null));
 
+  const hideAsync = mock(async () => {});
+  mock.module('expo-router', () => ({ SplashScreen: { hideAsync } }));
   mock.module('react-native', () => ({
     StyleSheet: { flatten: (style: unknown) => style },
   }));
@@ -109,6 +111,7 @@ if (process.env.SELENE_GLOBAL_ERROR_MOUNT_CHILD !== '1') {
 
   test('shows no REPORT_ID when Sentry returned no event id', async () => {
     captureError.mockClear();
+    hideAsync.mockClear();
     nextEventId = null;
     const error = new Error('boom');
 
@@ -122,5 +125,15 @@ if (process.env.SELENE_GLOBAL_ERROR_MOUNT_CHILD !== '1') {
       texts(view).filter((text) => text.includes('globalError.reportId')),
     ).toEqual([]);
     expect(texts(view)).toContain('common:globalError.title');
+  });
+
+  test('hides the native splash, which the replaced root layout would have hidden', async () => {
+    hideAsync.mockClear();
+
+    await render(
+      <GlobalErrorBoundary error={new Error('boom')} retry={async () => {}} />,
+    );
+
+    expect(hideAsync).toHaveBeenCalledTimes(1);
   });
 }

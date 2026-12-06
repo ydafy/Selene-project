@@ -3,10 +3,12 @@
  * It replaces the root layout, so it brings its own theme providers. Reports the
  * error to Sentry and shows the Sentry event id as REPORT_ID only when Sentry
  * returned one (no reporting in development or local builds, so no id).
+ * It also hides the native splash: the root layout's animated splash, which
+ * normally hides it, is unmounted when an error replaces the layout.
  */
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ErrorBoundaryProps } from 'expo-router';
+import { SplashScreen, type ErrorBoundaryProps } from 'expo-router';
 import Animated, { withSpring } from 'react-native-reanimated';
 import { ThemeProvider, useTheme } from '@shopify/restyle';
 import { PaperProvider } from 'react-native-paper';
@@ -47,6 +49,10 @@ function GlobalErrorContent({ error, retry }: ErrorBoundaryProps) {
   useEffect(() => {
     setReportId(captureError(error));
   }, [error]);
+
+  useEffect(() => {
+    SplashScreen.hideAsync().catch(() => {});
+  }, []);
 
   return (
     <Box
