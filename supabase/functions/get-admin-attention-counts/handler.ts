@@ -1,0 +1,364 @@
+/**
+ * @file supabase/functions/get-admin-attention-counts/handler.ts
+ *
+ * Counts for the admin-web home inbox (#867): for each admin queue, how many items wait and
+ * since when the oldest one waits. Each count reads the same source the queue's screen reads
+ * (S2): the admin views with the caller's own session, so `is_admin()` sees the admin, and the
+ * service-only functions with server credentials. One failing source never hides the others: its
+ * queue answers `count: null` with an error code. Only counts and timestamps leave; never amounts.
+ */
+
+import type { SupabaseClient } from '../_shared/supabase-js.ts';
+
+import type { Database } from '../../../packages/types/src/database.types.ts';
+import { isActiveAdmin } from '../_shared/auth/admin-auth.ts';
+
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+/** Fixed order by severity (S12): money stuck first, then disputes and shipments, then routine. */
+const QUEUE_KEYS = [
+  'refunds',
+  'failed',
+  'overdue',
+  'disputes',
+  'cancel',
+  'labels',
+  'late',
+  'verify',
+  'ready',
+] as const;
+type QueueKey = (typeof QUEUE_KEYS)[number];
+
+type ListFunction =
+  | 'fn_list_shipment_refund_problems'
+  | 'fn_list_shipment_cancellation_reviews'
+  | 'fn_list_shipment_label_reconciliations'
+  | 'fn_list_shipment_late_carrier_activity';
+type PayoutBucket = 'ready' | 'overdue' | 'action-required';
+type AdminView = 'verify' | 'disputes';
+type RpcResult = { data: unknown; error: { message: string } | null };
+type ViewResult = {
+  count: number | null;
+  oldest: unknown;
+  error: { message: string } | null;
+};
+
+/** Pages of 20 groups read for the oldest overdue or failed payout before giving up with a warning. */
+export const PAYOUT_PAGE_CAP = 25;
+
+export type AdminAttentionCountsDeps = {
+  /** The user id behind the access token, or null when it does not resolve to a user. */
+  getUserId: (accessToken: string) => Promise<string | null>;
+  /** True only for an active admin (see isActiveAdmin); throws when the lookup fails. */
+  isAdmin: (userId: string) => Promise<boolean>;
+  /** A service-only `fn_list_shipment_*` function, read with server credentials. */
+  listRows: (name: ListFunction) => Promise<RpcResult>;
+  /** `fn_get_admin_payout_queue`, read with server credentials. */
+  payoutQueue: (
+    bucket: PayoutBucket,
+    page: number,
+    scope: 'page' | 'selection',
+  ) => Promise<RpcResult>;
+  /** An admin view, read with the caller's own session. */
+  readView: (accessToken: string, view: AdminView) => Promise<ViewResult>;
+  log: (
+    level: 'INFO' | 'WARN' | 'ERROR',
+    msg: string,
+    data?: Record<string, unknown>,
+  ) => unknown;
+  /** Reports a failed source to Sentry; never throws. */
+  reportFailure: (queue: string) => unknown;
+};
+
+type Counted = { count: number; oldest_at: string | null };
+
+const respond = (status: number, body: Record<string, unknown>): Response =>
+  new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+
+const fail = (status: number, code: string): Response =>
+  respond(status, { error: code });
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** A timestamp as ISO, null when absent; throws on anything else so the queue fails closed. */
+function toTime(value: unknown): Date | null {
+  if (value === null || value === undefined) return null;
+  const time = typeof value === 'string' ? new Date(value) : null;
+  if (!time || Number.isNaN(time.getTime())) throw new Error('INVALID_TIME');
+  return time;
+}
+
+function oldest(values: unknown[]): string | null {
+  const times = values.map(toTime).filter((time) => time !== null);
+  if (times.length === 0) return null;
+  return new Date(Math.min(...times.map((t) => t.getTime()))).toISOString();
+}
+
+const unwrap = ({ data, error }: RpcResult): unknown => {
+  if (error) throw new Error(error.message);
+  return data;
+};
+
+function rowsOf(data: unknown): Record<string, unknown>[] {
+  const rows = Array.isArray(data) ? data.map(asRecord) : null;
+  if (!rows || rows.some((row) => row === null))
+    throw new Error('INVALID_ROWS');
+  return rows as Record<string, unknown>[];
+}
+
+/** The fields of a `fn_get_admin_payout_queue` answer the counts read. */
+function payoutAnswer(data: unknown) {
+  const answer = asRecord(data);
+  const counts = asRecord(answer?.counts);
+  if (
+    !answer ||
+    !counts ||
+    !isCount(answer.totalPages) ||
+    !isCount(answer.selectedGroupCount)
+  )
+    throw new Error('INVALID_QUEUE_RESPONSE');
+  return {
+    counts,
+    rows: rowsOf(answer.rows),
+    totalPages: answer.totalPages,
+    selectedGroupCount: answer.selectedGroupCount,
+  };
+}
+
+function countOf(counts: Record<string, unknown>, bucket: PayoutBucket) {
+  const count = counts[bucket];
+  if (!isCount(count)) throw new Error('INVALID_QUEUE_RESPONSE');
+  return count;
+}
+
+export function createAdminAttentionCountsHandler(
+  deps: AdminAttentionCountsDeps,
+) {
+  const fromList =
+    (name: ListFunction, column: string) => async (): Promise<Counted> => {
+      const rows = rowsOf(unwrap(await deps.listRows(name)));
+      return {
+        count: rows.length,
+        oldest_at: oldest(rows.map((r) => r[column])),
+      };
+    };
+
+  const fromView =
+    (accessToken: string, view: AdminView) => async (): Promise<Counted> => {
+      const {
+        count,
+        oldest: first,
+        error,
+      } = await deps.readView(accessToken, view);
+      if (error) throw new Error(error.message);
+      if (!isCount(count)) throw new Error('INVALID_COUNT');
+      return { count, oldest_at: oldest([first]) };
+    };
+
+  // "Solo los elegibles" (S4): the selection holds every selectable seller group; the oldest is the
+  // oldest row that can be released, by the same rule the SQL uses to make a group selectable.
+  const ready = async (): Promise<Counted> => {
+    const answer = payoutAnswer(
+      unwrap(await deps.payoutQueue('ready', 0, 'selection')),
+    );
+    const eligible = answer.rows.filter(
+      (row) =>
+        row.is_eligible === true &&
+        typeof row.release_amount_cents === 'number' &&
+        row.release_amount_cents > 0,
+    );
+    return {
+      count: answer.selectedGroupCount,
+      oldest_at: oldest(eligible.map((row) => row.completed_at)),
+    };
+  };
+
+  // The count is the bucket's group count; the oldest needs every page of the bucket.
+  const paged =
+    (
+      queue: QueueKey,
+      bucket: PayoutBucket,
+      since: (row: Record<string, unknown>) => unknown,
+    ) =>
+    async (): Promise<Counted> => {
+      const times: unknown[] = [];
+      let count = 0;
+      for (let page = 0; ; page += 1) {
+        const answer = payoutAnswer(
+          unwrap(await deps.payoutQueue(bucket, page, 'page')),
+        );
+        if (page === 0) count = countOf(answer.counts, bucket);
+        times.push(...answer.rows.map(since));
+        if (page + 1 >= answer.totalPages) break;
+        if (page + 1 >= PAYOUT_PAGE_CAP) {
+          deps.log('WARN', 'Admin attention payout pages capped', {
+            queue,
+            totalPages: answer.totalPages,
+          });
+          break;
+        }
+      }
+      return { count, oldest_at: oldest(times) };
+    };
+
+  return async (req: Request): Promise<Response> => {
+    if (req.method !== 'GET' && req.method !== 'POST')
+      return fail(405, 'METHOD_NOT_ALLOWED');
+
+    try {
+      const authorization = req.headers.get('Authorization') ?? '';
+      const token = authorization.startsWith('Bearer ')
+        ? authorization.slice(7).trim()
+        : '';
+      if (!token) return fail(401, 'AUTH_REQUIRED');
+
+      const adminId = await deps.getUserId(token);
+      if (!adminId) return fail(401, 'AUTH_REQUIRED');
+
+      if (!(await deps.isAdmin(adminId))) return fail(403, 'ADMIN_ONLY');
+
+      const sources: Record<QueueKey, () => Promise<Counted>> = {
+        refunds: fromList('fn_list_shipment_refund_problems', 'since'),
+        // A run parked with no failure time waits since its shipment completed.
+        failed: paged(
+          'failed',
+          'action-required',
+          (row) => row.payout_run_failed_at ?? row.completed_at,
+        ),
+        overdue: paged('overdue', 'overdue', (row) => row.completed_at),
+        disputes: fromView(token, 'disputes'),
+        cancel: fromList(
+          'fn_list_shipment_cancellation_reviews',
+          'review_required_at',
+        ),
+        labels: fromList('fn_list_shipment_label_reconciliations', 'stuck_at'),
+        late: fromList(
+          'fn_list_shipment_late_carrier_activity',
+          'late_carrier_activity_at',
+        ),
+        verify: fromView(token, 'verify'),
+        ready,
+      };
+
+      const results = await Promise.allSettled(
+        QUEUE_KEYS.map((key) => sources[key]()),
+      );
+      const queues = QUEUE_KEYS.map((key, index) => {
+        const result = results[index];
+        if (result.status === 'fulfilled') return { key, ...result.value };
+        deps.log('ERROR', 'Admin attention source failed', {
+          queue: key,
+          error:
+            result.reason instanceof Error
+              ? result.reason.message
+              : String(result.reason),
+        });
+        return { key, count: null, oldest_at: null, error: 'SOURCE_FAILED' };
+      });
+      // Awaited: the runtime may stop the worker once the response is sent.
+      await Promise.allSettled(
+        queues
+          .filter((queue) => queue.count === null)
+          .map(async (queue) => await deps.reportFailure(queue.key)),
+      );
+
+      deps.log('INFO', 'Admin attention counts read', {
+        adminId,
+        failed: queues.filter((queue) => queue.count === null).length,
+      });
+      return respond(200, { queues });
+    } catch (error: unknown) {
+      deps.log('ERROR', 'Admin attention counts crashed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return fail(500, 'INTERNAL_ERROR');
+    }
+  };
+}
+
+/**
+ * The real ports. Server credentials resolve the token, decide the admin from
+ * `profiles_private` (never JWT claims) and read the service-only functions; the caller's own
+ * session reads the admin views, whose rows exist only when `is_admin()` is true.
+ */
+export function createSupabaseAdminAttentionCountsPorts(
+  getAdmin: () => SupabaseClient<Database>,
+  getCaller: (accessToken: string) => SupabaseClient<Database>,
+): Omit<AdminAttentionCountsDeps, 'log' | 'reportFailure'> {
+  return {
+    getUserId: async (accessToken) => {
+      const {
+        data: { user },
+        error,
+      } = await getAdmin().auth.getUser(accessToken);
+      return error || !user ? null : user.id;
+    },
+    isAdmin: async (userId) => {
+      const { data, error } = await getAdmin()
+        .from('profiles_private')
+        .select('role, status')
+        .eq('id', userId)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return isActiveAdmin(data);
+    },
+    listRows: async (name) => {
+      const { data, error } = await getAdmin().rpc(name);
+      return { data: data as unknown, error };
+    },
+    payoutQueue: async (bucket, page, scope) => {
+      const { data, error } = await getAdmin().rpc(
+        'fn_get_admin_payout_queue',
+        { p_search: '', p_bucket: bucket, p_page: page, p_scope: scope },
+      );
+      return { data: data as unknown, error };
+    },
+    readView: async (accessToken, view) => {
+      const client = getCaller(accessToken);
+      if (view === 'verify') {
+        const total = client
+          .from('admin_product_queue_view')
+          .select('verification_id', { count: 'exact', head: true });
+        const first = client
+          .from('admin_product_queue_view')
+          .select('submitted_at')
+          .order('submitted_at', { ascending: true })
+          .limit(1);
+        const [counted, listed] = await Promise.all([total, first]);
+        return {
+          count: counted.count,
+          oldest: listed.data?.[0]?.submitted_at ?? null,
+          error: counted.error ?? listed.error,
+        };
+      }
+      // The Disputas screen counts these three statuses as open (S5).
+      const open: Database['public']['Enums']['dispute_status'][] = [
+        'open',
+        'under_review',
+        'waiting_return',
+      ];
+      const total = client
+        .from('admin_disputes_monitor_view')
+        .select('dispute_id', { count: 'exact', head: true })
+        .in('dispute_status', open);
+      const first = client
+        .from('admin_disputes_monitor_view')
+        .select('dispute_date')
+        .in('dispute_status', open)
+        .order('dispute_date', { ascending: true, nullsFirst: false })
+        .limit(1);
+      const [counted, listed] = await Promise.all([total, first]);
+      return {
+        count: counted.count,
+        oldest: listed.data?.[0]?.dispute_date ?? null,
+        error: counted.error ?? listed.error,
+      };
+    },
+  };
+}

@@ -48,7 +48,9 @@ const NAMED_BY_ADMIN_WEB = FUNCTIONS.filter((name) =>
 // Functions built for an admin-web screen that does not call them yet, each with the task that
 // adds the caller. They already serve with CORS so the function and its screen can ship apart; an
 // entry must go once the admin-web names the function (checked below).
-const PENDING_ADMIN_WEB_CALLERS: Record<string, string> = {};
+const PENDING_ADMIN_WEB_CALLERS: Record<string, string> = {
+  'get-admin-attention-counts': 'T4 of odd/tasks/admin-home-inbox.md (#867)',
+};
 
 const ADMIN_WEB_FUNCTIONS = [
   ...NAMED_BY_ADMIN_WEB,
