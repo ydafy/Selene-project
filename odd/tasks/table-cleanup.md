@@ -39,7 +39,7 @@ Scope reviewed against the code and the live project on 2026-11-16 (L2): leases,
   - [x] T6a (S6a, S6c) failures table and the cron and trigger writers. 88790c28 (L19).
   - [x] T6b (S6d) RPC error paths, #153. 9911511b (L20).
   - [x] T6c (S6b) `cron-watchdog` reports the failures. SQL a8f51481, Edge e7b513bb and 2040916f (L21, L23).
-  - [x] T6d (S6e) drop `system_logs`. On `feat/sentry-mobile-685` (`odd/tasks/sentry-observability.md` T16), commit pending (L33).
+  - [x] T6d (S6e) drop `system_logs`. On `feat/sentry-mobile-685` (`odd/tasks/sentry-observability.md` T16), commit 4acf355e (L33).
 - [x] T7 (S7, #642) saved cards from Stripe, drop `payment_methods`. Branch `chore/saved-cards-from-stripe` from `origin/main` 0269a8c9 (L24, L25).
   - [x] T7a (S7a-S7c) Edge Functions: CustomerSession in checkout and returns, payment methods endpoint, webhook. 2b42c596 (payments, own commit; L26).
   - [x] T7b (S7d) frontend: checkout without the picker, profile payment methods with CustomerSheet. c4535187 (L26).
