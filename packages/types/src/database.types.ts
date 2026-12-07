@@ -4274,6 +4274,7 @@ export type Database = {
         Returns: {
           action: string;
           jobname: string;
+          observed_since: string;
           reason: string;
         }[];
       };

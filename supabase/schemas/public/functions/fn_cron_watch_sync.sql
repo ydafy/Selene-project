@@ -1,5 +1,6 @@
--- cron-watchdog report state (#620, odd/tasks/sentry-observability.md S9, T11).
--- p_jobs is the full list of active cron jobs as the watchdog classified them:
+-- cron-watchdog report state (#620, odd/tasks/sentry-observability.md S9, T11;
+-- S11, T18, T19). p_jobs is the full list of active cron jobs as the watchdog
+-- classified them:
 -- [{"jobname": text, "jobid": integer,
 --   "reason": 'failed' | 'overdue' | 'unsupported-schedule' | null}],
 -- the job's pg_cron jobid and lasting condition, null when it has none. HTTP
@@ -8,15 +9,19 @@
 -- (first_seen_at = now(), the start of their grace), deletes rows of jobs
 -- missing from the list, restarts the row of a job whose jobid changed (#852:
 -- unscheduled and scheduled again under the same name, so a new job with no run
--- history: first_seen_at = now(), report state cleared, no 'clear' returned),
--- and returns only what the watchdog must act on, ordered by jobname:
---   'report' with the reason: a new or changed reason, or the same reason 24
---   hours or more after its last recorded report. A report is returned, not
---   recorded: the watchdog records it with fn_cron_watch_mark_reported once
---   Sentry accepted it, so a report that was not delivered comes back on the
---   next call (at-least-once);
---   'clear' with the previous reason: a job that recovered (log only); its
---   state is cleared in this call.
+-- history: first_seen_at = now(), occurrence cleared, no 'clear' returned),
+-- records the observed occurrence of each job (a reason different from the
+-- stored observed_reason is a new occurrence: observed_since = now(),
+-- reported_at = NULL, so a reason that Sentry never accepted stays undelivered
+-- whatever was delivered before, #853), and returns only what the watchdog must
+-- act on, ordered by jobname:
+--   'report' with the reason and observed_since: an occurrence not delivered
+--   yet, or delivered 24 hours ago or more. A report is returned, not
+--   recorded: the watchdog records it with fn_cron_watch_mark_reported, naming
+--   the occurrence (reason and observed_since), once Sentry accepted it, so a
+--   report that was not delivered comes back on the next call (at-least-once);
+--   'clear' with the previous reason and a NULL observed_since: a job that
+--   recovered (log only); its occurrence is cleared in this call.
 -- Invalid input raises 22023 before anything is written.
 --
 -- Grant review (AGENTS.md): SECURITY DEFINER because service_role holds no
@@ -29,7 +34,8 @@ CREATE OR REPLACE FUNCTION public.fn_cron_watch_sync (
   RETURNS TABLE (
     jobname text,
     action  text,
-    reason  text
+    reason  text,
+    observed_since timestamp with time zone
   )
   LANGUAGE plpgsql
   VOLATILE
@@ -105,59 +111,81 @@ BEGIN
   ON CONFLICT ON CONSTRAINT cron_job_watch_pkey DO NOTHING;
 
   -- A changed jobid is a new job with the same name (#852): its grace starts
-  -- now and its old report state is dropped, without a 'clear' (it did not
-  -- recover). Done before the report query, which then sees the restarted row.
+  -- now and its old occurrence is dropped, without a 'clear' (it did not
+  -- recover). Done before the occurrence update, which then sees the restarted
+  -- row.
   -- Two overlapping calls: the second waits for the first one's row lock and
   -- re-checks the WHERE on the committed row, whose jobid now matches.
   UPDATE internal.cron_job_watch AS w
   SET jobid = (e.value ->> 'jobid')::numeric::bigint,
       first_seen_at = now(),
-      reported_reason = NULL,
+      observed_reason = NULL,
+      observed_since = NULL,
       reported_at = NULL
   FROM jsonb_array_elements(p_jobs) AS e (value)
   WHERE w.jobname = e.value ->> 'jobname'
     AND w.jobid IS DISTINCT FROM (e.value ->> 'jobid')::numeric::bigint;
 
+  -- A reason different from the observed one is a new occurrence (#853): it
+  -- starts now and is not delivered, whatever Sentry accepted before. Two
+  -- overlapping calls with the same reason: the second waits for the first
+  -- one's row lock and re-checks the WHERE on the committed row, whose reason
+  -- now matches, so the occurrence keeps the first call's observed_since.
+  UPDATE internal.cron_job_watch AS w
+  SET observed_reason = e.value ->> 'reason',
+      observed_since = now(),
+      reported_at = NULL
+  FROM jsonb_array_elements(p_jobs) AS e (value)
+  WHERE w.jobname = e.value ->> 'jobname'
+    AND jsonb_typeof(e.value -> 'reason') = 'string'
+    AND w.observed_reason IS DISTINCT FROM e.value ->> 'reason';
+
   -- Concurrency: report candidates are read, not recorded, so two overlapping
-  -- calls may both return 'report' for the same job: a duplicate is allowed, a
-  -- lost report is not. Only 'clear' keeps the lock-and-recheck guarantee: it
-  -- is an UPDATE over rows locked with SELECT ... FOR UPDATE whose WHERE holds
-  -- the condition, never a plain SELECT followed by an UPDATE; under READ
-  -- COMMITTED the second call waits for the first one's row lock and re-checks
-  -- the condition on the committed row, which no longer matches, so only one
-  -- call clears the job.
+  -- calls may both return 'report' for the same occurrence: a duplicate is
+  -- allowed, a lost report is not. A late mark from either call cannot mark a
+  -- later occurrence or a cleared job: fn_cron_watch_mark_reported compares the
+  -- occurrence before it writes (#851). Only 'clear' keeps the lock-and-recheck
+  -- guarantee: it is an UPDATE over rows locked with SELECT ... FOR UPDATE
+  -- whose WHERE holds the condition, never a plain SELECT followed by an
+  -- UPDATE; under READ COMMITTED the second call waits for the first one's row
+  -- lock and re-checks the condition on the committed row, which no longer
+  -- matches, so only one call clears the job.
   RETURN QUERY
   WITH input AS (
     SELECT e.value ->> 'jobname' AS jobname, e.value ->> 'reason' AS reason
     FROM jsonb_array_elements(p_jobs) AS e (value)
   ),
   reported AS (
-    SELECT w.jobname, 'report'::text AS action, i.reason
+    SELECT w.jobname, 'report'::text AS action, w.observed_reason AS reason,
+      w.observed_since
     FROM internal.cron_job_watch AS w
     JOIN input AS i ON i.jobname = w.jobname
     WHERE i.reason IS NOT NULL
-      AND (w.reported_reason IS DISTINCT FROM i.reason
+      AND w.observed_reason IS NOT NULL
+      AND (w.reported_at IS NULL
         OR w.reported_at <= now() - interval '24 hours')
   ),
   -- PostgreSQL 17 has no OLD in RETURNING: the locked row gives the previous
   -- reason.
   recovered AS (
-    SELECT w.jobname, w.reported_reason
+    SELECT w.jobname, w.observed_reason
     FROM internal.cron_job_watch AS w
     JOIN input AS i ON i.jobname = w.jobname
     WHERE i.reason IS NULL
-      AND w.reported_reason IS NOT NULL
+      AND w.observed_reason IS NOT NULL
     FOR UPDATE OF w
   ),
   cleared AS (
     UPDATE internal.cron_job_watch AS w
-    SET reported_reason = NULL,
+    SET observed_reason = NULL,
+        observed_since = NULL,
         reported_at = NULL
     FROM recovered AS r
     WHERE w.jobname = r.jobname
-    RETURNING w.jobname, 'clear'::text AS action, r.reported_reason AS reason
+    RETURNING w.jobname, 'clear'::text AS action, r.observed_reason AS reason,
+      NULL::timestamp with time zone AS observed_since
   )
-  SELECT c.jobname, c.action, c.reason
+  SELECT c.jobname, c.action, c.reason, c.observed_since
   FROM (
     SELECT * FROM reported
     UNION ALL

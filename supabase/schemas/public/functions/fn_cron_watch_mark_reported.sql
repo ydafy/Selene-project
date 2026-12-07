@@ -1,12 +1,16 @@
--- cron-watchdog report state (#620, odd/tasks/sentry-observability.md S9, T11).
--- Records the reports the watchdog delivered to Sentry, after delivery, so a
--- report that failed to send is returned again by fn_cron_watch_sync
--- (at-least-once). p_jobs is a JSON array of
--- [{"jobname": text, "reason": 'failed' | 'overdue' | 'unsupported-schedule'}].
--- Sets reported_reason = reason and reported_at = now() on the existing rows
--- of those jobs and returns how many rows it updated; a jobname with no row
--- (deleted by a later sync) is ignored, never inserted. Invalid input raises
--- 22023 before anything is written.
+-- cron-watchdog report state (#620, odd/tasks/sentry-observability.md S9, T11;
+-- S11, T19). Records the reports the watchdog delivered to Sentry, after
+-- delivery, so a report that failed to send is returned again by
+-- fn_cron_watch_sync (at-least-once). p_jobs is a JSON array of
+-- [{"jobname": text, "reason": 'failed' | 'overdue' | 'unsupported-schedule',
+--   "observed_since": timestamptz as a JSON string}],
+-- the occurrence each report described, as fn_cron_watch_sync returned it.
+-- Compare-and-set: sets reported_at = now() only on rows that still hold that
+-- occurrence (same observed_reason and observed_since) and returns how many
+-- rows it updated. A mark whose occurrence changed or was cleared after its
+-- sync, by a later or overlapping run, updates nothing, so it cannot hide a
+-- relapse (#851); a jobname with no row (deleted by a later sync) is ignored,
+-- never inserted. Invalid input raises 22023 before anything is written.
 --
 -- Grant review (AGENTS.md): SECURITY DEFINER because service_role holds no
 -- privilege on internal.cron_job_watch; the body reads no JWT role, so the
@@ -26,9 +30,10 @@ DECLARE
   v_position integer;
   v_jobname  text;
   v_updated  integer;
+  v_since_ok boolean;
 BEGIN
   IF p_jobs IS NULL OR jsonb_typeof(p_jobs) IS DISTINCT FROM 'array' THEN
-    RAISE EXCEPTION 'p_jobs must be a JSON array of {"jobname": text, "reason": text}'
+    RAISE EXCEPTION 'p_jobs must be a JSON array of {"jobname": text, "reason": text, "observed_since": timestamptz}'
       USING ERRCODE = '22023';
   END IF;
 
@@ -48,6 +53,21 @@ BEGIN
         v_position, v_element ->> 'jobname', v_element -> 'reason'
         USING ERRCODE = '22023';
     END IF;
+    -- The cast runs in its own block, so a string that is not a timestamp
+    -- raises 22023 like the other checks, not a datetime error.
+    v_since_ok := jsonb_typeof(v_element -> 'observed_since') IS NOT DISTINCT FROM 'string';
+    IF v_since_ok THEN
+      BEGIN
+        PERFORM (v_element ->> 'observed_since')::timestamp with time zone;
+      EXCEPTION WHEN data_exception THEN
+        v_since_ok := false;
+      END;
+    END IF;
+    IF NOT v_since_ok THEN
+      RAISE EXCEPTION 'p_jobs element % (%) has observed_since %; expected a timestamp string',
+        v_position, v_element ->> 'jobname', v_element -> 'observed_since'
+        USING ERRCODE = '22023';
+    END IF;
   END LOOP;
 
   SELECT e.value ->> 'jobname' INTO v_jobname
@@ -61,11 +81,14 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  -- Under READ COMMITTED a mark that waits for a sync's row lock re-checks the
+  -- occurrence on the committed row, so it never marks one it did not deliver.
   UPDATE internal.cron_job_watch AS w
-  SET reported_reason = e.value ->> 'reason',
-      reported_at = now()
+  SET reported_at = now()
   FROM jsonb_array_elements(p_jobs) AS e (value)
-  WHERE w.jobname = e.value ->> 'jobname';
+  WHERE w.jobname = e.value ->> 'jobname'
+    AND w.observed_reason = e.value ->> 'reason'
+    AND w.observed_since = (e.value ->> 'observed_since')::timestamp with time zone;
   GET DIAGNOSTICS v_updated = ROW_COUNT;
 
   RETURN v_updated;
