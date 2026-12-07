@@ -303,6 +303,8 @@ async function expectRow(
   });
   await expect(age).toBeVisible();
   await expect(age).toHaveCSS('font-weight', expected.stale ? '700' : '400');
+  // Bold, but in the secondary blue so it does not compete with the white queue name (L27).
+  await expect(age).toHaveCSS('color', BLUE_TEXT);
   expect(await locator.innerText()).not.toContain('más de 2 días');
   // The destination is only in the link's name, not on screen (L24).
   await expect(locator).not.toContainText('Abrir en');

@@ -218,7 +218,7 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
             `<p class="[^"]*font-bold[^"]*"><svg[^>]*lucide-clock-alert[^>]*>.*?</svg>El más antiguo: ${age}</p>`,
           ),
         );
-      expect(count(html, 'font-bold text-platinum')).toBe(2);
+      expect(count(html, 'font-bold text-blue-text')).toBe(2);
       expect(html).toMatch(
         /<p class="tabular-nums"><svg[^>]*lucide-clock [^>]*>.*?<\/svg>El más antiguo: hace 1 día<\/p>/,
       );
@@ -298,7 +298,7 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       expect(html).not.toContain('platinum/70');
       // Age lines (5 rows with items), units (5), Sin pendientes (4), feed
       // detail and time. Rows show no destination line (L24).
-      expect(count(html, 'text-blue-text')).toBe(16);
+      expect(count(html, 'text-blue-text')).toBe(18);
       expect(html).toMatch(/text-blue-text[^"]*">RTX 3070 · @carlos_pc</);
       expect(html).toMatch(/<time [^>]*class="[^"]*text-blue-text/);
       expect(html).toMatch(/<svg[^>]*text-blue-light/);

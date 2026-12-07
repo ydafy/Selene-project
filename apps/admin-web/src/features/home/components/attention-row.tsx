@@ -40,14 +40,14 @@ function Meta({ row }: { row: InboxRow }) {
       <p
         className={
           row.age.stale
-            ? 'font-bold text-platinum tabular-nums'
+            ? 'font-bold text-blue-text tabular-nums'
             : 'tabular-nums'
         }
       >
         <Icon
           size={14}
           aria-hidden="true"
-          className={`${ICON_ON_LINE} ${row.age.stale ? 'text-platinum' : 'text-blue-light'}`}
+          className={`${ICON_ON_LINE} text-blue-light`}
         />
         {oldestLine(row.age)}
       </p>
