@@ -4,6 +4,7 @@ import { ACCOUNT_DELETION_PATH, PRIVACY_PATH, TERMS_PATH } from '@selene/types';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from '@/shared/store/use-auth-store';
 import { evaluateAdminAccess } from '@/shared/lib/auth/admin-access';
+import { ErrorBoundary } from './error-boundary';
 import { Layout } from './layout';
 import { DashboardHome } from '@/features/home/screens/dashboard-home-screen';
 import Login from '@/features/auth/screens/login-screen';
@@ -40,33 +41,42 @@ function App() {
   return (
     <BrowserRouter>
       <Toaster theme="dark" position="top-right" richColors />
-      <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route path={ACCOUNT_DELETION_PATH} element={<AccountDeletionPage />} />
-        <Route path={PRIVACY_PATH} element={<PrivacyPage />} />
-        <Route path={TERMS_PATH} element={<TermsPage />} />
+      {/* Covers login and the public pages too; Layout keeps its own boundary so the nav stays up. */}
+      <ErrorBoundary>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route
+            path={ACCOUNT_DELETION_PATH}
+            element={<AccountDeletionPage />}
+          />
+          <Route path={PRIVACY_PATH} element={<PrivacyPage />} />
+          <Route path={TERMS_PATH} element={<TermsPage />} />
 
-        <Route
-          path="/"
-          element={
-            <ProtectedRoute>
-              <Layout />
-            </ProtectedRoute>
-          }
-        >
-          <Route index element={<DashboardHome />} />
-          <Route path="verify" element={<VerificationPage />} />
-          <Route path="users" element={<UsersPage />} />
-          <Route path="users/:id" element={<UserDetailPage />} />
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<DashboardHome />} />
+            <Route path="verify" element={<VerificationPage />} />
+            <Route path="users" element={<UsersPage />} />
+            <Route path="users/:id" element={<UserDetailPage />} />
 
-          <Route path="disputes" element={<DisputesPage />} />
-          <Route path="disputes/:id" element={<DisputeDetailPage />} />
-          <Route path="payments" element={<PaymentsPage />} />
-          <Route path="shipments" element={<ShipmentsPage />} />
-          <Route path="seller-onboarding" element={<SellerOnboardingPage />} />
-          <Route path="products" element={<ProductManagementPage />} />
-        </Route>
-      </Routes>
+            <Route path="disputes" element={<DisputesPage />} />
+            <Route path="disputes/:id" element={<DisputeDetailPage />} />
+            <Route path="payments" element={<PaymentsPage />} />
+            <Route path="shipments" element={<ShipmentsPage />} />
+            <Route
+              path="seller-onboarding"
+              element={<SellerOnboardingPage />}
+            />
+            <Route path="products" element={<ProductManagementPage />} />
+          </Route>
+        </Routes>
+      </ErrorBoundary>
     </BrowserRouter>
   );
 }

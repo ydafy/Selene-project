@@ -1,0 +1,174 @@
+import { describe, expect, it, mock } from 'bun:test';
+import {
+  createSentryReporting,
+  scrubBreadcrumb,
+  stripPersonalData,
+  type SentrySdk,
+} from './sentry';
+
+const DSN = 'https://public@o0.ingest.sentry.io/1';
+
+const fakeSdk = (eventId = 'evt-1') => {
+  const init = mock<SentrySdk['init']>(() => undefined);
+  const captureException = mock<SentrySdk['captureException']>(() => eventId);
+  return {
+    sdk: { init, captureException } satisfies SentrySdk,
+    init,
+    captureException,
+  };
+};
+
+describe('createSentryReporting().init', () => {
+  it.each(['staging', 'production'])(
+    'reports in %s with a DSN',
+    (environment) => {
+      const { sdk, init } = fakeSdk();
+      expect(createSentryReporting(sdk).init({ dsn: DSN, environment })).toBe(
+        true,
+      );
+      expect(init).toHaveBeenCalledTimes(1);
+      const options = init.mock.calls[0][0];
+      expect(options).toMatchObject({
+        dsn: DSN,
+        environment,
+        sendDefaultPii: false,
+      });
+      expect(options.beforeSend).toBe(stripPersonalData);
+      expect(options.beforeBreadcrumb).toBe(scrubBreadcrumb);
+    },
+  );
+
+  it.each([undefined, '', 'development', 'Staging', 'production ', 'preview'])(
+    'never reports with environment %p',
+    (environment) => {
+      const { sdk, init } = fakeSdk();
+      expect(createSentryReporting(sdk).init({ dsn: DSN, environment })).toBe(
+        false,
+      );
+      expect(init).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never reports without a DSN', () => {
+    const { sdk, init } = fakeSdk();
+    expect(
+      createSentryReporting(sdk).init({ dsn: '', environment: 'staging' }),
+    ).toBe(false);
+    expect(init).not.toHaveBeenCalled();
+  });
+
+  it('initializes once', () => {
+    const { sdk, init } = fakeSdk();
+    const reporting = createSentryReporting(sdk);
+    reporting.init({ dsn: DSN, environment: 'staging' });
+    expect(reporting.init({ dsn: DSN, environment: 'staging' })).toBe(true);
+    expect(init).toHaveBeenCalledTimes(1);
+  });
+
+  it('never throws when the SDK fails to initialize', () => {
+    const { sdk, init, captureException } = fakeSdk();
+    init.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    const reporting = createSentryReporting(sdk);
+    expect(reporting.init({ dsn: DSN, environment: 'staging' })).toBe(false);
+    expect(reporting.captureError(new Error('x'))).toBeNull();
+    expect(captureException).not.toHaveBeenCalled();
+  });
+});
+
+describe('createSentryReporting().captureError', () => {
+  it('returns null and sends nothing when reporting is off', () => {
+    const { sdk, captureException } = fakeSdk();
+    expect(createSentryReporting(sdk).captureError(new Error('x'))).toBeNull();
+    expect(captureException).not.toHaveBeenCalled();
+  });
+
+  it('returns the event id and passes the fingerprint', () => {
+    const { sdk, captureException } = fakeSdk('evt-42');
+    const reporting = createSentryReporting(sdk);
+    reporting.init({ dsn: DSN, environment: 'production' });
+    const error = new Error('x');
+    expect(
+      reporting.captureError(error, { fingerprint: ['rpc', '42501'] }),
+    ).toBe('evt-42');
+    expect(captureException).toHaveBeenCalledWith(error, {
+      fingerprint: ['rpc', '42501'],
+    });
+  });
+
+  it('returns null when the SDK throws', () => {
+    const { sdk, captureException } = fakeSdk();
+    captureException.mockImplementation(() => {
+      throw new Error('boom');
+    });
+    const reporting = createSentryReporting(sdk);
+    reporting.init({ dsn: DSN, environment: 'staging' });
+    expect(reporting.captureError(new Error('x'))).toBeNull();
+  });
+});
+
+describe('stripPersonalData', () => {
+  it('drops the user and the request, which carries the page URL and its query', () => {
+    const event: { message: string; user?: unknown; request?: unknown } = {
+      message: 'boom',
+      user: { email: 'ana@example.com', ip_address: '1.2.3.4' },
+      request: { url: 'https://admin.example/users?q=ana@example.com' },
+    };
+    const sent = stripPersonalData(event);
+    expect(sent).toEqual({ message: 'boom' });
+    expect(JSON.stringify(sent)).not.toContain('ana@example.com');
+  });
+});
+
+describe('scrubBreadcrumb', () => {
+  it('drops console breadcrumbs', () => {
+    expect(
+      scrubBreadcrumb({
+        category: 'console',
+        message: 'refund 125000 for ana@example.com',
+      }),
+    ).toBeNull();
+  });
+
+  it.each(['fetch', 'xhr'])(
+    'cuts the query and fragment from %s URLs',
+    (category) => {
+      const url =
+        'https://x.supabase.co/rest/v1/profiles?email=eq.ana@example.com&amount=eq.125000#top';
+      expect(
+        scrubBreadcrumb({
+          category,
+          data: { url, method: 'GET', status_code: 200 },
+        }),
+      ).toEqual({
+        category,
+        data: {
+          url: 'https://x.supabase.co/rest/v1/profiles',
+          method: 'GET',
+          status_code: 200,
+        },
+      });
+    },
+  );
+
+  it('cuts the query and fragment from navigation from and to', () => {
+    expect(
+      scrubBreadcrumb({
+        category: 'navigation',
+        data: {
+          from: '/users?q=ana@example.com',
+          to: '/payments?amount=125000#x',
+        },
+      }),
+    ).toEqual({
+      category: 'navigation',
+      data: { from: '/users', to: '/payments' },
+    });
+  });
+
+  it('keeps other breadcrumbs unchanged', () => {
+    const click = { category: 'ui.click', message: 'button.retry' };
+    expect(scrubBreadcrumb(click)).toBe(click);
+  });
+});

@@ -1,0 +1,137 @@
+/**
+ * Error reporting for admin-web (odd/tasks/admin-web-sentry.md, S2-S3).
+ * Reports only when `VITE_SENTRY_ENVIRONMENT` is exactly `staging` or
+ * `production` and `VITE_SENTRY_DSN` is set, so local dev and Playwright never
+ * report (docs/observability.md). Never sends personal data: `sendDefaultPii:
+ * false`, `beforeSend` drops the user and request data, and breadcrumbs lose
+ * console messages and URL queries. Same rules as the mobile app
+ * (apps/frontend/src/shared/lib/sentry.ts). Never throws: Sentry must not
+ * break the dashboard.
+ */
+import * as Sentry from '@sentry/react';
+
+/** The only environments that report. Any other value, or none, never reports. */
+const REPORTING_ENVIRONMENTS: ReadonlySet<string> = new Set([
+  'staging',
+  'production',
+]);
+
+export interface SentryConfig {
+  dsn: string | undefined;
+  environment: string | undefined;
+}
+
+export interface CaptureOptions {
+  /** Identifiers only (codes, statuses), never message text or row ids. */
+  fingerprint?: string[];
+}
+
+/** The subset of `@sentry/react` this module uses. */
+export interface SentrySdk {
+  init(options: {
+    dsn: string;
+    environment: string;
+    sendDefaultPii: false;
+    beforeSend: typeof stripPersonalData;
+    beforeBreadcrumb: typeof scrubBreadcrumb;
+  }): unknown;
+  /** Returns the event id. */
+  captureException(error: unknown, context?: CaptureOptions): string;
+}
+
+/** Removes the user and request data (page URL with its query) from an event before it is sent. */
+export const stripPersonalData = <
+  T extends { user?: unknown; request?: unknown },
+>(
+  event: T,
+): T => {
+  delete event.user;
+  delete event.request;
+  return event;
+};
+
+/** Breadcrumb data keys that hold a URL or path, per category. */
+const URL_KEYS: Readonly<Record<string, readonly string[]>> = {
+  fetch: ['url'],
+  xhr: ['url'],
+  navigation: ['from', 'to'],
+};
+
+const withoutQuery = (url: string) => url.split(/[?#]/)[0];
+
+/**
+ * Breadcrumb filter passed to Sentry: drops console breadcrumbs (logs can carry
+ * row ids and user text) and cuts the query and fragment from request and
+ * navigation URLs, where PostgREST filters and screen searches put emails,
+ * ids and amounts.
+ */
+export const scrubBreadcrumb = <
+  T extends { category?: string; data?: { [key: string]: unknown } },
+>(
+  breadcrumb: T,
+): T | null => {
+  if (breadcrumb.category === 'console') return null;
+  const keys = URL_KEYS[breadcrumb.category ?? ''];
+  if (!keys || !breadcrumb.data) return breadcrumb;
+  const data = { ...breadcrumb.data };
+  for (const key of keys) {
+    const value = data[key];
+    if (typeof value === 'string') data[key] = withoutQuery(value);
+  }
+  return { ...breadcrumb, data };
+};
+
+export function createSentryReporting(sdk: SentrySdk) {
+  let initialized = false;
+
+  /** Initializes the SDK once when the config allows reporting. Returns whether reporting is on. */
+  const init = ({ dsn, environment }: SentryConfig): boolean => {
+    if (initialized) return true;
+    if (!dsn || !environment || !REPORTING_ENVIRONMENTS.has(environment))
+      return false;
+    try {
+      sdk.init({
+        dsn,
+        environment,
+        sendDefaultPii: false,
+        beforeSend: stripPersonalData,
+        beforeBreadcrumb: scrubBreadcrumb,
+      });
+      initialized = true;
+    } catch {
+      // Reporting must never break the dashboard.
+    }
+    return initialized;
+  };
+
+  /** Reports the error and returns its Sentry event id; null when reporting is off or fails. */
+  const captureError = (
+    error: unknown,
+    options?: CaptureOptions,
+  ): string | null => {
+    if (!initialized) return null;
+    try {
+      return (
+        (options
+          ? sdk.captureException(error, options)
+          : sdk.captureException(error)) || null
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  return { init, captureError };
+}
+
+const reporting = createSentryReporting(Sentry);
+
+/** Initializes Sentry from the build's public env variables. */
+export const initSentry = (): boolean =>
+  reporting.init({
+    dsn: import.meta.env.VITE_SENTRY_DSN,
+    environment: import.meta.env.VITE_SENTRY_ENVIRONMENT,
+  });
+
+/** Reports the error and returns its Sentry event id; null when Sentry is off or fails. */
+export const captureError = reporting.captureError;
