@@ -5,6 +5,8 @@
 
 export interface CronHealthRow {
   jobname: string;
+  /** pg_cron jobid; a job recreated under the same name gets a new one (#852). */
+  jobid: number;
   schedule: string;
   active: boolean;
   last_start: string | null;
@@ -15,9 +17,17 @@ export interface CronHealthRow {
   last_http_error: string | null;
   /**
    * When the watchdog first saw the job (`internal.cron_job_watch`), or null
-   * when it never did. Starts the grace of a job that never ran (#620).
+   * when it never did or saw an earlier job with the same name (another
+   * jobid, #852). Starts the grace of a job that never ran (#620).
    */
   first_seen_at: string | null;
+  /** pg_net request id of the newest failed HTTP response, if any (#858). */
+  last_http_failed_request_id: number | null;
+  /**
+   * Failed HTTP responses of the last day after the newest one Sentry accepted
+   * (all of them when none was): how many calls an HTTP report stands for.
+   */
+  http_failures_unreported: number;
 }
 
 export type CronUnhealthyReason =
@@ -40,12 +50,15 @@ const GRACE_MINUTES = 5;
 /** The watchdog's own schedule (`*\/15 * * * *`, see index.ts). */
 const WATCHDOG_INTERVAL_MINUTES = 15;
 /**
- * An HTTP failure is reported when it happened within the last watchdog
- * interval plus the grace, so a late watchdog run does not miss it and a single
- * old failure does not alarm forever (at most one extra report, grouped by
- * fingerprint).
+ * How old an HTTP failure may be to be reported, checked against the
+ * failure's own time on every run. The watch state (`internal.cron_job_watch`,
+ * #858) stops a failure Sentry accepted from being reported again; one Sentry
+ * rejected is retried on each run while it is younger than this window
+ * (normally first seen under 15 minutes old, so at least 3 more tries) and
+ * dropped after that. A late or skipped watchdog run still reports a failure,
+ * and a failure from before a long outage is not reported.
  */
-const HTTP_FAILURE_WINDOW_MINUTES = WATCHDOG_INTERVAL_MINUTES + GRACE_MINUTES;
+const HTTP_FAILURE_WINDOW_MINUTES = 4 * WATCHDOG_INTERVAL_MINUTES;
 
 /** Interval in minutes for the supported schedule shapes, or null when unsupported. */
 const intervalMinutes = (schedule: string): number | null => {

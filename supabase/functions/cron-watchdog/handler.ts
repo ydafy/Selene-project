@@ -27,23 +27,62 @@ export interface OpsFailureRow {
 /** A lasting unhealthy reason; the only ones the report state tracks (#620). */
 export type CronLastingReason = Exclude<CronUnhealthyReason, 'http-failed'>;
 
-/** One active job as `fn_cron_watch_sync` takes it: its lasting condition, ignoring HTTP failures; null when it has none. */
+/**
+ * The newest pg_net HTTP failure of a job, named by its request id and created
+ * time (pg_net reissues request ids after an unclean restart, #858). created
+ * is the string `fn_cron_health` returned, passed on unchanged.
+ */
+export interface CronWatchHttpFailure {
+  request_id: number;
+  created: string;
+}
+
+/**
+ * One active job as `fn_cron_watch_sync` takes it: its pg_cron jobid (a changed
+ * one restarts the job's state, #852), its lasting condition, ignoring HTTP
+ * failures (null when it has none), and its HTTP failure to report, or null
+ * (#858).
+ */
 export interface CronWatchJob {
   jobname: string;
+  jobid: number;
   reason: CronLastingReason | null;
+  http_failure: CronWatchHttpFailure | null;
 }
 
-/** One delivered report as `fn_cron_watch_mark_reported` takes it. */
-export interface CronWatchReport {
-  jobname: string;
-  reason: CronLastingReason;
-}
+/**
+ * One delivered report as `fn_cron_watch_mark_reported` takes it, as the sync
+ * returned it. A lasting report names its occurrence (reason and
+ * observed_since); the mark only records it while the job still has that
+ * occurrence (#851). An HTTP report names its failure (http_request_id and
+ * observed_since, the failure's created time); the mark only records a failure
+ * newer than the one recorded (#858).
+ */
+export type CronWatchReport =
+  | {
+      jobname: string;
+      reason: CronLastingReason;
+      observed_since: string;
+    }
+  | {
+      jobname: string;
+      reason: 'http-failed';
+      observed_since: string;
+      http_request_id: number;
+    };
 
-/** One row of `fn_cron_watch_sync`: 'report' (with the reason) or 'clear' (with the previous one). */
+/**
+ * One row of `fn_cron_watch_sync`: 'report' (with the reason and when that
+ * occurrence started; for reason 'http-failed', the failure's created time and
+ * its http_request_id) or 'clear' (with the previous reason and a null
+ * observed_since). http_request_id is null except on an HTTP report.
+ */
 export interface CronWatchAction {
   jobname: string;
   action: string;
   reason: string | null;
+  observed_since: string | null;
+  http_request_id: number | null;
 }
 
 /** One Sentry error event for one ops failure or one cron report. */
@@ -131,6 +170,12 @@ const sentryMessage = (job: CronUnhealthyJob): string =>
   job.reason === 'http-failed'
     ? `cron ${job.jobname} http-failed: ${withoutUrls(job.httpError ?? 'unknown error')} at ${job.httpFailedAt}`
     : `cron ${job.jobname} ${job.reason}`;
+
+/** An HTTP report says how many failed calls it stands for when more than one (#858). */
+const httpReportMessage = (job: CronUnhealthyJob, unreported: number) =>
+  unreported > 1
+    ? `${sentryMessage(job)} (${unreported} failed calls since the last report)`
+    : sentryMessage(job);
 
 const opsFailureEvent = (row: OpsFailureRow): OpsFailureEvent => ({
   message: `ops failure: ${row.source} ${row.code}`,
@@ -230,11 +275,9 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
     }
   };
 
-  /** Fallback when the report state is unavailable: every lasting unhealthy job, as before #620. */
-  const reportLastingDirectly = async (
-    lasting: CronUnhealthyJob[],
-  ): Promise<void> => {
-    for (const job of lasting) {
+  /** Reports each job on its own, outside the report state, as before #620. */
+  const reportDirectly = async (jobs: CronUnhealthyJob[]): Promise<void> => {
+    for (const job of jobs) {
       await deps.reportMessage(
         sentryMessage(job),
         cronReportOptions(job.jobname, job.reason),
@@ -243,11 +286,13 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
   };
 
   /**
-   * Reports unhealthy jobs (#620). http-failed: directly, every run inside its
-   * window. Lasting reasons: only what `fn_cron_watch_sync` returns, then the
-   * delivered ones are marked; a recovery is only logged. A jobname held by
-   * more than one active job stays out of the sync and is reported on its own.
-   * When the sync fails, every lasting unhealthy job is reported (at-least-once).
+   * Reports unhealthy jobs (#620). Lasting reasons and HTTP failures: only what
+   * `fn_cron_watch_sync` returns, then the delivered ones are marked, so each
+   * HTTP failure is one event (#858); a recovery is only logged. A jobname held
+   * by more than one active job stays out of the sync: its HTTP failure is
+   * reported directly every run inside the window, like one whose request id
+   * is missing. When the sync fails, every unhealthy job is reported
+   * directly (at-least-once).
    */
   const reportCronHealth = async (
     rows: CronHealthRow[],
@@ -271,29 +316,53 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
       );
     }
 
+    // Only names held by one active job are synced, so each maps to one row.
+    const activeByName = new Map(
+      rows.filter((row) => row.active).map((row) => [row.jobname, row]),
+    );
+    // HTTP failures that go through the sync, by jobname (#858).
+    const syncedHttp = new Map<
+      string,
+      { job: CronUnhealthyJob; failure: CronWatchHttpFailure; count: number }
+    >();
+    const direct = new Set<CronUnhealthyJob>();
     for (const job of unhealthy) {
       if (job.reason !== 'http-failed') continue;
+      const row = activeByName.get(job.jobname);
+      const requestId = row?.last_http_failed_request_id;
+      if (counts.get(job.jobname) === 1 && typeof requestId === 'number') {
+        syncedHttp.set(job.jobname, {
+          job,
+          failure: { request_id: requestId, created: job.httpFailedAt },
+          count: row?.http_failures_unreported ?? 0,
+        });
+        continue;
+      }
+      direct.add(job);
       await deps.reportMessage(
         sentryMessage(job),
         cronReportOptions(job.jobname, job.reason),
       );
     }
 
-    const lasting = unhealthy.filter((job) => job.reason !== 'http-failed');
     // From each row, not from `unhealthy`: a recent HTTP failure hides a
     // lasting condition there, and must not read as a recovery.
-    const lastingByName = new Map(
-      rows
-        .filter((row) => row.active)
-        .map((row) => [row.jobname, lastingCondition(row, now)]),
-    );
     const watchJobs: CronWatchJob[] = [...counts.keys()]
       .filter((name) => counts.get(name) === 1)
       .sort()
-      .map((jobname) => ({
-        jobname,
-        reason: lastingByName.get(jobname) ?? null,
-      }));
+      .flatMap((jobname) => {
+        const row = activeByName.get(jobname);
+        return row
+          ? [
+              {
+                jobname,
+                jobid: row.jobid,
+                reason: lastingCondition(row, now),
+                http_failure: syncedHttp.get(jobname)?.failure ?? null,
+              },
+            ]
+          : [];
+      });
 
     let actions: CronWatchAction[];
     try {
@@ -306,14 +375,52 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
         'cron-watchdog could not sync cron job state',
         'cron-watch-sync-failed',
       );
-      await reportLastingDirectly(lasting);
+      await reportDirectly(unhealthy.filter((job) => !direct.has(job)));
       return;
     }
 
-    const reports: CronWatchReport[] = [];
-    for (const { jobname, action, reason } of actions) {
+    // A report without observed_since (or an HTTP report without its request
+    // id) breaks the sync contract: it is still sent, but not marked, so it
+    // comes back on the next run.
+    const reports: Array<{
+      event: OpsFailureEvent;
+      mark: CronWatchReport | null;
+    }> = [];
+    for (const {
+      jobname,
+      action,
+      reason,
+      observed_since,
+      http_request_id,
+    } of actions) {
+      const since = typeof observed_since === 'string' ? observed_since : null;
+      const http = syncedHttp.get(jobname);
       if (action === 'report' && isLastingReason(reason)) {
-        reports.push({ jobname, reason });
+        reports.push({
+          event: {
+            message: sentryMessage({ jobname, reason }),
+            ...cronReportOptions(jobname, reason),
+            extra: {},
+          },
+          mark: since ? { jobname, reason, observed_since: since } : null,
+        });
+      } else if (action === 'report' && reason === 'http-failed' && http) {
+        reports.push({
+          event: {
+            message: httpReportMessage(http.job, http.count),
+            ...cronReportOptions(jobname, reason),
+            extra: {},
+          },
+          mark:
+            since && typeof http_request_id === 'number'
+              ? {
+                  jobname,
+                  reason,
+                  observed_since: since,
+                  http_request_id,
+                }
+              : null,
+        });
       } else if (action === 'clear') {
         deps.info(
           JSON.stringify({
@@ -331,22 +438,28 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
     let delivered: boolean[] = [];
     try {
       delivered = await deps.reportCronReports(
-        reports.map(({ jobname, reason }) => ({
-          message: sentryMessage({ jobname, reason }),
-          ...cronReportOptions(jobname, reason),
-          extra: {},
-        })),
+        reports.map(({ event }) => event),
       );
     } catch {
       delivered = [];
     }
     // Only an explicit true counts; the rest are returned again by the next sync.
-    const acknowledged = reports.filter((_, i) => delivered[i] === true);
+    const acknowledged: CronWatchReport[] = reports.flatMap(({ mark }, i) =>
+      delivered[i] === true && mark ? [mark] : [],
+    );
     if (acknowledged.length === 0) return;
 
     try {
       const { data, error } = await deps.markCronWatchReported(acknowledged);
       if (error || data === null) throw new Error('CRON_WATCH_MARK_FAILED');
+      // Fewer rows than reports: their occurrence changed after the sync (an
+      // overlapping run, #851), or observed_since no longer matches what the
+      // sync returned; a mark that never matches would repeat every report.
+      if (data < acknowledged.length) {
+        deps.log(
+          `cron-watchdog: recorded ${data} of ${acknowledged.length} delivered cron reports; the others changed after the sync and are not marked`,
+        );
+      }
     } catch {
       deps.log(
         `cron-watchdog: could not record ${acknowledged.length} delivered cron reports; they are sent again next run`,

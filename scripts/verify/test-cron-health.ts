@@ -21,6 +21,10 @@ type Row = {
   last_http_failed_at: Date | null;
   last_http_error: string | null;
   first_seen_at: Date | null;
+  // bigint: the driver may return it as a string; compare with Number().
+  jobid: number | string;
+  last_http_failed_request_id: number | string | null;
+  http_failures_unreported: number;
 };
 
 function databaseUrl(): string {
@@ -132,19 +136,25 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
   [
     'a job that never ran is listed with no last run',
     async (tx) => {
-      await schedule(tx, 'bl33-never', '0 3 * * *');
+      const job = await schedule(tx, 'bl33-never', '0 3 * * *');
       const row = await health(tx, 'bl33-never');
-      assert.deepEqual(row, {
-        jobname: 'bl33-never',
-        schedule: '0 3 * * *',
-        active: true,
-        last_start: null,
-        last_status: null,
-        last_http_status: null,
-        last_http_failed_at: null,
-        last_http_error: null,
-        first_seen_at: null,
-      });
+      assert.deepEqual(
+        { ...row, jobid: Number(row?.jobid) },
+        {
+          jobname: 'bl33-never',
+          schedule: '0 3 * * *',
+          active: true,
+          last_start: null,
+          last_status: null,
+          last_http_status: null,
+          last_http_failed_at: null,
+          last_http_error: null,
+          first_seen_at: null,
+          jobid: job,
+          last_http_failed_request_id: null,
+          http_failures_unreported: 0,
+        },
+      );
     },
   ],
   [
