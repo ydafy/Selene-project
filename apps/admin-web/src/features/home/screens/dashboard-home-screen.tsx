@@ -65,8 +65,9 @@ function ClearLine() {
 /**
  * The admin home (#867): the queues that need a decision in three area panels
  * (design/admin-home-inbox/02-paneles-por-area.html) with the refinements of
- * 04-refinado.html, and the recent activity below them at every width (L19),
- * so the panels get the whole content column.
+ * 04-refinado.html, and a short strip of the latest actions below them at
+ * every width (L19, L22), so the panels get the whole content column and the
+ * page fits a 1440x900 screen.
  */
 export const DashboardHome = () => {
   const counts = useAttentionCounts();
@@ -107,7 +108,7 @@ export const DashboardHome = () => {
         <ErrorBanner onRetry={refresh} isRetrying={counts.isFetching} />
       ) : null}
       {allClear ? <ClearLine /> : null}
-      <div className="grid grid-cols-1 gap-6">
+      <div className="grid grid-cols-1 gap-6 @min-[1000px]:gap-8">
         <AttentionPanels panels={panels} />
         <ActivityFeed now={now} />
       </div>

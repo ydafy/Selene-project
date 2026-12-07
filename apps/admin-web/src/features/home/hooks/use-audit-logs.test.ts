@@ -44,7 +44,7 @@ if (process.env.AUDIT_LOGS_HOOK_CHILD !== '1') {
   }));
   const { useAuditLogs } = await import('./use-audit-logs');
 
-  it('leaves dispute lock renewals out before taking the latest 20', async () => {
+  it('leaves dispute lock renewals out before taking the latest 4', async () => {
     useAuditLogs();
     expect(await options?.queryFn()).toEqual([]);
     const names = calls.map(([name]) => name);
@@ -56,6 +56,6 @@ if (process.env.AUDIT_LOGS_HOOK_CHILD !== '1') {
       'in',
       '(DISPUTE_LOCK_RENEWED)',
     ]);
-    expect(calls.find(([name]) => name === 'limit')).toEqual(['limit', 20]);
+    expect(calls.find(([name]) => name === 'limit')).toEqual(['limit', 4]);
   });
 }

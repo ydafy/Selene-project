@@ -213,6 +213,15 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       expect(count(page, 'lleva más de 2 días esperando')).toBe(2);
     });
 
+    it('marks a stale age with a text-sized clock and alert icon, not an hourglass (L23)', () => {
+      const html = render();
+      expect(html).not.toContain('lucide-hourglass');
+      expect(count(html, 'lucide-clock-alert')).toBe(2);
+      for (const icon of html.match(/<svg[^>]*lucide-clock["\s-][^>]*>/g) ?? [])
+        expect(icon).toContain('width="14"');
+      expect(count(html, 'lucide-clock ')).toBe(3);
+    });
+
     it('marks Urgente only the stuck-money queues that have items', () => {
       expect(count(text(render()), 'Urgente')).toBe(1);
       counts.queues = reading({
@@ -246,15 +255,10 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
         expect(anchor).not.toContain('<button');
     });
 
-    it('uses lion only on the bar and count of the first queue with items', () => {
+    it('puts no lion bar or lion count in the panels; lion stays on focus rings (L21)', () => {
       const html = render();
-      expect(count(html, 'text-lion')).toBe(1);
-      expect(count(html, 'bg-lion')).toBe(1);
-      expect(html).toMatch(/text-lion[^"]*">1</);
-      const lead = html.slice(html.lastIndexOf('<li', html.indexOf('bg-lion')));
-      expect(lead).toMatch(
-        /^<li[^>]*>\s*<a [^>]*aria-label="Pagos con error o detenidos,/,
-      );
+      expect(html).not.toMatch(/(text|bg)-lion\b/);
+      expect(html).toContain('ring-lion');
     });
 
     it('writes secondary text in blue-text and keeps blue-light for icons (L20)', () => {
@@ -270,8 +274,8 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       ];
       const html = render();
       expect(html).not.toContain('platinum/70');
-      // Row meta (9), units (5), Sin pendientes (4), feed subtitle, detail, time.
-      expect(count(html, 'text-blue-text')).toBe(21);
+      // Row meta (9), units (5), Sin pendientes (4), feed detail and time.
+      expect(count(html, 'text-blue-text')).toBe(20);
       expect(html).toMatch(/text-blue-text[^"]*">RTX 3070 · @carlos_pc</);
       expect(html).toMatch(/<time [^>]*class="[^"]*text-blue-text/);
       expect(html).toMatch(/<svg[^>]*text-blue-light/);
@@ -393,7 +397,7 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
   });
 
   describe('recent activity', () => {
-    it('groups the entries by day, then consecutive actions under one admin', () => {
+    it('shows each recent action as its own card, with no day groups (L22)', () => {
       logs.data = [
         {
           id: 'log-1',
@@ -429,20 +433,22 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
         },
       ];
       const html = render();
-      const page = text(html);
-      expect(page).toContain('Actividad reciente');
-      expect(page).toContain('Lo último que hizo cada administrador.');
-      expect(page).toContain(
-        'Hoy M memo_selene memo_selene aprobó una publicación RTX 3070 · @carlos_pc hace 12 minutos memo_selene rechazó una publicación hace 25 minutos',
+      const feed = html.slice(html.indexOf('Actividad reciente'));
+      const cards = [...feed.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map(
+        (match) => text(match[1]).trim(),
       );
-      expect(page).toContain(
-        'Ayer K karla_selene karla_selene cambió el estado de una cuenta ayer, 19:05',
+      expect(cards).toEqual([
+        'M memo_selene aprobó una publicación RTX 3070 · @carlos_pc hace 12 minutos',
+        'M memo_selene rechazó una publicación hace 25 minutos',
+        'K karla_selene cambió el estado de una cuenta ayer, 19:05',
+        'S Sistema registró un cambio de correo en una cuenta ayer, 18:00',
+      ]);
+      expect(text(feed)).not.toMatch(/\b(Hoy|Ayer)\b/);
+      expect(text(html)).not.toContain(
+        'Lo último que hizo cada administrador.',
       );
-      expect(page).toContain(
-        'S Sistema Sistema registró un cambio de correo en una cuenta ayer, 18:00',
-      );
-      expect(count(page, 'memo_selene')).toBe(3);
       expect(count(html, '<time')).toBe(4);
+      expect(count(feed, 'tabular-nums')).toBeGreaterThanOrEqual(4);
       expect(html).toContain('text-forest');
       expect(html).toContain('text-fire');
     });

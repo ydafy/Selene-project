@@ -3,7 +3,8 @@
 // sit in three fixed area panels, Dinero, Confianza and Envíos (S12, L16), every queue in
 // its slot even at 0; each queue and area explains itself behind an info button (S11, L17);
 // a queue without a reading says "Sin dato" (never 0); a failed request keeps the feed; and
-// the audit feed asks PostgREST to leave DISPUTE_LOCK_RENEWED out before its 20-row limit.
+// the recent activity strip asks PostgREST to leave DISPUTE_LOCK_RENEWED out before its
+// 4-row limit, and fits below the panels at 1440x900 without scrolling (L22, L23).
 
 import {
   expect,
@@ -89,6 +90,22 @@ const auditRows = () => [
     admin_id: otherAdminId,
     admin: { username: 'Beto', avatar_url: null },
   },
+  {
+    id: 'log-5',
+    action_type: 'PRODUCT_REJECT',
+    details: {},
+    created_at: ago(26 * HOUR_MS),
+    admin_id: adminId,
+    admin: { username: 'Ana', avatar_url: null },
+  },
+  {
+    id: 'log-6',
+    action_type: 'USER_STATUS_UPDATE',
+    details: {},
+    created_at: ago(27 * HOUR_MS),
+    admin_id: otherAdminId,
+    admin: { username: 'Beto', avatar_url: null },
+  },
 ];
 
 interface Backend {
@@ -158,9 +175,12 @@ async function openHome(
       const hidden = /^not\.in\.\((.*)\)$/
         .exec(url.searchParams.get('action_type') ?? '')?.[1]
         ?.split(',');
+      const limit = Number(url.searchParams.get('limit') ?? Infinity);
       return route.fulfill({
         headers: cors,
-        json: auditRows().filter((row) => !hidden?.includes(row.action_type)),
+        json: auditRows()
+          .filter((row) => !hidden?.includes(row.action_type))
+          .slice(0, limit),
       });
     }
     backend.unexpected.push(`${request.method()} ${url.pathname}`);
@@ -235,6 +255,33 @@ const row = (page: Page, label: string) =>
     });
 const feed = (page: Page) =>
   page.getByRole('complementary', { name: 'Actividad reciente' });
+const cards = (page: Page) => feed(page).getByRole('listitem');
+
+/**
+ * How far each info button sits from the end of its label's last line, and
+ * whether it shares that line (L21). The label is the element before the
+ * button's wrapper.
+ */
+function infoGaps(page: Page) {
+  return lists(page)
+    .getByRole('button', { name: /^Qué (es|cubre) / })
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const label = button.parentElement!.previousElementSibling!;
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        const lines = [...range.getClientRects()].filter((r) => r.width > 0);
+        const last = lines.at(-1)!;
+        const box = button.getBoundingClientRect();
+        const middle = box.top + box.height / 2;
+        return {
+          name: button.getAttribute('aria-label'),
+          gap: Math.round(box.left - last.right),
+          sameLine: middle > last.top && middle < last.bottom,
+        };
+      }),
+    );
+}
 
 async function expectRow(
   locator: Locator,
@@ -358,13 +405,63 @@ test('the admin lands on three area panels with every queue in its slot, ages an
     'Reembolsos con problema, urgente: 2 reembolsos. El más antiguo: hace 3 días, lleva más de 2 días esperando. Abrir en Pagos › Necesita atención › Reembolsos',
   );
 
-  // Lion marks only the count of the first queue with items.
-  await expect(
-    row(page, 'Reembolsos con problema').getByText('2', { exact: true }),
-  ).toHaveCSS('color', LION);
-  await expect(
-    row(page, 'Disputas abiertas').getByText('3', { exact: true }),
-  ).not.toHaveCSS('color', LION);
+  // No lion bar or lion count in the panels (L21).
+  const lionInLists = await lists(page)
+    .locator('*')
+    .evaluateAll(
+      (all, lion) =>
+        all.filter((element) =>
+          [element, '::before'].some((pseudo) => {
+            const style =
+              pseudo === element
+                ? getComputedStyle(element)
+                : getComputedStyle(element, '::before');
+            return [style.color, style.backgroundColor].includes(lion);
+          }),
+        ).length,
+      LION,
+    );
+  expect(lionInLists).toBe(0);
+
+  // The stale age carries a text-sized clock with an alert mark, on its line (L23).
+  const ageIcons = await lists(page)
+    .locator('p')
+    .filter({ hasText: /^El más antiguo:/ })
+    .evaluateAll((lines) =>
+      lines.map((line) => {
+        const icon = line.querySelector('svg')!;
+        const box = icon.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(line.lastChild!);
+        const first = range.getClientRects()[0];
+        return {
+          kind: icon.getAttribute('class'),
+          size: Math.round(box.height),
+          offset: Math.abs(
+            box.top + box.height / 2 - (first.top + first.height / 2),
+          ),
+        };
+      }),
+    );
+  expect(
+    ageIcons.filter(({ kind }) => kind?.includes('clock-alert')),
+  ).toHaveLength(3);
+  for (const icon of ageIcons) {
+    expect(icon.kind).not.toContain('hourglass');
+    expect(icon.size).toBe(14);
+    expect(icon.offset).toBeLessThanOrEqual(2);
+  }
+
+  // Each info button sits right after its label, on the label's last line (L21).
+  for (const width of [1440, 1180, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const gap of await infoGaps(page)) {
+      expect(gap.sameLine, `${width}: ${gap.name}`).toBe(true);
+      expect(gap.gap, `${width}: ${gap.name}`).toBeGreaterThanOrEqual(0);
+      expect(gap.gap, `${width}: ${gap.name}`).toBeLessThanOrEqual(8);
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // A queue whose source failed says "Sin dato", never 0.
   const cancel = row(page, 'Cancelaciones por revisar');
@@ -403,27 +500,34 @@ test('the admin lands on three area panels with every queue in its slot, ages an
   ).toHaveCount(3);
   await expect(page.getByRole('tooltip')).toHaveCount(0);
 
-  // The feed is a day-grouped timeline; consecutive actions share one admin.
+  // The recent activity is a strip of the latest 4 actions, one card each,
+  // without day groups (L22).
   expect(backend.feedQueries.at(-1)?.get('action_type')).toBe(
     'not.in.(DISPUTE_LOCK_RENEWED)',
   );
-  expect(backend.feedQueries.at(-1)?.get('limit')).toBe('20');
-  await expect(feed(page).getByText('Hoy', { exact: true })).toBeVisible();
-  const blocks = feed(page).locator('ol > li');
-  await expect(blocks).toHaveCount(2);
-  await expect(blocks.nth(0)).toContainText('Ana');
-  await expect(blocks.nth(0).locator('ul > li')).toHaveCount(1);
-  await expect(blocks.nth(0)).toContainText(
+  expect(backend.feedQueries.at(-1)?.get('limit')).toBe('4');
+  await expect(cards(page)).toHaveCount(4);
+  await expect(feed(page).getByText('Hoy', { exact: true })).toHaveCount(0);
+  await expect(cards(page).nth(0)).toContainText('Ana');
+  await expect(cards(page).nth(0)).toContainText(
     'aprobó una publicaciónRTX 3080 Fixture · @vendedor_uno',
   );
-  await expect(blocks.nth(1).locator('ul > li')).toHaveCount(2);
-  await expect(blocks.nth(1).locator('ul > li').nth(0)).toContainText(
-    'Beto anotó por qué sigue retenido un pago al vendedor',
+  for (const [index, [name, action]] of [
+    ['Beto', 'anotó por qué sigue retenido un pago al vendedor'],
+    ['Beto', 'resolvió un problema con un reembolso'],
+    ['Ana', 'rechazó una publicación'],
+  ].entries()) {
+    await expect(cards(page).nth(index + 1)).toContainText(name);
+    await expect(cards(page).nth(index + 1)).toContainText(action);
+  }
+  await expect(feed(page).locator('time')).toHaveCount(4);
+  await expect(feed(page).locator('time').first()).toHaveText(
+    /^hace \d+ minutos$/,
   );
-  await expect(blocks.nth(1).locator('ul > li').nth(1)).toContainText(
-    'Beto resolvió un problema con un reembolso',
+  await expect(feed(page).locator('time').first()).toHaveCSS(
+    'font-variant-numeric',
+    'tabular-nums',
   );
-  await expect(feed(page).locator('time')).toHaveCount(3);
   await expect(feed(page)).not.toContainText('hizo un cambio en el panel');
 
   // Secondary text on the cards is blue-text; icons stay blue-light (L20).
@@ -434,19 +538,25 @@ test('the admin lands on three area panels with every queue in its slot, ages an
     'color',
     BLUE_TEXT,
   );
-  await expect(
-    feed(page).getByText('Lo último que hizo cada administrador.'),
-  ).toHaveCSS('color', BLUE_TEXT);
   await expect(area(page, 'Dinero').locator('h2 svg')).toHaveCSS(
     'color',
     BLUE_LIGHT,
   );
 
-  // L19: at 1440 and 1920 px the three panels share one row and the feed spans
-  // the content column below them, its admin blocks in more than one column.
+  // L19, L22: at 1440 and 1920 px the three panels share one row and the
+  // activity strip spans the content column below them, its 4 cards side by
+  // side. With this busy day (every Dinero row long) the strip starts on the
+  // first screen; how far the page scrolls is recorded in the annotations.
   for (const width of [1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await expectWideLayout(page, width);
+    const fit = await pageFit(page);
+    test.info().annotations.push({
+      type: `fit ${width}x900`,
+      description: JSON.stringify(fit),
+    });
+    const top = (await feed(page).boundingBox())!.y;
+    expect(top, `${width}: strip top`).toBeLessThan(fit.viewport);
   }
 
   // With the feed below, an explanation of Dinero's last row stays on top and
@@ -487,12 +597,39 @@ async function expectWideLayout(page: Page, width: number) {
   );
   expect(aside.x).toBeCloseTo(list.x, 0);
   expect(aside.width).toBeCloseTo(list.width, 0);
-  const blocks = feed(page).locator('ol > li');
-  const first = (await blocks.nth(0).boundingBox())!;
-  const second = (await blocks.nth(1).boundingBox())!;
-  expect(second.x, `${width}: feed columns`).toBeGreaterThan(
-    first.x + first.width,
+  const strip = await Promise.all(
+    [0, 1, 2, 3].map(
+      async (index) => (await cards(page).nth(index).boundingBox())!,
+    ),
   );
+  for (const [index, card] of strip.entries()) {
+    expect(card.y, `${width}: card ${index} top`).toBe(strip[0].y);
+    if (index > 0)
+      expect(card.x, `${width}: card ${index} beside`).toBeGreaterThan(
+        strip[index - 1].x + strip[index - 1].width,
+      );
+  }
+}
+
+/**
+ * Where the activity strip ends against the visible height of the page and
+ * how far the scrolling main area overflows, in px.
+ */
+function pageFit(page: Page) {
+  return feed(page).evaluate((aside) => {
+    const main = aside.closest('main')!;
+    const widths = (selector: string) =>
+      [...document.querySelectorAll(selector)].map((element) =>
+        Math.round(element.getBoundingClientRect().width),
+      );
+    return {
+      viewport: window.innerHeight,
+      stripBottom: Math.round(aside.getBoundingClientRect().bottom),
+      overflow: main.scrollHeight - main.clientHeight,
+      panels: widths('section[aria-labelledby^="area-"]'),
+      cards: widths('aside li'),
+    };
+  });
 }
 
 /** The open explanation is the topmost element at its center and corners. */
@@ -685,7 +822,7 @@ test('a failed request offers a retry, shows "Sin dato" in every slot, and keeps
   await expect(
     page.getByText(/^No se pudo actualizar · último intento a las \d\d:\d\d$/),
   ).toBeVisible();
-  await expect(feed(page).locator('time')).toHaveCount(3);
+  await expect(feed(page).locator('time')).toHaveCount(4);
   // The retry is the page's single primary action, in lion.
   await expect(
     alert.getByRole('button', { name: 'Intentar de nuevo' }),
@@ -727,7 +864,7 @@ test('with nothing pending every panel says Al día and the page says so once', 
   expect(backend.unexpected).toEqual([]);
 });
 
-test('at 390 px the panels stack and the feed stays below them in one column', async ({
+test('at 390 px the panels stack and the activity cards stay below them in one column', async ({
   page,
   context,
   baseURL,
@@ -738,7 +875,7 @@ test('at 390 px the panels stack and the feed stays below them in one column', a
     queues: busyQueues(),
   });
   await expect(links(page)).toHaveCount(9);
-  await expect(feed(page).locator('time')).toHaveCount(3);
+  await expect(feed(page).locator('time')).toHaveCount(4);
   const boxes = await Promise.all(
     AREAS.map(async (title) => (await area(page, title).boundingBox())!),
   );
@@ -748,11 +885,14 @@ test('at 390 px the panels stack and the feed stays below them in one column', a
   const aside = (await feed(page).boundingBox())!;
   expect(aside.y).toBeGreaterThanOrEqual(list.y + list.height);
   expect(aside.x).toBeLessThan(list.x + list.width);
-  const blocks = feed(page).locator('ol > li');
-  const first = (await blocks.nth(0).boundingBox())!;
-  const second = (await blocks.nth(1).boundingBox())!;
+  const first = (await cards(page).nth(0).boundingBox())!;
+  const second = (await cards(page).nth(1).boundingBox())!;
   expect(second.x).toBe(first.x);
   expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+  test.info().annotations.push({
+    type: 'fit 390x844',
+    description: JSON.stringify(await pageFit(page)),
+  });
   // An open explanation stays inside the screen; nothing scrolls sideways.
   await lists(page)
     .getByRole('button', {

@@ -192,29 +192,18 @@ describe('buildPanels', () => {
     ]);
   });
 
-  it('leads with the first queue with items in the fixed order, and only that one', () => {
-    const lead = (queues: QueueCount[]) =>
-      allRows(buildPanels('ready', queues, NOW).panels).flatMap((row) =>
-        row.kind === 'count' && row.lead ? [row.queue.key] : [],
-      );
-    expect(
-      lead(
+  it('singles out no queue as the one to start with (L21)', () => {
+    const rows = allRows(
+      buildPanels(
+        'ready',
         withCounts({
-          late: { count: 1, oldestAt: ago(1) },
           overdue: { count: 1, oldestAt: ago(1) },
           verify: { count: 1, oldestAt: ago(1) },
         }),
-      ),
-    ).toEqual(['overdue']);
-    expect(
-      lead(
-        withCounts({
-          refunds: { count: null, error: 'SOURCE_FAILED' },
-          disputes: { count: 2, oldestAt: ago(1) },
-        }),
-      ),
-    ).toEqual(['disputes']);
-    expect(lead(zeros())).toEqual([]);
+        NOW,
+      ).panels,
+    );
+    expect(rows.filter((row) => 'lead' in row)).toEqual([]);
   });
 
   it('keeps a failed queue in its slot with its reason, never as 0', () => {

@@ -29,8 +29,6 @@ export type InboxRow =
       unit: string;
       urgent: boolean;
       age: QueueAge | null;
-      /** The first queue with items in the fixed order: the lion accent (04). */
-      lead: boolean;
     }
   | { kind: 'zero'; queue: QueueDefinition }
   /** `reason` is null when the whole request failed; its banner explains it. */
@@ -143,7 +141,6 @@ function readRow(
     unit: unitFor(queue, reading.count),
     urgent: queue.urgent,
     age: queueAge(reading.oldestAt, now),
-    lead: false,
   };
 }
 
@@ -154,7 +151,6 @@ export function buildPanels(
   now: number,
 ): { panels: AreaPanel[]; allClear: boolean } {
   const byKey = new Map(queues?.map((queue) => [queue.key, queue]));
-  let leadTaken = false;
   const panels = AREAS.map((area) => ({
     area,
     // Every area key is a queue (attention-inbox.test.ts pins it).
@@ -164,12 +160,7 @@ export function buildPanels(
         if (status === 'loading') return { kind: 'loading', queue };
         if (status === 'error') return { kind: 'error', queue, reason: null };
         // A ready answer without queues reads every slot as a failed source.
-        const row = readRow(queue, byKey.get(queue.key), now);
-        if (row.kind === 'count' && !leadTaken) {
-          leadTaken = true;
-          return { ...row, lead: true };
-        }
-        return row;
+        return readRow(queue, byKey.get(queue.key), now);
       }),
   }));
   const allClear =

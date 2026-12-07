@@ -48,13 +48,17 @@ function AreaPanelCard({
       aria-busy={panel.rows.some((row) => row.kind === 'loading')}
       className={`@container ${PANEL} ${RAISE_WITH_OPEN_TIP} ${className}`}
     >
-      <header className="relative flex items-center justify-between gap-3 rounded-t-[inherit] border-b border-white/5 bg-white/5 px-4 py-4 @min-[340px]:px-5">
+      <header className="relative flex items-center justify-between gap-3 rounded-t-[inherit] border-b border-white/5 bg-white/5 px-4 py-4 @min-[340px]:px-6 @min-[340px]:py-5">
         <InfoTip name={`${COPY.areaInfo} ${area.title}`} text={area.about}>
           <h2
             id={headingId}
-            className="flex items-center gap-2 text-lg leading-7 font-bold"
+            className="inline text-lg leading-7 font-bold whitespace-nowrap"
           >
-            <Icon size={18} aria-hidden="true" className="text-blue-light" />
+            <Icon
+              size={18}
+              aria-hidden="true"
+              className="mr-2 inline-block align-[-3px] text-blue-light"
+            />
             {area.title}
           </h2>
         </InfoTip>
@@ -89,7 +93,7 @@ export function AttentionPanels({ panels }: { panels: AreaPanel[] }) {
       <h2 id="attention-lists" className="sr-only">
         {COPY.listsHeading}
       </h2>
-      <div className="grid grid-cols-1 items-start gap-4 @min-[640px]/areas:grid-cols-2 @min-[640px]/areas:gap-6 @min-[1000px]/areas:grid-cols-3">
+      <div className="grid grid-cols-1 items-start gap-6 @min-[640px]/areas:grid-cols-2 @min-[1000px]/areas:grid-cols-3 @min-[1000px]/areas:gap-8">
         {panels.map((panel, index) => (
           <AreaPanelCard
             key={panel.area.key}

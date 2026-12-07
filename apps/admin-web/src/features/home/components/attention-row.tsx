@@ -3,7 +3,7 @@ import {
   Check,
   ChevronRight,
   Clock,
-  Hourglass,
+  ClockAlert,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { oldestLine, rowLabel, type InboxRow } from '../logic/attention-inbox';
@@ -14,13 +14,12 @@ import { InfoTip } from './info-tip';
 const LINK_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-lion';
 
-/** The lion bar of the queue to start with (artboard 04). */
-const LEAD_BAR =
-  'before:absolute before:top-4 before:bottom-4 before:left-0 before:w-[3px] before:rounded-r-[3px] before:bg-lion';
+/** A 14 px icon centered on the first 20 px line of its text, even when it wraps. */
+const ICON_ON_LINE = 'mr-1.5 inline-block align-[-2px]';
 
 function UrgentBadge() {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-fire px-2 text-[11px] leading-[18px] font-semibold tracking-wider uppercase">
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-fire px-2 align-middle text-[11px] leading-[18px] font-semibold tracking-wider whitespace-nowrap uppercase">
       <span aria-hidden="true" className="size-1.5 rounded-full bg-fire" />
       {COPY.urgent}
     </span>
@@ -30,33 +29,40 @@ function UrgentBadge() {
 function Meta({ row }: { row: InboxRow }) {
   let state = null;
   if (row.kind === 'count' && row.age) {
-    const Icon = row.age.stale ? Hourglass : Clock;
+    // A clock with an alert mark, not an hourglass: read as a missing icon (L23).
+    const Icon = row.age.stale ? ClockAlert : Clock;
     state = (
-      <span
-        className={`inline-flex items-center gap-1.5 tabular-nums ${row.age.stale ? 'font-semibold text-platinum' : ''}`}
+      <p
+        className={`tabular-nums ${row.age.stale ? 'font-semibold text-platinum' : ''}`}
       >
         <Icon
           size={14}
           aria-hidden="true"
-          className={row.age.stale ? 'text-platinum' : 'text-blue-light'}
+          className={`${ICON_ON_LINE} ${row.age.stale ? 'text-platinum' : 'text-blue-light'}`}
         />
         {oldestLine(row.age)}
-      </span>
+      </p>
     );
   } else if (row.kind === 'error' && row.reason) {
     state = (
-      <span className="inline-flex items-center gap-1.5">
-        <AlertCircle size={14} aria-hidden="true" className="text-fire" />
+      <p>
+        <AlertCircle
+          size={14}
+          aria-hidden="true"
+          className={`${ICON_ON_LINE} text-fire`}
+        />
         {row.reason}
-      </span>
+      </p>
     );
   }
+  // Blocks, not flex: their lines flow around the floated count and then use
+  // the row's whole width.
   return (
-    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-blue-text">
+    <div className="mt-1 space-y-1 text-[13px] leading-5 text-blue-text">
       {state}
-      <span>
+      <p>
         {COPY.openIn} {row.queue.destination}
-      </span>
+      </p>
     </div>
   );
 }
@@ -83,9 +89,7 @@ function Figure({ row }: { row: InboxRow }) {
     case 'count':
       return (
         <>
-          <span
-            className={`block text-[28px] leading-8 font-bold tabular-nums ${row.lead ? 'text-lion' : ''}`}
-          >
+          <span className="block text-[28px] leading-8 font-bold tabular-nums">
             {row.count}
           </span>
           <span className="block text-xs text-blue-text">{row.unit}</span>
@@ -97,44 +101,41 @@ function Figure({ row }: { row: InboxRow }) {
 /**
  * One queue in its area panel. The link covers the whole row; the info button
  * sits above it, outside the link, so opening the explanation never navigates.
+ * The count floats right, so the name and the lines under it take the whole
+ * width once they pass it and the row stays short in a 350 px panel (L23).
  */
 export function AttentionRow({ row }: { row: InboxRow }) {
   const { queue } = row;
-  const lead = row.kind === 'count' && row.lead;
   return (
-    <li
-      className={`relative transition-colors last:rounded-b-[inherit] hover:bg-white/[0.03] ${lead ? LEAD_BAR : ''}`}
-    >
+    <li className="relative transition-colors last:rounded-b-[inherit] hover:bg-white/[0.03]">
       <Link
         to={queue.href}
         aria-label={rowLabel(row)}
         className={`absolute inset-0 rounded-[inherit] ${LINK_FOCUS}`}
       />
-      <div className="pointer-events-none grid min-h-[76px] grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-4 @min-[340px]:grid-cols-[minmax(0,1fr)_auto_16px] @min-[340px]:px-5">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <InfoTip
-              name={`${COPY.queueInfo} ${queue.label}`}
-              text={queue.hint}
-            >
-              <span
-                className={`text-[15px] leading-6 ${row.kind === 'zero' ? 'font-medium' : 'font-semibold'}`}
-              >
-                {queue.label}
-              </span>
-            </InfoTip>
-            {row.kind === 'count' && row.urgent ? <UrgentBadge /> : null}
+      <div className="pointer-events-none flow-root px-4 py-5 @min-[340px]:px-6">
+        <div className="float-right ml-4 flex min-h-12 items-center gap-4">
+          <div className="min-w-14 text-right">
+            <Figure row={row} />
           </div>
-          <Meta row={row} />
+          <ChevronRight
+            size={16}
+            aria-hidden="true"
+            className="hidden text-blue-light @min-[340px]:block"
+          />
         </div>
-        <div className="min-w-14 text-right">
-          <Figure row={row} />
-        </div>
-        <ChevronRight
-          size={16}
-          aria-hidden="true"
-          className="hidden text-blue-light @min-[340px]:block"
-        />
+        <InfoTip
+          name={`${COPY.queueInfo} ${queue.label}`}
+          text={queue.hint}
+          after={row.kind === 'count' && row.urgent ? <UrgentBadge /> : null}
+        >
+          <span
+            className={`text-[15px] leading-6 ${row.kind === 'zero' ? 'font-medium' : 'font-semibold'}`}
+          >
+            {queue.label}
+          </span>
+        </InfoTip>
+        <Meta row={row} />
       </div>
     </li>
   );

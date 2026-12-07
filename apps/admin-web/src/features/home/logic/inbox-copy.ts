@@ -178,11 +178,8 @@ export const COPY = {
   sourceTimeout:
     'Esta lista tardó demasiado en responder. Ábrela para revisarla.',
   feedTitle: 'Actividad reciente',
-  feedSubtitle: 'Lo último que hizo cada administrador.',
   feedError: 'No pudimos cargar la actividad.',
   feedRetry: 'Intentar de nuevo',
   feedEmpty: 'Todavía no hay actividad registrada.',
   feedFallbackAdmin: 'Sistema',
-  today: 'Hoy',
-  yesterday: 'Ayer',
 } as const;
