@@ -14,9 +14,9 @@ const WRITTEN_ACTION_TYPES = [
   // fn_resolve_product_verdict.sql:131
   'PRODUCT_APPROVE',
   'PRODUCT_REJECT',
-  // fn_admin_soft_delete_product.sql:47
+  // fn_admin_soft_delete_product.sql:55
   'PRODUCT_SOFT_DELETE',
-  // fn_admin_restore_product.sql:52
+  // fn_admin_restore_product.sql:65
   'PRODUCT_RESTORE',
   // fn_unlock_product.sql:35
   'PRODUCT_UNLOCK',
