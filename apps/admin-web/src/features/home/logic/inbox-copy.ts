@@ -166,7 +166,9 @@ export const COPY = {
   queueInfo: 'Qué es',
   areaInfo: 'Qué cubre',
   oldest: 'El más antiguo:',
-  stale: 'lleva más de 2 días esperando',
+  /** Short on screen (L24); the link's name keeps the full phrase. */
+  stale: 'más de 2 días',
+  staleSpoken: 'lleva más de 2 días esperando',
   openIn: 'Abrir en',
   errorTitle: 'No pudimos cargar los pendientes.',
   errorBody:

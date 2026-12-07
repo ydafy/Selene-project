@@ -192,25 +192,27 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       expect(html).not.toContain('<details');
     });
 
-    it('shows each count with its unit, the age of its oldest item and its destination', () => {
-      const page = text(render());
+    it('shows each count with its unit and the age of its oldest item; the destination is only in the link name (L24)', () => {
+      const html = render();
+      const page = text(html);
       expect(page).toContain('El más antiguo: hace 1 día');
-      expect(page).toContain('Abrir en Disputas');
+      expect(page).not.toContain('Abrir en');
+      expect(html).toContain(
+        'aria-label="Disputas abiertas: 1 disputa. El más antiguo: hace 1 día. Abrir en Disputas"',
+      );
+      expect(count(html, 'lucide-chevron-right')).toBe(9);
       expect(page).toMatch(/ 1 disputa /);
       expect(page).toMatch(/ 3 productos /);
       expect(page).toMatch(/ 1 pago /);
       expect(page).toMatch(/ 5 pagos /);
     });
 
-    it('emphasizes items waiting more than 2 days on any list, in words', () => {
+    it('emphasizes items waiting more than 2 days on any list, in short words (L24)', () => {
       const page = text(render());
-      expect(page).toContain(
-        'El más antiguo: hace 3 días · lleva más de 2 días esperando',
-      );
-      expect(page).toContain(
-        'El más antiguo: hace 2 días · lleva más de 2 días esperando',
-      );
-      expect(count(page, 'lleva más de 2 días esperando')).toBe(2);
+      expect(page).toContain('El más antiguo: hace 3 días · más de 2 días');
+      expect(page).toContain('El más antiguo: hace 2 días · más de 2 días');
+      expect(count(page, '· más de 2 días')).toBe(2);
+      expect(page).not.toContain('esperando');
     });
 
     it('marks a stale age with a text-sized clock and alert icon, not an hourglass (L23)', () => {
@@ -274,8 +276,9 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       ];
       const html = render();
       expect(html).not.toContain('platinum/70');
-      // Row meta (9), units (5), Sin pendientes (4), feed detail and time.
-      expect(count(html, 'text-blue-text')).toBe(20);
+      // Age lines (5 rows with items), units (5), Sin pendientes (4), feed
+      // detail and time. Rows show no destination line (L24).
+      expect(count(html, 'text-blue-text')).toBe(16);
       expect(html).toMatch(/text-blue-text[^"]*">RTX 3070 · @carlos_pc</);
       expect(html).toMatch(/<time [^>]*class="[^"]*text-blue-text/);
       expect(html).toMatch(/<svg[^>]*text-blue-light/);

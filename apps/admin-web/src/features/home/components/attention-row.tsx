@@ -55,15 +55,12 @@ function Meta({ row }: { row: InboxRow }) {
       </p>
     );
   }
-  // Blocks, not flex: their lines flow around the floated count and then use
+  // The destination is only in the link's name and the chevron (L24).
+  if (!state) return null;
+  // A block, not flex: its lines flow around the floated count and then use
   // the row's whole width.
   return (
-    <div className="mt-1 space-y-1 text-[13px] leading-5 text-blue-text">
-      {state}
-      <p>
-        {COPY.openIn} {row.queue.destination}
-      </p>
-    </div>
+    <div className="mt-1 text-[13px] leading-5 text-blue-text">{state}</div>
   );
 }
 

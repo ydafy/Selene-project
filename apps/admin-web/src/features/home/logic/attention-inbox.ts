@@ -40,7 +40,7 @@ export type CountsStatus = 'loading' | 'error' | 'ready';
 
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
-/** "lleva más de 2 días esperando" applies past 48 hours, on every list (L8). */
+/** The "más de 2 días" emphasis applies past 48 hours, on every list (L8, L24). */
 const STALE_HOURS = 48;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -218,7 +218,7 @@ export function rowLabel(row: InboxRow): string {
   }
   const urgent = row.urgent ? `, ${COPY.urgentSpoken}` : '';
   const age = row.age
-    ? ` ${COPY.oldest} ${row.age.text}${row.age.stale ? `, ${COPY.stale}` : ''}.`
+    ? ` ${COPY.oldest} ${row.age.text}${row.age.stale ? `, ${COPY.staleSpoken}` : ''}.`
     : '';
   return `${row.queue.label}${urgent}: ${row.count} ${row.unit}.${age} ${destination}`;
 }

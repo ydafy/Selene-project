@@ -299,12 +299,13 @@ async function expectRow(
   await expect(locator.getByText(expected.unit, { exact: true })).toBeVisible();
   await expect(
     locator.getByText(
-      `El más antiguo: ${expected.oldest}${expected.stale ? ' · lleva más de 2 días esperando' : ''}`,
+      `El más antiguo: ${expected.oldest}${expected.stale ? ' · más de 2 días' : ''}`,
       { exact: true },
     ),
   ).toBeVisible();
-  if (!expected.stale)
-    await expect(locator).not.toContainText('lleva más de 2 días');
+  if (!expected.stale) await expect(locator).not.toContainText('más de 2 días');
+  // The destination is only in the link's name, not on screen (L24).
+  await expect(locator).not.toContainText('Abrir en');
   await expect(locator.getByText('Urgente', { exact: true })).toHaveCount(
     expected.urgent ? 1 : 0,
   );
@@ -357,6 +358,7 @@ test('the admin lands on three area panels with every queue in its slot, ages an
     'Pagos con error o detenidos: sin pendientes. Abrir en Pagos › Necesita atención',
   );
   await expect(lists(page).locator('details')).toHaveCount(0);
+  await expect(lists(page).getByText(/Abrir en/)).toHaveCount(0);
 
   // Count, unit, oldest age, >2-day emphasis; "Urgente" only on stuck money.
   await expectRow(row(page, 'Reembolsos con problema'), {
@@ -532,7 +534,7 @@ test('the admin lands on three area panels with every queue in its slot, ages an
 
   // Secondary text on the cards is blue-text; icons stay blue-light (L20).
   await expect(
-    row(page, 'Disputas abiertas').getByText('Abrir en Disputas'),
+    row(page, 'Disputas abiertas').getByText('El más antiguo: hace 5 horas'),
   ).toHaveCSS('color', BLUE_TEXT);
   await expect(feed(page).locator('time').first()).toHaveCSS(
     'color',
