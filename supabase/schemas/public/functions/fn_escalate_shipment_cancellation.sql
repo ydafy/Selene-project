@@ -33,7 +33,7 @@ BEGIN
   -- nothing to escalate: no row, and escalated: false sends no alert. (A
   -- resolution without a refund exists only on an escalated operation.)
   IF v_operation.recovery_escalated_at IS NULL
-    AND v_operation.refund_id IS NULL AND v_operation.refund_status IS NULL THEN
+    AND NOT EXISTS (SELECT 1 FROM public.refunds WHERE cancellation_operation_id = p_shipment_id) THEN
     v_now := clock_timestamp();
     UPDATE public.shipment_cancellation_operations
       SET recovery_escalated_at = v_now,
