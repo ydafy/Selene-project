@@ -1,6 +1,10 @@
 // Records an Edge Function deploy in Sentry: creates the release (an existing
 // one counts as created), finalizes it with `dateReleased`, and adds a deploy
-// for the environment, through the Sentry API. deploy-staging.yml runs it after
+// for the environment, through the Sentry API. An existing release that already
+// has a `dateReleased` keeps it; one an earlier run created but did not finalize
+// is finalized now, as is one whose create answer cannot be parsed. Every run
+// adds a deploy record, so a rerun or a rollback to the same commit records
+// another deploy of that release, by design. deploy-staging.yml runs it after
 // the function deploy with `continue-on-error`, so a failure never fails the
 // deploy: a missing SENTRY_AUTH_TOKEN exits 0 and an HTTP error or a timeout
 // exits 1, each with one line in the run summary. Never prints the token or a
@@ -12,8 +16,13 @@ import { appendFileSync } from 'node:fs';
 const USAGE =
   'Usage: bun scripts/ci/sentry-release.ts --release <name> --environment <env> --project <slug>';
 const TIMEOUT_MS = 15_000;
-// 208: the release already exists, as on a rerun or a rollback.
-const CREATE_OK = new Set([200, 201, 208]);
+// 201: created. 200 or 208: the release already exists, as on a rerun or a rollback.
+const CREATED = 201;
+const CREATE_OK = new Set([200, CREATED, 208]);
+// A proxy can answer a long status text; keep the summary line short.
+const STATUS_TEXT_MAX = 60;
+
+const isSuccess = (status: number) => status >= 200 && status < 300;
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -70,69 +79,104 @@ export async function publishRelease({
 
   const releases = `${url.replace(/\/+$/, '')}/api/0/organizations/${encodeURIComponent(org)}/releases/`;
   const releasePath = `${releases}${encodeURIComponent(release)}/`;
-  const steps: Array<{
-    name: string;
-    method: string;
-    url: string;
-    body: unknown;
-    ok: (status: number) => boolean;
-  }> = [
-    {
-      name: 'create',
-      method: 'POST',
-      url: releases,
-      body: { version: release, projects: [project] },
-      ok: (status) => CREATE_OK.has(status),
-    },
-    {
-      name: 'finalize',
-      method: 'PUT',
-      url: releasePath,
-      body: { dateReleased: now().toISOString() },
-      ok: (status) => status >= 200 && status < 300,
-    },
-    {
-      name: 'deploy',
-      method: 'POST',
-      url: `${releasePath}deploys/`,
-      body: { environment },
-      ok: (status) => status >= 200 && status < 300,
-    },
-  ];
 
-  for (const step of steps) {
+  // Sends one call; returns its response, or null after reporting a failure.
+  // `readBody` keeps the body for the caller, who must read or cancel it.
+  const send = async (
+    name: string,
+    method: string,
+    target: string,
+    body: unknown,
+    ok: (status: number) => boolean,
+    readBody = false,
+  ): Promise<Response | null> => {
     let response: Response;
     try {
-      response = await fetchImpl(step.url, {
-        method: step.method,
+      response = await fetchImpl(target, {
+        method,
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(step.body),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
       // The error message can carry request details: print only its name.
-      const name = error instanceof Error ? error.name : 'unknown error';
-      report(`Sentry release failed at ${step.name}: ${name}`);
-      return 1;
+      const errorName = error instanceof Error ? error.name : 'unknown error';
+      report(`Sentry release failed at ${name}: ${errorName}`);
+      return null;
     }
+    const passed = ok(response.status);
     // Release the connection; the body is never printed.
-    await response.body?.cancel().catch(() => undefined);
-    if (!step.ok(response.status)) {
-      const statusText = response.statusText.slice(0, 60);
-      report(
-        `Sentry release failed at ${step.name}: HTTP ${response.status}${statusText ? ` ${statusText}` : ''}`,
-      );
-      return 1;
+    if (!passed || !readBody) {
+      await response.body?.cancel().catch(() => undefined);
     }
+    if (!passed) {
+      const statusText = response.statusText.slice(0, STATUS_TEXT_MAX);
+      report(
+        `Sentry release failed at ${name}: HTTP ${response.status}${statusText ? ` ${statusText}` : ''}`,
+      );
+      return null;
+    }
+    return response;
+  };
+
+  const created = await send(
+    'create',
+    'POST',
+    releases,
+    { version: release, projects: [project] },
+    (status) => CREATE_OK.has(status),
+    true,
+  );
+  if (!created) return 1;
+
+  // A release this run created is never finalized yet; skip reading its body.
+  if (created.status === CREATED) {
+    await created.body?.cancel().catch(() => undefined);
+  }
+  const finalize = created.status === CREATED || !(await isFinalized(created));
+  if (finalize) {
+    const finalized = await send(
+      'finalize',
+      'PUT',
+      releasePath,
+      { dateReleased: now().toISOString() },
+      isSuccess,
+    );
+    if (!finalized) return 1;
   }
 
+  const deployed = await send(
+    'deploy',
+    'POST',
+    `${releasePath}deploys/`,
+    { environment },
+    isSuccess,
+  );
+  if (!deployed) return 1;
+
   report(
-    `Sentry release \`${release}\` created, finalized and deployed to ${environment}.`,
+    finalize
+      ? `Sentry release \`${release}\` created, finalized and deployed to ${environment}.`
+      : `Sentry release \`${release}\` already finalized; deploy recorded for ${environment}.`,
   );
   return 0;
+}
+
+// True when the answer for an existing release carries a `dateReleased`. A
+// body that cannot be read or parsed counts as not finalized: finalizing twice
+// is better than never.
+async function isFinalized(response: Response): Promise<boolean> {
+  try {
+    const body: unknown = await response.json();
+    if (typeof body !== 'object' || body === null) return false;
+    const { dateReleased } = body as { dateReleased?: unknown };
+    return dateReleased !== null && dateReleased !== undefined;
+  } catch {
+    return false;
+  }
 }
 
 if (import.meta.main) {

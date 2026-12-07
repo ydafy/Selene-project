@@ -172,13 +172,25 @@ jobs:
           ROLLBACK: ${{ steps.target.outputs.rollback }}
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
+          set -euo pipefail
+          # A failure before the script, such as the copy from main, still
+          # leaves one line in the run summary.
+          trap 'echo "Sentry release step failed; see the step log." >> "$GITHUB_STEP_SUMMARY"' ERR
           script=scripts/ci/sentry-release.ts
           if [ "$ROLLBACK" = true ]; then
             # An older commit may lack the script: take it from main.
             script="$RUNNER_TEMP/sentry-release.ts"
             git show origin/main:scripts/ci/sentry-release.ts > "$script"
           fi
-          bun "$script" --release "$RELEASE" --environment staging --project selene-edge-functions
+          trap - ERR
+          status=0
+          bun "$script" --release "$RELEASE" --environment staging --project selene-edge-functions || status=$?
+          # Exit 0 and 1 already wrote their line; any other exit (2 is a usage
+          # error) did not.
+          if [ "$status" -gt 1 ]; then
+            echo "Sentry release step failed; see the step log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
       # A rollback compares with the head of main: the remote keeps main's
       # migrations, and functions added after the rolled-back commit stay deployed.
       - name: Check drift

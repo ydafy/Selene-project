@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { parseArgs, publishRelease, type FetchLike } from './sentry-release';
 
@@ -9,11 +12,13 @@ const ENCODED = encodeURIComponent(RELEASE);
 const NOW = new Date('2026-12-07T05:00:00.000Z');
 
 type Call = { url: string; method: string; headers: Headers; body: unknown };
+type Answer = number | Error | { status: number; body: string };
 
 // Runs publishRelease with a fake fetch that answers each call with the next
 // status (or throws the next error), and records the calls and output lines.
+// A bare status answers a body that is not JSON.
 async function run(
-  answers: Array<number | Error>,
+  answers: Answer[],
   overrides: { token?: string | undefined; release?: string } = {},
 ) {
   const calls: Call[] = [];
@@ -30,10 +35,11 @@ async function run(
     const answer = answers[calls.length - 1];
     if (answer === undefined) throw new Error('more calls than answers');
     if (answer instanceof Error) throw answer;
-    return new Response(`body ${TOKEN}`, {
-      status: answer,
-      statusText: `status ${answer}`,
-    });
+    const { status, body } =
+      typeof answer === 'number'
+        ? { status: answer, body: `body ${TOKEN}` }
+        : answer;
+    return new Response(body, { status, statusText: `status ${status}` });
   };
   const exitCode = await publishRelease({
     release: overrides.release ?? RELEASE,
@@ -92,6 +98,70 @@ describe('publishRelease', () => {
       expect(result.exitCode).toBe(0);
       expect(result.calls).toHaveLength(3);
     }
+  });
+
+  const existing = (dateReleased: unknown) =>
+    JSON.stringify({ version: RELEASE, dateReleased, note: TOKEN });
+
+  it('keeps the date of an existing finalized release: no finalize, deploy still recorded', async () => {
+    for (const status of [208, 200]) {
+      const result = await run([
+        { status, body: existing('2026-12-01T00:00:00.000Z') },
+        201,
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.calls.map(({ method, url }) => [method, url])).toEqual([
+        ['POST', BASE],
+        ['POST', `${BASE}${ENCODED}/deploys/`],
+      ]);
+      expect(result.summary).toEqual([
+        `Sentry release \`${RELEASE}\` already finalized; deploy recorded for staging.`,
+      ]);
+    }
+  });
+
+  it('finalizes an existing release whose dateReleased is null or missing', async () => {
+    const bodies = [existing(null), JSON.stringify({ version: RELEASE })];
+    for (const body of bodies) {
+      const result = await run([{ status: 208, body }, 200, 201]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.calls.map(({ method }) => method)).toEqual([
+        'POST',
+        'PUT',
+        'POST',
+      ]);
+      expect(result.calls[1].body).toEqual({
+        dateReleased: '2026-12-07T05:00:00.000Z',
+      });
+    }
+  });
+
+  it('finalizes when the body of an existing release cannot be parsed', async () => {
+    const result = await run([{ status: 208, body: 'not json' }, 200, 201]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.calls).toHaveLength(3);
+    expect(result.calls[1].method).toBe('PUT');
+    expect(result.summary).toEqual([
+      `Sentry release \`${RELEASE}\` created, finalized and deployed to staging.`,
+    ]);
+  });
+
+  it('finalizes a release it created (201) whatever the body says', async () => {
+    const result = await run([
+      { status: 201, body: existing('2026-12-01T00:00:00.000Z') },
+      200,
+      201,
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.calls.map(({ method }) => method)).toEqual([
+      'POST',
+      'PUT',
+      'POST',
+    ]);
   });
 
   it('skips without a token: one summary line, no call, exit 0', async () => {
@@ -161,12 +231,74 @@ describe('publishRelease', () => {
       await run([201, 200, 201]),
       await run([401]),
       await run([201, new Error(`network down ${TOKEN}`)]),
+      await run([{ status: 208, body: existing('2026-12-01') }, 201]),
     ];
     for (const { summary, logs } of outcomes) {
       const printed = [...summary, ...logs].join('\n');
       expect(printed).not.toContain(TOKEN);
       expect(printed).not.toContain('body');
     }
+  });
+});
+
+describe('command line', () => {
+  const script = join(import.meta.dir, 'sentry-release.ts');
+  const ARGS = [
+    '--release',
+    RELEASE,
+    '--environment',
+    'staging',
+    '--project',
+    'selene-edge-functions',
+  ];
+
+  // Runs the real entrypoint without SENTRY_AUTH_TOKEN, so it never calls Sentry.
+  async function cli(args: string[]) {
+    const dir = mkdtempSync(join(tmpdir(), 'sentry-release-'));
+    const summaryPath = join(dir, 'summary.md');
+    try {
+      const env: Record<string, string | undefined> = {
+        ...process.env,
+        GITHUB_STEP_SUMMARY: summaryPath,
+      };
+      delete env.SENTRY_AUTH_TOKEN;
+      const child = Bun.spawn([process.execPath, script, ...args], {
+        env,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      const [exitCode, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stderr).text(),
+      ]);
+      let summary = '';
+      // source-text: reads the run summary file the CLI writes, its output contract.
+      try {
+        summary = readFileSync(summaryPath, 'utf8');
+      } catch {
+        // No summary file: the script wrote no line.
+      }
+      return { exitCode, stderr, summary };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('exits 0 and writes the skip line to the run summary without a token', async () => {
+    const result = await cli(ARGS);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.summary).toBe(
+      'Sentry release skipped: SENTRY_AUTH_TOKEN is not set\n',
+    );
+  });
+
+  it('exits 2 with the usage when an option is missing', async () => {
+    const result = await cli(ARGS.slice(0, 4));
+
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain('Usage: bun scripts/ci/sentry-release.ts');
+    expect(result.summary).toBe('');
   });
 });
 
