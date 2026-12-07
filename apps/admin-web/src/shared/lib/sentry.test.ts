@@ -310,8 +310,20 @@ describe('scrubBreadcrumb', () => {
     });
   });
 
+  it.each(['ui.click', 'ui.input'])(
+    'drops the message of %s breadcrumbs, which copies element labels such as a seller name',
+    (category) => {
+      const sent: { category?: string; message?: string } | null =
+        scrubBreadcrumb({
+          category,
+          message: 'button[aria-label="Ver detalle de Ana Pérez"]',
+        });
+      expect(sent).toEqual({ category });
+    },
+  );
+
   it('keeps other breadcrumbs unchanged', () => {
-    const click = { category: 'ui.click', message: 'button.retry' };
-    expect(scrubBreadcrumb(click)).toBe(click);
+    const sentry = { category: 'sentry.event', message: 'evt-1' };
+    expect(scrubBreadcrumb(sentry)).toBe(sentry);
   });
 });

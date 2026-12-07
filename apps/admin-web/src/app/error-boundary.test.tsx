@@ -9,7 +9,11 @@ mock.module('@/shared/lib/sentry', () => ({ ...sentry, captureError }));
 
 const { ErrorBoundary } = await import('./error-boundary');
 
-beforeEach(() => captureError.mockClear());
+// mockReset also drops an implementation a test set, so test order never matters.
+beforeEach(() => {
+  captureError.mockReset();
+  captureError.mockImplementation(() => 'evt-123');
+});
 
 /** Drives the boundary through React's error lifecycle without a DOM. */
 function crash(error: Error) {

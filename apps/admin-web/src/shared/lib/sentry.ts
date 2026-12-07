@@ -120,14 +120,25 @@ const withoutQuery = (url: string) => url.split(/[?#]/)[0];
  * Breadcrumb filter passed to Sentry: drops console breadcrumbs (logs can carry
  * row ids and user text) and cuts the query and fragment from request and
  * navigation URLs, where PostgREST filters and screen searches put emails,
- * ids and amounts.
+ * ids and amounts. DOM breadcrumbs (`ui.click`, `ui.input`) keep only their
+ * category: the SDK builds their message from element attributes such as
+ * `aria-label`, which screens fill with seller names.
  */
 export const scrubBreadcrumb = <
-  T extends { category?: string; data?: { [key: string]: unknown } },
+  T extends {
+    category?: string;
+    message?: string;
+    data?: { [key: string]: unknown };
+  },
 >(
   breadcrumb: T,
 ): T | null => {
   if (breadcrumb.category === 'console') return null;
+  if (breadcrumb.category?.startsWith('ui.')) {
+    const kept = { ...breadcrumb };
+    delete kept.message;
+    return kept;
+  }
   const keys = URL_KEYS[breadcrumb.category ?? ''];
   if (!keys || !breadcrumb.data) return breadcrumb;
   const data = { ...breadcrumb.data };
