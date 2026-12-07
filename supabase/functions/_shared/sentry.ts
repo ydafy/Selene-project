@@ -6,7 +6,11 @@
 // and `reportMessagesDelivered`, which says which events Sentry acknowledged
 // (odd/tasks/table-cleanup.md S6b). Reports only with `SENTRY_DSN` and `SENTRY_ENVIRONMENT`
 // `staging` or `production`; the cron monitor also needs `SENTRY_CRON_MONITOR=on`
-// (odd/tasks/sentry-observability.md S8, docs/observability.md).
+// (odd/tasks/sentry-observability.md S8, docs/observability.md). Events carry the
+// release CI writes into `_shared/release.ts` and the `deno_deployment_id` tag
+// (odd/tasks/sentry-releases.md S1).
+
+import { RELEASE } from './release.ts';
 
 const FLUSH_TIMEOUT_MS = 2000;
 /** The only environments that report (docs/observability.md). Any other value, or none, never reports. */
@@ -42,6 +46,8 @@ interface SentryInitOptions {
   // every one of them after a helper frame instead of the message text.
   attachStacktrace: false;
   environment: string;
+  /** Set only when CI wrote a release; omitted otherwise. */
+  release?: string;
   beforeSend: (event: SentryEvent) => SentryEvent | null;
 }
 
@@ -104,6 +110,8 @@ export interface SentryWrapperDeps {
   log: (message: string) => void;
   /** How long `reportMessagesDelivered` waits for each chunk's acknowledgements. */
   deliveryTimeoutMs?: number;
+  /** The Sentry release; an undefined or empty value sends none. */
+  release?: string;
 }
 
 type Handler = (req: Request) => Response | Promise<Response>;
@@ -118,6 +126,16 @@ export function createSentry(deps: SentryWrapperDeps) {
   const deliveryTimeoutMs = deps.deliveryTimeoutMs ?? FLUSH_TIMEOUT_MS;
   let sdkPromise: Promise<SentrySdk | null> | null = null;
   let misconfigurationLogged = false;
+
+  /** Tags every event with the runtime's deployment id when it is set. Best effort. */
+  const tagDeployment = (scope: SentryScope): void => {
+    try {
+      const deploymentId = deps.getEnv('DENO_DEPLOYMENT_ID');
+      if (deploymentId) scope.setTag('deno_deployment_id', deploymentId);
+    } catch {
+      // Tagging is best effort.
+    }
+  };
 
   /**
    * The DSN and environment when reporting is active: `SENTRY_DSN` is set and
@@ -161,6 +179,7 @@ export function createSentry(deps: SentryWrapperDeps) {
           tracesSampleRate: 0,
           attachStacktrace: false,
           environment,
+          ...(deps.release ? { release: deps.release } : {}),
           beforeSend: stripPersonalData,
         });
         return sdk;
@@ -202,6 +221,7 @@ export function createSentry(deps: SentryWrapperDeps) {
     if (!sdk) return;
     await report(sdk, () =>
       sdk.withScope((scope) => {
+        tagDeployment(scope);
         for (const [key, value] of Object.entries(options.tags))
           scope.setTag(key, value);
         scope.setFingerprint(options.fingerprint);
@@ -260,6 +280,7 @@ export function createSentry(deps: SentryWrapperDeps) {
         });
         for (const { message, fingerprint, tags, extra } of chunk) {
           const id = sdk.withScope((scope) => {
+            tagDeployment(scope);
             for (const [key, value] of Object.entries(tags))
               scope.setTag(key, value);
             for (const [key, value] of Object.entries(extra))
@@ -385,6 +406,7 @@ export function createSentry(deps: SentryWrapperDeps) {
         } catch {
           // Tagging is best effort.
         }
+        tagDeployment(scope);
 
         let response: Response;
         try {
@@ -429,4 +451,5 @@ export const {
   loadSdk: async () =>
     (await import('npm:@sentry/deno@11.8.0')) as unknown as SentrySdk,
   log: (message) => console.error(message),
+  release: RELEASE,
 });

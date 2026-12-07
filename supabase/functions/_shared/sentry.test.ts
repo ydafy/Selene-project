@@ -946,3 +946,78 @@ describe('withMonitor cron opt-in', () => {
     expect(ctx.monitorCalls).toHaveLength(0);
   });
 });
+
+function setupRelease(
+  env: Record<string, string | undefined>,
+  release: string | undefined,
+) {
+  const fake = createFakeSdk({ transport: {} });
+  const sentry = createSentry({
+    getEnv: (name) => env[name],
+    loadSdk: async () => fake.sdk,
+    log: () => {},
+    deliveryTimeoutMs: 50,
+    release,
+  });
+  return { ...fake, sentry };
+}
+
+describe('release and deployment id', () => {
+  const RELEASE_NAME = 'selene-edge-functions@0123456789abcdef';
+
+  it('passes the release to init when it is set', async () => {
+    const ctx = setupRelease(REPORTING, RELEASE_NAME);
+    await ctx.sentry.withSentry('fn', () => new Response('ok'))(request());
+
+    expect(ctx.initCalls).toHaveLength(1);
+    expect(ctx.initCalls[0].release).toBe(RELEASE_NAME);
+  });
+
+  for (const [label, release] of [
+    ['undefined', undefined],
+    ['empty', ''],
+  ] as const) {
+    it(`omits the release key from init when the release is ${label}`, async () => {
+      const ctx = setupRelease(REPORTING, release);
+      await ctx.sentry.withSentry('fn', () => new Response('ok'))(request());
+
+      expect(ctx.initCalls).toHaveLength(1);
+      expect(ctx.initCalls[0]).not.toHaveProperty('release');
+    });
+  }
+
+  it('tags every event with deno_deployment_id when DENO_DEPLOYMENT_ID is set', async () => {
+    const ctx = setupRelease(
+      { ...REPORTING, DENO_DEPLOYMENT_ID: 'ref_fn-id_7' },
+      RELEASE_NAME,
+    );
+    await ctx.sentry.withSentry(
+      'fn',
+      () => new Response('boom', { status: 500 }),
+    )(request());
+    await ctx.sentry.reportMessage('m', { fingerprint: ['a'], tags: {} });
+    await ctx.sentry.reportMessagesDelivered([
+      { message: 'd', fingerprint: ['b'], tags: {}, extra: {} },
+    ]);
+
+    expect(ctx.captures).toHaveLength(3);
+    for (const capture of ctx.captures)
+      expect(capture.tags.deno_deployment_id).toBe('ref_fn-id_7');
+  });
+
+  it('sets no deno_deployment_id tag when DENO_DEPLOYMENT_ID is absent', async () => {
+    const ctx = setupRelease(REPORTING, RELEASE_NAME);
+    await ctx.sentry.withSentry(
+      'fn',
+      () => new Response('boom', { status: 500 }),
+    )(request());
+    await ctx.sentry.reportMessage('m', { fingerprint: ['a'], tags: {} });
+    await ctx.sentry.reportMessagesDelivered([
+      { message: 'd', fingerprint: ['b'], tags: {}, extra: {} },
+    ]);
+
+    expect(ctx.captures).toHaveLength(3);
+    for (const capture of ctx.captures)
+      expect(capture.tags).not.toHaveProperty('deno_deployment_id');
+  });
+});
