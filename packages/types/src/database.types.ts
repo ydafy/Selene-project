@@ -4251,6 +4251,7 @@ export type Database = {
         Returns: {
           active: boolean;
           first_seen_at: string;
+          jobid: number;
           jobname: string;
           last_http_error: string;
           last_http_failed_at: string;

@@ -6,12 +6,13 @@
 -- odd/tasks/ops-cron-storage.md S3, L6): the status code of the newest
 -- response, and the time and text of the newest failed one. Last comes the
 -- time cron-watchdog first saw the job (internal.cron_job_watch, #620), NULL
--- until it has. The jobs, runs,
+-- until it has, or when its watch row belongs to an earlier job with the same
+-- name (another jobid, #852), and then the job's pg_cron jobid. The jobs, runs,
 -- requests and responses below are created inside the transaction and rolled
 -- back. Runs against the local database only: `supabase start`,
 -- then `bun run test:db`.
 begin;
-select plan(16);
+select plan(17);
 
 -- Jobs created out of name order: z, a, b, c, then one without a name.
 create temporary table t8_jobs (tag text primary key, jobid bigint not null) on commit drop;
@@ -87,12 +88,17 @@ create function pg_temp.health(p_tag text) returns text language sql as $$
 $$;
 
 -- Watch rows (cron-watchdog state) for job z and the unnamed job, keyed by the
--- name fn_cron_health reports. A row for a name no job has must not leak.
-insert into internal.cron_job_watch (jobname, first_seen_at) values
-  ('t8_health_z', now() - interval '40 minutes'),
-  ('job-' || (select jobid from t8_jobs where tag = 'unnamed'), now() - interval '7 minutes'),
-  ('t8_health_gone', now() - interval '1 hour')
-on conflict (jobname) do update set first_seen_at = excluded.first_seen_at;
+-- name fn_cron_health reports and the job's jobid. A row for a name no job has
+-- must not leak. Job c has a row from an earlier job with the same name (an
+-- unscheduled job scheduled again gets a new jobid, #852): it must not leak
+-- either, or the recreated job would be overdue at once.
+insert into internal.cron_job_watch (jobname, jobid, first_seen_at) values
+  ('t8_health_z', (select jobid from t8_jobs where tag = 'z'), now() - interval '40 minutes'),
+  ('job-' || (select jobid from t8_jobs where tag = 'unnamed'), (select jobid from t8_jobs where tag = 'unnamed'),
+    now() - interval '7 minutes'),
+  ('t8_health_c', (select max(jobid) + 1000 from cron.job), now() - interval '3 days'),
+  ('t8_health_gone', 9000000000000001, now() - interval '1 hour')
+on conflict (jobname) do update set jobid = excluded.jobid, first_seen_at = excluded.first_seen_at;
 
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 set local role service_role;
@@ -101,26 +107,30 @@ select is(
   (select h.first_seen_at from public.fn_cron_health() h where h.jobname = 't8_health_z'),
   now() - interval '40 minutes',
   'a job with a watch row returns its first_seen_at');
+select is(
+  (select h.first_seen_at from public.fn_cron_health() h where h.jobname = 't8_health_c'),
+  null::timestamptz,
+  'a watch row with the same name but another jobid (a recreated job) gives first_seen_at NULL');
 
 select is(pg_get_function_result('public.fn_cron_health()'::regprocedure),
-  'TABLE(jobname text, schedule text, active boolean, last_start timestamp with time zone, last_status text, last_http_status integer, last_http_failed_at timestamp with time zone, last_http_error text, first_seen_at timestamp with time zone)',
-  'returns jobname, schedule, active, last_start, last_status, the HTTP outcome and first_seen_at, and no command, return_message or response body column');
+  'TABLE(jobname text, schedule text, active boolean, last_start timestamp with time zone, last_status text, last_http_status integer, last_http_failed_at timestamp with time zone, last_http_error text, first_seen_at timestamp with time zone, jobid bigint)',
+  'returns jobname, schedule, active, last_start, last_status, the HTTP outcome, first_seen_at and jobid, and no command, return_message or response body column');
 select is(pg_temp.health('a'),
-  row('t8_health_a', '0 3 * * *', true, now() - interval '2 hours', 'succeeded', null::integer, null::timestamptz, null::text, null::timestamptz)::text,
+  row('t8_health_a', '0 3 * * *', true, now() - interval '2 hours', 'succeeded', null::integer, null::timestamptz, null::text, null::timestamptz, (select jobid from t8_jobs where tag = 'a'))::text,
   'a job reports its newest run by runid, even when an older run started later');
 select is(pg_temp.health('c'),
-  row('t8_health_c', '0 4 * * *', true, now() - interval '3 hours', 'succeeded', null::integer, null::timestamptz, null::text, null::timestamptz)::text,
+  row('t8_health_c', '0 4 * * *', true, now() - interval '3 hours', 'succeeded', null::integer, null::timestamptz, null::text, null::timestamptz, (select jobid from t8_jobs where tag = 'c'))::text,
   'a run without a start time is skipped');
 select is(pg_temp.health('b'),
-  row('t8_health_b', '*/10 * * * *', false, null::timestamptz, null::text, null::integer, null::timestamptz, null::text, null::timestamptz)::text,
+  row('t8_health_b', '*/10 * * * *', false, null::timestamptz, null::text, null::integer, null::timestamptz, null::text, null::timestamptz, (select jobid from t8_jobs where tag = 'b'))::text,
   'a job with no runs and no tracked request is listed with its active flag and NULL run and HTTP columns');
 select is(pg_temp.health('unnamed'),
-  row('job-' || (select jobid from t8_jobs where tag = 'unnamed'), '0 6 * * *', true, null::timestamptz, null::text, null::integer, null::timestamptz, null::text, now() - interval '7 minutes')::text,
+  row('job-' || (select jobid from t8_jobs where tag = 'unnamed'), '0 6 * * *', true, null::timestamptz, null::text, null::integer, null::timestamptz, null::text, now() - interval '7 minutes', (select jobid from t8_jobs where tag = 'unnamed'))::text,
   'a job without a name is listed as job-<jobid> and matches its watch row by that name');
 select is(
   (select array_agg(h.jobname order by o)
    from public.fn_cron_health() with ordinality
-     h(jobname, schedule, active, last_start, last_status, last_http_status, last_http_failed_at, last_http_error, first_seen_at, o)
+     h(jobname, schedule, active, last_start, last_status, last_http_status, last_http_failed_at, last_http_error, first_seen_at, jobid, o)
    where h.jobname like 't8_health_%'),
   array['t8_health_a', 't8_health_b', 't8_health_c', 't8_health_d', 't8_health_e', 't8_health_f', 't8_health_g', 't8_health_h', 't8_health_z'],
   'rows come ordered by job name');
@@ -128,29 +138,29 @@ select is((select count(*) from public.fn_cron_health() h where h.jobname in ('t
   'one row per job, however many runs and tracked requests it has');
 
 select is(pg_temp.health('d'),
-  row('t8_health_d', '*/5 * * * *', true, null::timestamptz, null::text, 200, now() - interval '50 minutes', 'HTTP 500', null::timestamptz)::text,
+  row('t8_health_d', '*/5 * * * *', true, null::timestamptz, null::text, 200, now() - interval '50 minutes', 'HTTP 500', null::timestamptz, (select jobid from t8_jobs where tag = 'd'))::text,
   'an HTTP 500 followed by a success: the latest status is 200 and the earlier failure stays visible as HTTP 500');
 select is(pg_temp.health('e'),
-  row('t8_health_e', '*/5 * * * *', true, null::timestamptz, null::text, null::integer, now() - interval '20 minutes', 'timed out', null::timestamptz)::text,
+  row('t8_health_e', '*/5 * * * *', true, null::timestamptz, null::text, null::integer, now() - interval '20 minutes', 'timed out', null::timestamptz, (select jobid from t8_jobs where tag = 'e'))::text,
   'a timed-out response is the latest failure, reported as timed out with no status code');
 select is(pg_temp.health('f'),
-  row('t8_health_f', '*/5 * * * *', true, null::timestamptz, null::text, null::integer, now() - interval '30 minutes', 'Could not connect to server', null::timestamptz)::text,
+  row('t8_health_f', '*/5 * * * *', true, null::timestamptz, null::text, null::integer, now() - interval '30 minutes', 'Could not connect to server', null::timestamptz, (select jobid from t8_jobs where tag = 'f'))::text,
   'a response without a status code reports the pg_net error message');
 select is(pg_temp.health('g'),
-  row('t8_health_g', '*/5 * * * *', true, null::timestamptz, null::text, 200, null::timestamptz, null::text, null::timestamptz)::text,
+  row('t8_health_g', '*/5 * * * *', true, null::timestamptz, null::text, 200, null::timestamptz, null::text, null::timestamptz, (select jobid from t8_jobs where tag = 'g'))::text,
   'a request still waiting for its response is skipped: the latest status is the newest response');
 -- fn_cron_health reads net._http_response through a one-day window on created
 -- (#782): pg_net keeps responses 6 hours, so a response older than a day only
 -- exists if pg_net.ttl was raised, and then this window has to be revisited.
 select is(pg_temp.health('h'),
-  row('t8_health_h', '*/5 * * * *', true, null::timestamptz, null::text, null::integer, null::timestamptz, null::text, null::timestamptz)::text,
+  row('t8_health_h', '*/5 * * * *', true, null::timestamptz, null::text, null::integer, null::timestamptz, null::text, null::timestamptz, (select jobid from t8_jobs where tag = 'h'))::text,
   'a response written more than a day ago is ignored: no HTTP status and no failure');
 
 -- The body checks no role: the EXECUTE grant (function_grants.test.sql) is its only guard.
 reset role;
 select set_config('request.jwt.claims', '{"role": "authenticated"}', true);
 select is(pg_temp.health('b'),
-  row('t8_health_b', '*/10 * * * *', false, null::timestamptz, null::text, null::integer, null::timestamptz, null::text, null::timestamptz)::text,
+  row('t8_health_b', '*/10 * * * *', false, null::timestamptz, null::text, null::integer, null::timestamptz, null::text, null::timestamptz, (select jobid from t8_jobs where tag = 'b'))::text,
   'the body reads no JWT role: a caller holding EXECUTE gets the rows whatever its claims');
 
 select is(

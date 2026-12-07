@@ -1,10 +1,14 @@
 -- cron-watchdog report state (#620, odd/tasks/sentry-observability.md S9, T11).
 -- p_jobs is the full list of active cron jobs as the watchdog classified them:
--- [{"jobname": text, "reason": 'failed' | 'overdue' | 'unsupported-schedule' | null}],
--- the job's lasting condition, null when it has none. HTTP failures are not a
--- lasting condition: the watchdog reports them directly and they stay out of
--- this table. In one call it records jobs not seen before (first_seen_at =
--- now(), the start of their grace), deletes rows of jobs missing from the list,
+-- [{"jobname": text, "jobid": integer,
+--   "reason": 'failed' | 'overdue' | 'unsupported-schedule' | null}],
+-- the job's pg_cron jobid and lasting condition, null when it has none. HTTP
+-- failures are not a lasting condition: the watchdog reports them directly and
+-- they stay out of this table. In one call it records jobs not seen before
+-- (first_seen_at = now(), the start of their grace), deletes rows of jobs
+-- missing from the list, restarts the row of a job whose jobid changed (#852:
+-- unscheduled and scheduled again under the same name, so a new job with no run
+-- history: first_seen_at = now(), report state cleared, no 'clear' returned),
 -- and returns only what the watchdog must act on, ordered by jobname:
 --   'report' with the reason: a new or changed reason, or the same reason 24
 --   hours or more after its last recorded report. A report is returned, not
@@ -37,9 +41,10 @@ DECLARE
   v_element  jsonb;
   v_position integer;
   v_jobname  text;
+  v_jobid_ok boolean;
 BEGIN
   IF p_jobs IS NULL OR jsonb_typeof(p_jobs) IS DISTINCT FROM 'array' THEN
-    RAISE EXCEPTION 'p_jobs must be a JSON array of {"jobname": text, "reason": text|null}'
+    RAISE EXCEPTION 'p_jobs must be a JSON array of {"jobname": text, "jobid": integer, "reason": text|null}'
       USING ERRCODE = '22023';
   END IF;
 
@@ -51,6 +56,19 @@ BEGIN
       OR jsonb_typeof(v_element -> 'jobname') IS DISTINCT FROM 'string'
       OR v_element ->> 'jobname' = '' THEN
       RAISE EXCEPTION 'p_jobs element % needs a non-empty string jobname', v_position
+        USING ERRCODE = '22023';
+    END IF;
+    -- CASE, not AND: the casts must not run on a jobid that is not a number.
+    v_jobid_ok := CASE
+      WHEN jsonb_typeof(v_element -> 'jobid') = 'number' THEN
+        (v_element ->> 'jobid')::numeric > 0
+        AND (v_element ->> 'jobid')::numeric = trunc((v_element ->> 'jobid')::numeric)
+        AND (v_element ->> 'jobid')::numeric <= 9223372036854775807
+      ELSE false
+    END;
+    IF NOT v_jobid_ok THEN
+      RAISE EXCEPTION 'p_jobs element % (%) has jobid %; expected a positive integer',
+        v_position, v_element ->> 'jobname', v_element -> 'jobid'
         USING ERRCODE = '22023';
     END IF;
     IF coalesce(jsonb_typeof(v_element -> 'reason'), 'null') <> 'null'
@@ -81,10 +99,24 @@ BEGIN
     WHERE e.value ->> 'jobname' = w.jobname
   );
 
-  INSERT INTO internal.cron_job_watch (jobname)
-  SELECT e.value ->> 'jobname'
+  INSERT INTO internal.cron_job_watch (jobname, jobid)
+  SELECT e.value ->> 'jobname', (e.value ->> 'jobid')::numeric::bigint
   FROM jsonb_array_elements(p_jobs) AS e (value)
   ON CONFLICT ON CONSTRAINT cron_job_watch_pkey DO NOTHING;
+
+  -- A changed jobid is a new job with the same name (#852): its grace starts
+  -- now and its old report state is dropped, without a 'clear' (it did not
+  -- recover). Done before the report query, which then sees the restarted row.
+  -- Two overlapping calls: the second waits for the first one's row lock and
+  -- re-checks the WHERE on the committed row, whose jobid now matches.
+  UPDATE internal.cron_job_watch AS w
+  SET jobid = (e.value ->> 'jobid')::numeric::bigint,
+      first_seen_at = now(),
+      reported_reason = NULL,
+      reported_at = NULL
+  FROM jsonb_array_elements(p_jobs) AS e (value)
+  WHERE w.jobname = e.value ->> 'jobname'
+    AND w.jobid IS DISTINCT FROM (e.value ->> 'jobid')::numeric::bigint;
 
   -- Concurrency: report candidates are read, not recorded, so two overlapping
   -- calls may both return 'report' for the same job: a duplicate is allowed, a

@@ -8,7 +8,8 @@ CREATE OR REPLACE FUNCTION public.fn_cron_health()
     last_http_status    integer,
     last_http_failed_at timestamp with time zone,
     last_http_error     text,
-    first_seen_at       timestamp with time zone
+    first_seen_at       timestamp with time zone,
+    jobid               bigint
   )
   LANGUAGE sql
   STABLE
@@ -56,7 +57,8 @@ CREATE OR REPLACE FUNCTION public.fn_cron_health()
     h.status_code,
     f.created,
     f.error,
-    w.first_seen_at
+    w.first_seen_at,
+    j.jobid
   FROM cron.job AS j
   LEFT JOIN LATERAL (
     SELECT r.start_time, r.status
@@ -69,9 +71,14 @@ CREATE OR REPLACE FUNCTION public.fn_cron_health()
   LEFT JOIN h ON h.jobname = j.jobname
   LEFT JOIN f ON f.jobname = j.jobname
   -- When cron-watchdog first saw the job (fn_cron_watch_sync), the start of a
-  -- never-run job's grace (#620); NULL until the watchdog has seen it.
+  -- never-run job's grace (#620); NULL until the watchdog has seen it. A row
+  -- with another jobid belongs to an earlier job with the same name: the job was
+  -- unscheduled and scheduled again, has no run history under its new jobid,
+  -- and gets NULL here until fn_cron_watch_sync restarts its row, so it is not
+  -- overdue on the watchdog's first look (#852).
   LEFT JOIN internal.cron_job_watch AS w
     ON w.jobname = COALESCE(j.jobname, 'job-' || j.jobid::text)
+    AND w.jobid = j.jobid
   ORDER BY 1;
 $function$;
 
