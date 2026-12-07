@@ -63,7 +63,7 @@ Staging events sent before 2026-12-03 are tagged `production` (SELENE-EDGE-FUNCT
 | Edge Functions, production | `selene-edge-functions-prod` (suggested) | Created at go-live (`docs/go-live.md`).  |
 | Mobile app, staging        | `selene-mobile`                          | Project and alert rules in place (#685). |
 | Mobile app, production     | `selene-mobile-prod` (suggested)         | Created at go-live (`docs/go-live.md`).  |
-| Admin-web, staging         | `selene-admin-web`                       | Pending: project and alert rules (#828). |
+| Admin-web, staging         | `selene-admin-web`                       | Project in place (#828).                 |
 | Admin-web, production      | `selene-admin-web-prod` (suggested)      | Created at go-live (`docs/go-live.md`).  |
 
 ## 4xx is the client's fault, 5xx is the server's
