@@ -38,17 +38,28 @@ export interface CronWatchJob {
   reason: CronLastingReason | null;
 }
 
-/** One delivered report as `fn_cron_watch_mark_reported` takes it. */
+/**
+ * One delivered report as `fn_cron_watch_mark_reported` takes it: the
+ * occurrence it described (reason and observed_since, as the sync returned
+ * them). The mark only records it while the job still has that occurrence
+ * (#851).
+ */
 export interface CronWatchReport {
   jobname: string;
   reason: CronLastingReason;
+  observed_since: string;
 }
 
-/** One row of `fn_cron_watch_sync`: 'report' (with the reason) or 'clear' (with the previous one). */
+/**
+ * One row of `fn_cron_watch_sync`: 'report' (with the reason and when that
+ * occurrence started) or 'clear' (with the previous reason and a null
+ * observed_since).
+ */
 export interface CronWatchAction {
   jobname: string;
   action: string;
   reason: string | null;
+  observed_since: string | null;
 }
 
 /** One Sentry error event for one ops failure or one cron report. */
@@ -316,10 +327,21 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
       return;
     }
 
-    const reports: CronWatchReport[] = [];
-    for (const { jobname, action, reason } of actions) {
+    // A report without observed_since breaks the sync contract: it is still
+    // sent, but not marked, so it comes back on the next run.
+    const reports: Array<{
+      jobname: string;
+      reason: CronLastingReason;
+      observed_since: string | null;
+    }> = [];
+    for (const { jobname, action, reason, observed_since } of actions) {
       if (action === 'report' && isLastingReason(reason)) {
-        reports.push({ jobname, reason });
+        reports.push({
+          jobname,
+          reason,
+          observed_since:
+            typeof observed_since === 'string' ? observed_since : null,
+        });
       } else if (action === 'clear') {
         deps.info(
           JSON.stringify({
@@ -347,12 +369,24 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
       delivered = [];
     }
     // Only an explicit true counts; the rest are returned again by the next sync.
-    const acknowledged = reports.filter((_, i) => delivered[i] === true);
+    const acknowledged: CronWatchReport[] = reports.flatMap((report, i) =>
+      delivered[i] === true && report.observed_since !== null
+        ? [{ ...report, observed_since: report.observed_since }]
+        : [],
+    );
     if (acknowledged.length === 0) return;
 
     try {
       const { data, error } = await deps.markCronWatchReported(acknowledged);
       if (error || data === null) throw new Error('CRON_WATCH_MARK_FAILED');
+      // Fewer rows than reports: their occurrence changed after the sync (an
+      // overlapping run, #851), or observed_since no longer matches what the
+      // sync returned; a mark that never matches would repeat every report.
+      if (data < acknowledged.length) {
+        deps.log(
+          `cron-watchdog: recorded ${data} of ${acknowledged.length} delivered cron reports; the others changed after the sync and are not marked`,
+        );
+      }
     } catch {
       deps.log(
         `cron-watchdog: could not record ${acknowledged.length} delivered cron reports; they are sent again next run`,

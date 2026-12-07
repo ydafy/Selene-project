@@ -57,59 +57,99 @@ interface CronWatchOptions {
   joinHealth?: boolean;
 }
 
+/** observed_since of the fake's nth occurrence (the clock does not move). */
+const SINCE = (n: number): string =>
+  new Date(NOW.getTime() + n * 1000).toISOString();
+
+interface FakeWatchRow {
+  jobid: number;
+  firstSeen: string;
+  observedReason: string | null;
+  observedSince: string | null;
+  reportedAt: string | null;
+}
+
 /**
  * In-memory fake of internal.cron_job_watch with the contract of
  * fn_cron_watch_sync and fn_cron_watch_mark_reported (no 24 h reminder: the
- * clock does not move in these tests; pgTAP covers it). A changed jobid
- * restarts the row (#852): first_seen_at = now, nothing reported, no 'clear'.
+ * clock does not move in these tests; pgTAP covers it). A changed reason is a
+ * new occurrence with its own observed_since (SINCE(n)) and nothing delivered
+ * (#853); a mark sets reported_at only while the row holds the occurrence it
+ * names (compare-and-set, #851). A changed jobid restarts the row (#852):
+ * first_seen_at = now, no occurrence, no 'clear'.
  */
 function fakeCronWatch() {
-  const state = new Map<string, string | null>();
-  const jobids = new Map<string, number>();
-  const firstSeen = new Map<string, string>();
+  const rows = new Map<string, FakeWatchRow>();
+  let occurrences = 0;
   const sync = (jobs: CronWatchJob[]): CronWatchAction[] => {
     const listed = new Set(jobs.map((job) => job.jobname));
-    for (const jobname of [...state.keys()])
-      if (!listed.has(jobname)) {
-        state.delete(jobname);
-        jobids.delete(jobname);
-        firstSeen.delete(jobname);
-      }
+    for (const jobname of [...rows.keys()])
+      if (!listed.has(jobname)) rows.delete(jobname);
     const actions: CronWatchAction[] = [];
     for (const { jobname, jobid, reason } of jobs) {
-      if (!state.has(jobname) || jobids.get(jobname) !== jobid) {
-        state.set(jobname, null);
-        jobids.set(jobname, jobid);
-        firstSeen.set(jobname, NOW.toISOString());
+      let row = rows.get(jobname);
+      if (!row || row.jobid !== jobid) {
+        row = {
+          jobid,
+          firstSeen: NOW.toISOString(),
+          observedReason: null,
+          observedSince: null,
+          reportedAt: null,
+        };
+        rows.set(jobname, row);
       }
-      const reported = state.get(jobname) ?? null;
-      if (reason !== null && reported !== reason)
-        actions.push({ jobname, action: 'report', reason });
-      if (reason === null && reported !== null) {
-        state.set(jobname, null);
-        actions.push({ jobname, action: 'clear', reason: reported });
+      if (reason !== null && row.observedReason !== reason) {
+        occurrences += 1;
+        row.observedReason = reason;
+        row.observedSince = SINCE(occurrences);
+        row.reportedAt = null;
+      }
+      if (reason === null && row.observedReason !== null) {
+        actions.push({
+          jobname,
+          action: 'clear',
+          reason: row.observedReason,
+          observed_since: null,
+        });
+        row.observedReason = null;
+        row.observedSince = null;
+        row.reportedAt = null;
+      } else if (row.observedReason !== null && row.reportedAt === null) {
+        actions.push({
+          jobname,
+          action: 'report',
+          reason: row.observedReason,
+          observed_since: row.observedSince,
+        });
       }
     }
     return actions.sort((a, b) => (a.jobname < b.jobname ? -1 : 1));
   };
   const mark = (jobs: CronWatchReport[]): number => {
     let updated = 0;
-    for (const { jobname, reason } of jobs) {
-      if (!state.has(jobname)) continue;
-      state.set(jobname, reason);
+    for (const { jobname, reason, observed_since } of jobs) {
+      const row = rows.get(jobname);
+      if (
+        !row ||
+        row.observedReason !== reason ||
+        row.observedSince !== observed_since
+      )
+        continue;
+      row.reportedAt = NOW.toISOString();
       updated += 1;
     }
     return updated;
   };
-  const join = (rows: CronHealthRow[]): CronHealthRow[] =>
-    rows.map((row) => ({
-      ...row,
-      first_seen_at:
-        jobids.get(row.jobname) === row.jobid
-          ? (firstSeen.get(row.jobname) ?? null)
-          : null,
-    }));
-  return { state, firstSeen, sync, mark, join };
+  const join = (healthRows: CronHealthRow[]): CronHealthRow[] =>
+    healthRows.map((row) => {
+      const stored = rows.get(row.jobname);
+      return {
+        ...row,
+        first_seen_at:
+          stored && stored.jobid === row.jobid ? stored.firstSeen : null,
+      };
+    });
+  return { rows, sync, mark, join };
 }
 
 function setup(
@@ -132,7 +172,11 @@ function setup(
   const fake = fakeCronWatch();
   const syncCalls: CronWatchJob[][] = [];
   const markCalls: CronWatchReport[][] = [];
+  const markResults: Array<number | null> = [];
   const cronReportBatches: OpsFailureEvent[][] = [];
+  let cronDelivered = watch.delivered;
+  // Runs inside the report step, while the run waits for Sentry.
+  let onReport: (() => Promise<void>) | undefined;
   let rpcCalls = 0;
   let monitorRuns = 0;
   let listCalls = 0;
@@ -158,7 +202,9 @@ function setup(
     },
     reportCronReports: async (events) => {
       cronReportBatches.push(events);
-      const delivered = watch.delivered ?? true;
+      const hook = onReport;
+      if (hook) await hook();
+      const delivered = cronDelivered ?? true;
       const flags = Array.isArray(delivered)
         ? delivered
         : events.map(() => delivered);
@@ -171,7 +217,12 @@ function setup(
     markCronWatchReported: async (jobs) => {
       markCalls.push(jobs);
       if (watch.markThrows) throw new Error('network down');
-      return watch.markResult ?? { data: fake.mark(jobs), error: null };
+      const result = watch.markResult ?? {
+        data: fake.mark(jobs),
+        error: null,
+      };
+      markResults.push(result.data);
+      return result;
     },
     listOpsFailures: async (limit) => {
       listCalls += 1;
@@ -199,10 +250,16 @@ function setup(
     setHealth: (rows: CronHealthRow[]) => {
       health = { data: rows, error: null };
     },
-    watchState: fake.state,
-    watchFirstSeen: fake.firstSeen,
+    setDelivered: (delivered: boolean | boolean[]) => {
+      cronDelivered = delivered;
+    },
+    setOnReport: (hook: (() => Promise<void>) | undefined) => {
+      onReport = hook;
+    },
+    watchRows: fake.rows,
     syncCalls,
     markCalls,
+    markResults,
     cronReportBatches,
     infos,
     messages,
@@ -812,13 +869,16 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
 
     // The watchdog sees jobid 1, which never runs: overdue after its grace.
     await ctx.handler(authorized());
-    ctx.watchFirstSeen.set('purge', minutesAgo(3 * 24 * 60));
+    const stored = ctx.watchRows.get('purge');
+    if (stored) stored.firstSeen = minutesAgo(3 * 24 * 60);
     const late = await ctx.handler(authorized());
     expect((await late.json()).unhealthy).toEqual([
       { jobname: 'purge', reason: 'overdue' },
     ]);
     expect(ctx.messages.map((m) => m.message)).toEqual(['cron purge overdue']);
-    expect(ctx.markCalls).toEqual([[{ jobname: 'purge', reason: 'overdue' }]]);
+    expect(ctx.markCalls).toEqual([
+      [{ jobname: 'purge', reason: 'overdue', observed_since: SINCE(1) }],
+    ]);
 
     // Unscheduled and scheduled again: jobid 2, no run history.
     ctx.setHealth([neverRan(2)]);
@@ -830,8 +890,13 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     ]);
     expect(ctx.messages.map((m) => m.message)).toEqual(['cron purge overdue']);
     expect(ctx.infos).toEqual([]);
-    expect(ctx.watchState.get('purge')).toBeNull();
-    expect(ctx.watchFirstSeen.get('purge')).toBe(NOW.toISOString());
+    expect(ctx.watchRows.get('purge')).toEqual({
+      jobid: 2,
+      firstSeen: NOW.toISOString(),
+      observedReason: null,
+      observedSince: null,
+      reportedAt: null,
+    });
   });
 
   it('reports a lasting condition once, marks it after delivery, and stays silent on the next run', async () => {
@@ -843,7 +908,9 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     expect(ctx.cronReportBatches).toEqual([
       [{ ...failedMessage('zz-fail'), extra: {} }],
     ]);
-    expect(ctx.markCalls).toEqual([[{ jobname: 'zz-fail', reason: 'failed' }]]);
+    expect(ctx.markCalls).toEqual([
+      [{ jobname: 'zz-fail', reason: 'failed', observed_since: SINCE(1) }],
+    ]);
 
     const second = await ctx.handler(authorized());
     expect(second.status).toBe(200);
@@ -867,9 +934,105 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
       'cron job overdue',
     ]);
     expect(ctx.markCalls).toEqual([
-      [{ jobname: 'job', reason: 'failed' }],
-      [{ jobname: 'job', reason: 'overdue' }],
+      [{ jobname: 'job', reason: 'failed', observed_since: SINCE(1) }],
+      [{ jobname: 'job', reason: 'overdue', observed_since: SINCE(2) }],
     ]);
+  });
+
+  it('reports a relapse after Sentry rejected the report of another reason (#853)', async () => {
+    const ctx = setup({ data: [failed('job')], error: null });
+    // failed: delivered and marked.
+    await ctx.handler(authorized());
+    // overdue: a new occurrence, but Sentry rejects its report.
+    ctx.setHealth([{ ...healthyRow('job'), last_start: minutesAgo(16) }]);
+    ctx.setDelivered(false);
+    await ctx.handler(authorized());
+    // failed again within 24 hours: a new occurrence, reported.
+    ctx.setHealth([failed('job')]);
+    ctx.setDelivered(true);
+    await ctx.handler(authorized());
+
+    expect(ctx.messages.map((m) => m.message)).toEqual([
+      'cron job failed',
+      'cron job overdue',
+      'cron job failed',
+    ]);
+    expect(ctx.markCalls).toEqual([
+      [{ jobname: 'job', reason: 'failed', observed_since: SINCE(1) }],
+      [{ jobname: 'job', reason: 'failed', observed_since: SINCE(3) }],
+    ]);
+    expect(ctx.markResults).toEqual([1, 1]);
+  });
+
+  it('a late mark from an overlapping run changes nothing, so a relapse is reported (#851)', async () => {
+    const ctx = setup({ data: [failed('job')], error: null });
+    // Run B starts and finishes while run A waits for Sentry: the job
+    // recovered, so run B clears it.
+    ctx.setOnReport(async () => {
+      ctx.setOnReport(undefined);
+      ctx.setHealth([healthyRow('job')]);
+      await ctx.handler(authorized());
+    });
+    await ctx.handler(authorized());
+
+    expect(ctx.infos.map((line) => JSON.parse(line))).toEqual([
+      {
+        event: 'cron-watchdog.recovered',
+        jobname: 'job',
+        previous_reason: 'failed',
+      },
+    ]);
+    // Run A marks its report after the clear: nothing is updated.
+    expect(ctx.markCalls).toEqual([
+      [{ jobname: 'job', reason: 'failed', observed_since: SINCE(1) }],
+    ]);
+    expect(ctx.markResults).toEqual([0]);
+    // A mark that records fewer reports than were delivered is logged, so a
+    // mark that never matches (#620 noise) is visible in the function log.
+    expect(ctx.logs).toEqual([
+      'cron-watchdog: recorded 0 of 1 delivered cron reports; the others changed after the sync and are not marked',
+    ]);
+    expect(ctx.watchRows.get('job')).toMatchObject({
+      observedReason: null,
+      reportedAt: null,
+    });
+
+    // The job fails again within 24 hours: reported.
+    ctx.setHealth([failed('job')]);
+    await ctx.handler(authorized());
+    expect(ctx.messages.map((m) => m.message)).toEqual([
+      'cron job failed',
+      'cron job failed',
+    ]);
+    expect(ctx.markCalls.at(-1)).toEqual([
+      { jobname: 'job', reason: 'failed', observed_since: SINCE(2) },
+    ]);
+    expect(ctx.markResults).toEqual([0, 1]);
+  });
+
+  it('still reports a report without observed_since, and does not mark it', async () => {
+    const ctx = setup(
+      { data: [failed('job')], error: null },
+      SECRET,
+      {},
+      {
+        syncResult: {
+          data: [
+            {
+              jobname: 'job',
+              action: 'report',
+              reason: 'failed',
+              observed_since: null,
+            },
+          ],
+          error: null,
+        },
+      },
+    );
+    await ctx.handler(authorized());
+
+    expect(ctx.messages).toEqual([failedMessage('job')]);
+    expect(ctx.markCalls).toEqual([]);
   });
 
   it('only logs a recovery, without a Sentry event', async () => {
@@ -943,7 +1106,9 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
       },
       failedMessage('solo'),
     ]);
-    expect(ctx.markCalls).toEqual([[{ jobname: 'solo', reason: 'failed' }]]);
+    expect(ctx.markCalls).toEqual([
+      [{ jobname: 'solo', reason: 'failed', observed_since: SINCE(1) }],
+    ]);
   });
 
   it.each([
@@ -1004,7 +1169,9 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     );
     await ctx.handler(authorized());
 
-    expect(ctx.markCalls).toEqual([[{ jobname: 'a', reason: 'failed' }]]);
+    expect(ctx.markCalls).toEqual([
+      [{ jobname: 'a', reason: 'failed', observed_since: SINCE(1) }],
+    ]);
     await ctx.handler(authorized());
     expect(
       ctx.cronReportBatches.map((batch) => batch.map((e) => e.message)),
@@ -1024,7 +1191,7 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     expect(response.status).toBe(200);
     expect(ctx.markCalls).toEqual([]);
     expect(ctx.cronReportBatches).toHaveLength(2);
-    expect(ctx.watchState.get('zz-fail')).toBeNull();
+    expect(ctx.watchRows.get('zz-fail')?.reportedAt).toBeNull();
   });
 
   it('does not call the report or mark step when there is nothing to report', async () => {
