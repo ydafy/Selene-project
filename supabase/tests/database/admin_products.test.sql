@@ -5,7 +5,7 @@
 -- through RLS (S7). Runs against the local database only: `supabase start`,
 -- then `bun run test:db`.
 begin;
-select plan(48);
+select plan(49);
 
 -- products.category references category_configurations; this file does not
 -- depend on the seed's rows.
@@ -204,6 +204,10 @@ select throws_ok(
 select throws_ok(current_setting('test.insert_with_link'),
   '42501', 'new row violates row-level security policy for table "products"',
   'a seller cannot publish a listing with a hide link');
+select lives_ok(
+  replace(current_setting('test.insert_with_link'),
+    quote_literal(current_setting('test.a1_hide_audit')), 'NULL'),
+  'control: the same insert without the hide link is accepted');
 reset role;
 
 -- S3: listings in a money flow cannot be hidden -------------------------------------
