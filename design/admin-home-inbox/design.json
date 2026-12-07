@@ -23,6 +23,13 @@
       "tradeoff": "Dense rows grouped by area with J/K, Enter and R keys and the feed in a narrow side column. All 9 queues and the feed fit in the first view with no scrolling, which makes it the fastest for daily use by the maintainer. It is the least explanatory for non-technical partners: there is no hint text, and the shortcuts are hidden on touch devices.",
       "width": 1440,
       "height": 900
+    },
+    {
+      "file": "04-refinado.html",
+      "title": "Refinado",
+      "tradeoff": "Round 2 of 01 after the maintainer's review (L13): same copy, order, states and links, now in two floating panels like the other admin-web screens (state-gray, rounded-3xl, header inside). The columns share the width 1.5 to 1 up to 1600 px, so 1440 and 1920 have no empty band, and stack below 1200 px. Lion marks only the queue to start with (bar and count) and the one primary action. The feed is a timeline by day that groups consecutive actions of one admin. Secondary text inside the panels moves from blue-light to platinum at 70 percent to keep AA on state-gray. Panels add chrome, so on a busy day one row fewer fits above the fold than in 01.",
+      "width": 1440,
+      "height": 900
     }
   ]
 }
