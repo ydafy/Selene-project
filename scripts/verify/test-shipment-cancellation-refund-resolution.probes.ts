@@ -197,7 +197,7 @@ const cases: Array<
     },
   ],
   [
-    'P2 only fn_resolve_shipment_cancellation_refund writes refund_resolved_* and shipment_refund_resolutions; the refund event RPC only reads it (the participant summary and the overdue refund replay lease read shipment_refund_resolutions since #648 P18, the B2.4a list since P19)',
+    'P2 only fn_resolve_shipment_cancellation_refund writes refund_resolved_* and shipment_refund_resolutions; the refund record RPC only reads it (the participant summary and the overdue refund replay lease read shipment_refund_resolutions since #648 P18, the B2.4a list since P19, the refund event RPC since P22b)',
     async (tx) => {
       await asOwner(tx);
       const rows =
@@ -206,7 +206,6 @@ const cases: Array<
       assert.deepEqual(
         rows.map((r: { proname: string }) => r.proname),
         [
-          'fn_apply_shipment_cancellation_refund_event',
           'fn_record_shipment_cancellation_refund',
           'fn_resolve_shipment_cancellation_refund',
         ],
