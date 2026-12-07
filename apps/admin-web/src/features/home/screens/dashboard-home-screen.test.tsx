@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, mock } from 'bun:test';
 import * as React from 'react';
 import type { QueueCount } from '../logic/attention-inbox';
-import { QUEUE_KEYS, QUEUES } from '../logic/inbox-copy';
+import { AREAS, QUEUE_KEYS, QUEUES } from '../logic/inbox-copy';
 
 // Keep the hook mocks out of the shared Bun module cache.
 if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
@@ -51,6 +51,7 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { MemoryRouter } = await import('react-router-dom');
   const { DashboardHome } = await import('./dashboard-home-screen');
+  const { InfoTip } = await import('../components/info-tip');
 
   const reading = (
     values: Partial<Record<QueueCount['key'], Partial<QueueCount>>>,
@@ -77,20 +78,41 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
         <DashboardHome />
       </MemoryRouter>,
     );
-  const text = (html: string) =>
-    html
-      .replace(/<[^>]+>/g, ' ')
+  const decode = (value: string) =>
+    value
       .replace(/&#x27;/g, "'")
       .replace(/&quot;/g, '"')
-      .replace(/\s+/g, ' ');
+      .replace(/&amp;/g, '&');
+  const text = (html: string) =>
+    decode(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ');
   const count = (html: string, needle: string) => html.split(needle).length - 1;
+  /** The page without the (hidden) explanations of the info buttons. */
+  const visible = (html: string) =>
+    html.replace(/<span role="tooltip"[^>]*>[^<]*<\/span>/g, '');
+  const links = (html: string) =>
+    [...html.matchAll(/<a [^>]*>/g)].map((match) => ({
+      label: decode(/aria-label="([^"]+)"/.exec(match[0])?.[1] ?? ''),
+      href: decode(/href="([^"]+)"/.exec(match[0])?.[1] ?? ''),
+    }));
+  const headings = (html: string) =>
+    [...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((match) =>
+      text(match[1]).trim(),
+    );
+  /** The markup of one area panel, from its heading to the next panel. */
+  const panel = (html: string, title: string) => {
+    const start = html.indexOf(`>${title}</h2>`);
+    const next = html.indexOf('<section', start);
+    return html.slice(start, next === -1 ? undefined : next);
+  };
 
   // Calls the function components of the screen (not library ones), so the
-  // handlers of the rendered buttons can be found and pressed.
+  // handlers of the rendered buttons can be found and pressed. InfoTip keeps
+  // its own state and has its own test.
   type Element = React.ReactElement<Record<string, unknown>>;
   function expand(node: React.ReactNode): Element[] {
     if (Array.isArray(node)) return node.flatMap(expand);
     if (!React.isValidElement<Record<string, unknown>>(node)) return [];
+    if (node.type === InfoTip) return [];
     if (typeof node.type === 'function')
       return expand((node.type as (p: unknown) => React.ReactNode)(node.props));
     return [node, ...expand(node.props.children as React.ReactNode)];
@@ -127,61 +149,51 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
   describe('a normal day', () => {
     it('titles the page and says when the counts were read', () => {
       const html = render();
-      expect(html).toContain('<h1');
-      expect(text(html)).toContain('Necesita atención');
+      expect(html).toMatch(/<h1[^>]*>Necesita atención<\/h1>/);
       expect(text(html)).toContain('Actualizado hace 1 minuto (10:41)');
-      expect(text(html)).toContain(
-        'Tienes pendientes en 5 de 9 listas. Empieza por la de arriba.',
-      );
     });
 
-    it('lists the queues with items first, in the fixed order, each linking to its screen', () => {
+    it('shows three area panels in a fixed order, each saying how many of its queues have items', () => {
       const html = render();
-      const rows = [
-        ...html.matchAll(
-          /<a [^>]*aria-label="([^"]+)"[^>]*href="([^"]+)"|<a [^>]*href="([^"]+)"[^>]*aria-label="([^"]+)"/g,
-        ),
-      ].map((match) => [
-        match[1] ?? match[4],
-        (match[2] ?? match[3]).replaceAll('&amp;', '&'),
+      expect(headings(html).slice(0, 4)).toEqual([
+        'Listas de pendientes',
+        'Dinero',
+        'Confianza',
+        'Envíos',
       ]);
-      const open = rows.slice(0, 5);
-      expect(open.map(([label]) => label.split(/[,:]/)[0])).toEqual([
-        'Pagos con error o detenidos',
-        'Disputas abiertas',
-        'Paquetes que se movieron después de cancelar',
-        'Productos en revisión',
-        'Pagos listos para liberar',
-      ]);
-      expect(open.map(([, href]) => href)).toEqual([
-        '/payments?tab=action-required&view=payouts',
-        '/disputes',
-        '/shipments',
-        '/verify',
-        '/payments?tab=ready',
-      ]);
-      expect(rows.slice(5).map(([label, href]) => [label, href])).toEqual([
-        [
-          'Reembolsos con problema: sin pendientes. Abrir en Pagos › Necesita atención › Reembolsos',
-          '/payments?tab=action-required&view=refunds',
-        ],
-        [
-          'Pagos vencidos: sin pendientes. Abrir en Pagos › Pagos vencidos',
-          '/payments?tab=overdue',
-        ],
-        [
-          'Cancelaciones por revisar: sin pendientes. Abrir en Envíos',
-          '/shipments',
-        ],
-        ['Guías sin confirmar: sin pendientes. Abrir en Envíos', '/shipments'],
-      ]);
+      expect(text(panel(html, 'Dinero'))).toContain('2 de 4 con pendientes');
+      expect(text(panel(html, 'Confianza'))).toContain('2 de 2 con pendientes');
+      expect(text(panel(html, 'Envíos'))).toContain('1 de 3 con pendientes');
     });
 
-    it('shows each count with its unit, its hint, the age of its oldest item and its destination', () => {
-      const page = text(render());
-      expect(page).toContain(
-        'Un comprador reportó un problema con su pedido. Revisa el caso y decide cómo resolverlo.',
+    it('keeps every queue in its slot, each linking to its screen, with 0 as Sin pendientes', () => {
+      const html = render();
+      const rows = links(html);
+      expect(rows.map(({ label }) => label.split(/[,:]/)[0])).toEqual(
+        AREAS.flatMap((area) => area.queues).map(
+          (key) => QUEUES.find((queue) => queue.key === key)!.label,
+        ),
       );
+      expect(rows.map(({ href }) => href)).toEqual([
+        '/payments?tab=action-required&view=refunds',
+        '/payments?tab=action-required&view=payouts',
+        '/payments?tab=overdue',
+        '/payments?tab=ready',
+        '/disputes',
+        '/verify',
+        '/shipments',
+        '/shipments',
+        '/shipments',
+      ]);
+      expect(rows[0].label).toBe(
+        'Reembolsos con problema: sin pendientes. Abrir en Pagos › Necesita atención › Reembolsos',
+      );
+      expect(count(text(html), 'Sin pendientes')).toBe(4);
+      expect(html).not.toContain('<details');
+    });
+
+    it('shows each count with its unit, the age of its oldest item and its destination', () => {
+      const page = text(render());
       expect(page).toContain('El más antiguo: hace 1 día');
       expect(page).toContain('Abrir en Disputas');
       expect(page).toMatch(/ 1 disputa /);
@@ -202,30 +214,51 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
     });
 
     it('marks Urgente only the stuck-money queues that have items', () => {
-      const html = render();
-      expect(count(text(html), 'Urgente')).toBe(1);
-      const urgent = reading({
+      expect(count(text(render()), 'Urgente')).toBe(1);
+      counts.queues = reading({
         refunds: { count: 1, oldestAt: ago(1) },
         overdue: { count: 2, oldestAt: ago(1) },
         disputes: { count: 4, oldestAt: ago(1) },
       });
-      counts.queues = urgent;
       expect(count(text(render()), 'Urgente')).toBe(2);
     });
 
-    it('folds the empty lists into the expandable up-to-date group with their names', () => {
+    it('hides the explanations in the rows behind an info button beside each queue and area name', () => {
       const html = render();
-      expect(html).toMatch(/<details(?![^>]*\sopen)[^>]*>/);
-      expect(text(html)).toContain(
-        'Al día · 4 listas sin pendientes Reembolsos con problema, Pagos vencidos, Cancelaciones por revisar, Guías sin confirmar',
+      for (const queue of QUEUES) {
+        expect(visible(html)).not.toContain(queue.hint);
+        expect(html).toContain(`aria-label="Qué es ${queue.label}"`);
+        expect(html).toMatch(
+          new RegExp(`role="tooltip" id="[^"]+"[^>]*hidden="">${queue.hint}<`),
+        );
+      }
+      for (const area of AREAS) {
+        expect(html).toContain(`aria-label="Qué cubre ${area.title}"`);
+        expect(html).toContain(area.about);
+        expect(visible(html)).not.toContain(area.about);
+      }
+      expect(count(html, 'aria-label="Qué ')).toBe(12);
+    });
+
+    it('never puts an info button inside a row link', () => {
+      const html = render();
+      for (const anchor of html.match(/<a [^>]*>[\s\S]*?<\/a>/g) ?? [])
+        expect(anchor).not.toContain('<button');
+    });
+
+    it('uses lion only on the bar and count of the first queue with items', () => {
+      const html = render();
+      expect(count(html, 'text-lion')).toBe(1);
+      expect(count(html, 'bg-lion')).toBe(1);
+      expect(html).toMatch(/text-lion[^"]*">1</);
+      const lead = html.slice(html.lastIndexOf('<li', html.indexOf('bg-lion')));
+      expect(lead).toMatch(
+        /^<li[^>]*>\s*<a [^>]*aria-label="Pagos con error o detenidos,/,
       );
-      expect(text(html)).toContain('Mostrar');
-      expect(text(html)).toContain('Ocultar');
     });
 
     it('uses tabular figures for counts and ages', () => {
-      const html = render();
-      expect(count(html, 'tabular-nums')).toBeGreaterThanOrEqual(10);
+      expect(count(render(), 'tabular-nums')).toBeGreaterThanOrEqual(10);
     });
 
     it('refreshes the counts with Actualizar', () => {
@@ -246,28 +279,28 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
     const page = text(html);
     expect(page).toContain('Buscando pendientes…');
     for (const queue of QUEUES) expect(page).toContain(queue.label);
-    expect(html).toContain('aria-busy="true"');
+    expect(count(html, 'aria-busy="true"')).toBe(3);
+    expect(count(page, 'Cargando…')).toBe(3);
     expect(page).not.toContain('Sin pendientes');
-    expect(page).not.toContain('Tienes pendientes');
     expect(page).not.toMatch(/ \d+ (pagos?|productos?|disputas?) /);
+    expect(links(html)[0].label).toBe(
+      'Reembolsos con problema: cargando. Abrir en Pagos › Necesita atención › Reembolsos',
+    );
   });
 
   describe('when the whole request fails', () => {
     beforeEach(() => {
-      counts = {
-        ...counts,
-        isError: true,
-        failedAt: NOW,
-      };
+      counts = { ...counts, queues: null, isError: true, failedAt: NOW };
     });
 
-    it('says so plainly, shows no count and keeps the feed', () => {
+    it('says so plainly, shows Sin dato in every row and keeps the feed', () => {
       logs.data = [
         {
           id: 'log-1',
           action_type: 'PRODUCT_APPROVE',
           details: {},
           created_at: ago(1),
+          admin_id: 'memo',
           admin: { username: 'memo_selene' },
         },
       ];
@@ -281,11 +314,15 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       expect(page).toContain(
         'No se pudo actualizar · último intento a las 10:42',
       );
-      expect(count(page, 'Sin dato')).toBe(9);
-      expect(page).not.toContain('Tienes pendientes');
+      // 9 rows and 3 panel headers.
+      expect(count(page, 'Sin dato')).toBe(12);
+      expect(page).not.toContain('Sin pendientes');
       expect(page).not.toMatch(/ \d+ (pagos?|productos?|disputas?) /);
       expect(page).toContain('Actividad reciente');
       expect(page).toContain('memo_selene');
+      // The retry is the single primary action.
+      expect(count(html, 'bg-lion')).toBe(1);
+      expect(count(html, 'text-lion')).toBe(0);
     });
 
     it('tries again with Intentar de nuevo', () => {
@@ -301,15 +338,15 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
     });
     const html = render();
     const page = text(html);
-    expect(count(page, 'Sin dato')).toBe(1);
+    expect(count(text(panel(html, 'Dinero')), 'Sin dato')).toBe(2);
     expect(page).toContain(
       'Esta lista tardó demasiado en responder. Ábrela para revisarla.',
     );
     expect(html).toContain(
       'aria-label="Pagos vencidos: no se pudo cargar. Abrir en Pagos › Pagos vencidos"',
     );
-    expect(page).toContain('Al día · 7 listas sin pendientes');
-    expect(page).not.toContain('Pagos vencidos, ');
+    expect(text(panel(html, 'Confianza'))).toContain('1 de 2 con pendientes');
+    expect(text(panel(html, 'Envíos'))).toContain('Al día');
   });
 
   it('says all is clear when every list reads 0', () => {
@@ -317,36 +354,47 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
     const html = render();
     const page = text(html);
     expect(html).toContain('role="status"');
-    expect(page).toContain('Todo al día.');
-    expect(page).toContain('No hay nada pendiente.');
-    expect(page).toContain('Al día · 9 listas sin pendientes');
-    expect(html).toMatch(/<details[^>]*\sopen/);
-    expect(page).not.toContain('Tienes pendientes');
+    expect(page).toContain('Todo al día. No hay nada pendiente.');
+    for (const area of AREAS)
+      expect(text(panel(html, area.title))).toContain('Al día');
+    expect(count(page, 'Sin pendientes')).toBe(9);
     expect(page).not.toContain('Urgente');
+    expect(count(html, 'text-lion')).toBe(0);
   });
 
   describe('recent activity', () => {
-    it('groups the entries by day with the admin initial, name, action and time', () => {
+    it('groups the entries by day, then consecutive actions under one admin', () => {
       logs.data = [
         {
           id: 'log-1',
           action_type: 'PRODUCT_APPROVE',
           details: { product_name: 'RTX 3070', seller_name: 'carlos_pc' },
           created_at: new Date(NOW - 12 * 60_000).toISOString(),
+          admin_id: 'memo',
           admin: { username: 'memo_selene' },
         },
         {
           id: 'log-2',
-          action_type: 'USER_STATUS_UPDATE',
+          action_type: 'PRODUCT_REJECT',
           details: {},
-          created_at: new Date(2026, 11, 5, 19, 5).toISOString(),
-          admin: { username: 'karla_selene' },
+          created_at: new Date(NOW - 25 * 60_000).toISOString(),
+          admin_id: 'memo',
+          admin: { username: 'memo_selene' },
         },
         {
           id: 'log-3',
-          action_type: 'PRODUCT_REJECT',
+          action_type: 'USER_STATUS_UPDATE',
+          details: {},
+          created_at: new Date(2026, 11, 5, 19, 5).toISOString(),
+          admin_id: 'karla',
+          admin: { username: 'karla_selene' },
+        },
+        {
+          id: 'log-4',
+          action_type: 'USER_EMAIL_CHANGED',
           details: {},
           created_at: new Date(2026, 11, 5, 18, 0).toISOString(),
+          admin_id: null,
           admin: null,
         },
       ];
@@ -354,14 +402,19 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       const page = text(html);
       expect(page).toContain('Actividad reciente');
       expect(page).toContain('Lo último que hizo cada administrador.');
-      expect(page).toMatch(
-        /Hoy M memo_selene aprobó la publicación RTX 3070 de @carlos_pc hace 12 minutos/,
+      expect(page).toContain(
+        'Hoy M memo_selene memo_selene aprobó una publicación RTX 3070 · @carlos_pc hace 12 minutos memo_selene rechazó una publicación hace 25 minutos',
       );
       expect(page).toContain(
-        'Ayer K karla_selene cambió el estado de una cuenta ayer, 19:05',
+        'Ayer K karla_selene karla_selene cambió el estado de una cuenta ayer, 19:05',
       );
-      expect(page).toContain('S Sistema rechazó la publicación ayer, 18:00');
-      expect(html).toContain('<time');
+      expect(page).toContain(
+        'S Sistema Sistema registró un cambio de correo en una cuenta ayer, 18:00',
+      );
+      expect(count(page, 'memo_selene')).toBe(3);
+      expect(count(html, '<time')).toBe(4);
+      expect(html).toContain('text-forest');
+      expect(html).toContain('text-fire');
     });
 
     it('explains an empty feed and a failed one, which can be retried', () => {

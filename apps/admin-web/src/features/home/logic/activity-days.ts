@@ -57,6 +57,33 @@ export function groupByDay<T extends { created_at: string }>(
   return groups;
 }
 
+type AdminEntry = {
+  admin_id: string | null;
+  admin: { username: string | null } | null;
+};
+
+/** Consecutive actions of one admin share one name and avatar (artboard 04). */
+export function groupByAdmin<T extends AdminEntry>(
+  entries: readonly T[],
+): { key: string; name: string; initial: string; items: T[] }[] {
+  const blocks: { key: string; name: string; initial: string; items: T[] }[] =
+    [];
+  for (const entry of entries) {
+    const name = entry.admin?.username || COPY.feedFallbackAdmin;
+    const who = entry.admin_id ?? name;
+    const last = blocks.at(-1);
+    if (last?.key === who) last.items.push(entry);
+    else
+      blocks.push({
+        key: who,
+        name,
+        initial: initialOf(entry.admin?.username),
+        items: [entry],
+      });
+  }
+  return blocks;
+}
+
 export function initialOf(name: string | null | undefined): string {
   const letter = name?.match(/[\p{L}\p{N}]/u)?.[0];
   return (letter ?? COPY.feedFallbackAdmin[0]).toUpperCase();

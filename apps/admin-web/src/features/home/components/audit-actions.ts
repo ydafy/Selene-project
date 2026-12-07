@@ -22,6 +22,7 @@ import {
 
 export interface ActionMeta {
   icon: LucideIcon;
+  /** Outcome colors only: forest for a good outcome, fire for a removal, neutral otherwise. */
   color: string;
   verb: string;
 }
@@ -31,12 +32,12 @@ const ADMIN_ACTION_CONFIG: Record<string, ActionMeta> = {
   PRODUCT_APPROVE: {
     icon: CheckCircle2,
     color: 'text-forest',
-    verb: 'aprobó la publicación',
+    verb: 'aprobó una publicación',
   },
   PRODUCT_REJECT: {
     icon: XCircle,
     color: 'text-fire',
-    verb: 'rechazó la publicación',
+    verb: 'rechazó una publicación',
   },
   PRODUCT_SOFT_DELETE: {
     icon: XCircle,
@@ -45,7 +46,7 @@ const ADMIN_ACTION_CONFIG: Record<string, ActionMeta> = {
   },
   PRODUCT_RESTORE: {
     icon: RotateCcw,
-    color: 'text-lion',
+    color: 'text-blue-light',
     verb: 'restauró una publicación',
   },
   PRODUCT_UNLOCK: {
@@ -67,7 +68,7 @@ const ADMIN_ACTION_CONFIG: Record<string, ActionMeta> = {
   },
   DISPUTE_APPROVE_RETURN: {
     icon: Package,
-    color: 'text-lion',
+    color: 'text-blue-light',
     verb: 'dio la razón al comprador y pidió que devuelva el paquete',
   },
   DISPUTE_RESOLVE_SELLER: {
@@ -84,7 +85,7 @@ const ADMIN_ACTION_CONFIG: Record<string, ActionMeta> = {
   },
   USER_STATUS_UPDATE: {
     icon: UserCog,
-    color: 'text-lion',
+    color: 'text-blue-light',
     verb: 'cambió el estado de una cuenta',
   },
   USER_EMAIL_CHANGED: {
@@ -96,12 +97,12 @@ const ADMIN_ACTION_CONFIG: Record<string, ActionMeta> = {
   // ── Pagos ──
   PAYOUT_HOLD_NOTED: {
     icon: NotebookPen,
-    color: 'text-lion',
+    color: 'text-blue-light',
     verb: 'anotó por qué sigue retenido un pago al vendedor',
   },
   OVERDUE_PAYOUT_REFUND_CLAIMED: {
     icon: RotateCcw,
-    color: 'text-lion',
+    color: 'text-blue-light',
     verb: 'empezó a reembolsar al comprador un pago vencido',
   },
   SHIPMENT_REFUND_RESOLVED: {

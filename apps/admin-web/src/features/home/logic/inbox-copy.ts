@@ -1,17 +1,19 @@
 // Every string of the "Necesita atención" home (#867). admin-web has no i18n
 // library; the copy lives here, in plain Spanish for the partners (S11), and
-// follows design/admin-home-inbox/01-lista-priorizada.html.
+// follows design/admin-home-inbox/02-paneles-por-area.html with the
+// refinements of 04-refinado.html (L16, L17).
 
+/** The fixed area order of S12 (L16): Dinero, Confianza, Envíos. */
 export const QUEUE_KEYS = [
   'refunds',
   'failed',
   'overdue',
+  'ready',
   'disputes',
+  'verify',
   'cancel',
   'labels',
   'late',
-  'verify',
-  'ready',
 ] as const;
 
 export type QueueKey = (typeof QUEUE_KEYS)[number];
@@ -19,6 +21,7 @@ export type QueueKey = (typeof QUEUE_KEYS)[number];
 export type QueueDefinition = {
   key: QueueKey;
   label: string;
+  /** Shown by the info button beside the queue name (S11, L17). */
   hint: string;
   /** Where the row leads, as the admin reads it. */
   destination: string;
@@ -28,7 +31,7 @@ export type QueueDefinition = {
   urgent: boolean;
 };
 
-/** The fixed severity order of S12: stuck money, then disputes and shipments, then routine. */
+/** In the order of QUEUE_KEYS. */
 export const QUEUES: readonly QueueDefinition[] = [
   {
     key: 'refunds',
@@ -58,12 +61,30 @@ export const QUEUES: readonly QueueDefinition[] = [
     urgent: true,
   },
   {
+    key: 'ready',
+    label: 'Pagos listos para liberar',
+    hint: 'Solo aparecen los que ya se pueden liberar. Libera el dinero al vendedor.',
+    destination: 'Pagos › Por liberar',
+    href: '/payments?tab=ready',
+    unit: ['pago', 'pagos'],
+    urgent: false,
+  },
+  {
     key: 'disputes',
     label: 'Disputas abiertas',
     hint: 'Un comprador reportó un problema con su pedido. Revisa el caso y decide cómo resolverlo.',
     destination: 'Disputas',
     href: '/disputes',
     unit: ['disputa', 'disputas'],
+    urgent: false,
+  },
+  {
+    key: 'verify',
+    label: 'Productos en revisión',
+    hint: 'Revisa las fotos y los datos, y aprueba o rechaza la publicación.',
+    destination: 'Verificación',
+    href: '/verify',
+    unit: ['producto', 'productos'],
     urgent: false,
   },
   {
@@ -93,23 +114,38 @@ export const QUEUES: readonly QueueDefinition[] = [
     unit: ['envío', 'envíos'],
     urgent: false,
   },
+];
+
+export type AreaKey = 'money' | 'trust' | 'shipping';
+
+export type AreaDefinition = {
+  key: AreaKey;
+  title: string;
+  /** Shown by the info button beside the panel title. */
+  about: string;
+  queues: readonly QueueKey[];
+};
+
+export const AREAS: readonly AreaDefinition[] = [
   {
-    key: 'verify',
-    label: 'Productos en revisión',
-    hint: 'Revisa las fotos y los datos, y aprueba o rechaza la publicación.',
-    destination: 'Verificación',
-    href: '/verify',
-    unit: ['producto', 'productos'],
-    urgent: false,
+    key: 'money',
+    title: 'Dinero',
+    about:
+      'Pagos a vendedores y reembolsos a compradores que esperan una decisión.',
+    queues: ['refunds', 'failed', 'overdue', 'ready'],
   },
   {
-    key: 'ready',
-    label: 'Pagos listos para liberar',
-    hint: 'Solo aparecen los que ya se pueden liberar. Libera el dinero al vendedor.',
-    destination: 'Pagos › Por liberar',
-    href: '/payments?tab=ready',
-    unit: ['pago', 'pagos'],
-    urgent: false,
+    key: 'trust',
+    title: 'Confianza',
+    about: 'Productos por aprobar y problemas que reportaron los compradores.',
+    queues: ['disputes', 'verify'],
+  },
+  {
+    key: 'shipping',
+    title: 'Envíos',
+    about:
+      'Guías y paquetes que la paquetería no confirmó o que se movieron después de cancelar.',
+    queues: ['cancel', 'labels', 'late'],
   },
 ];
 
@@ -125,11 +161,13 @@ export const COPY = {
   noDataSpoken: 'no se pudo cargar',
   noPending: 'Sin pendientes',
   noPendingSpoken: 'sin pendientes',
+  panelLoading: 'Cargando…',
+  panelClear: 'Al día',
+  queueInfo: 'Qué es',
+  areaInfo: 'Qué cubre',
   oldest: 'El más antiguo:',
   stale: 'lleva más de 2 días esperando',
   openIn: 'Abrir en',
-  show: 'Mostrar',
-  hide: 'Ocultar',
   errorTitle: 'No pudimos cargar los pendientes.',
   errorBody:
     'Esto no quiere decir que no haya nada que hacer. Intenta de nuevo, o abre cada lista desde aquí abajo.',
@@ -139,8 +177,6 @@ export const COPY = {
   sourceFailed: 'No pudimos leer esta lista. Ábrela para revisarla.',
   sourceTimeout:
     'Esta lista tardó demasiado en responder. Ábrela para revisarla.',
-  unknownOnly:
-    'No encontramos pendientes en las listas que pudimos leer. Revisa las que dicen «Sin dato».',
   feedTitle: 'Actividad reciente',
   feedSubtitle: 'Lo último que hizo cada administrador.',
   feedError: 'No pudimos cargar la actividad.',

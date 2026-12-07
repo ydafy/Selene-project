@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { activityTime, groupByDay, initialOf } from './activity-days';
+import {
+  activityTime,
+  groupByAdmin,
+  groupByDay,
+  initialOf,
+} from './activity-days';
 
 const NOW = new Date(2026, 11, 6, 10, 42).getTime();
 const at = (day: number, hour: number, minute: number) =>
@@ -36,6 +41,27 @@ describe('activity feed days', () => {
     expect(activityTime(at(6, 7, 0), NOW)).toBe('hace 3 horas');
     expect(activityTime(at(5, 19, 5), NOW)).toBe('ayer, 19:05');
     expect(activityTime(at(3, 8, 7), NOW)).toMatch(/, 08:07$/);
+  });
+
+  it('groups consecutive actions of the same admin under one name, keeping their order', () => {
+    const entries = [
+      { id: 'a', admin_id: 'memo', admin: { username: 'memo_selene' } },
+      { id: 'b', admin_id: 'memo', admin: { username: 'memo_selene' } },
+      { id: 'c', admin_id: 'dani', admin: { username: 'dani_selene' } },
+      { id: 'd', admin_id: 'memo', admin: { username: 'memo_selene' } },
+      { id: 'e', admin_id: null, admin: null },
+      { id: 'f', admin_id: null, admin: null },
+    ];
+    const blocks = groupByAdmin(entries);
+    expect(
+      blocks.map((block) => [block.name, block.items.map((item) => item.id)]),
+    ).toEqual([
+      ['memo_selene', ['a', 'b']],
+      ['dani_selene', ['c']],
+      ['memo_selene', ['d']],
+      ['Sistema', ['e', 'f']],
+    ]);
+    expect(blocks.map((block) => block.initial)).toEqual(['M', 'D', 'M', 'S']);
   });
 
   it('takes the first letter of the admin name for the avatar', () => {

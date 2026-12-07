@@ -92,6 +92,41 @@ describe('audit feed labels', () => {
     );
   });
 
+  it('says an admin approved or rejected a listing, not "the" listing', () => {
+    expect(getActionMeta('PRODUCT_APPROVE').verb).toBe(
+      'aprobó una publicación',
+    );
+    expect(getActionMeta('PRODUCT_REJECT').verb).toBe(
+      'rechazó una publicación',
+    );
+  });
+
+  it('colors an icon only for an outcome: forest for a good one, fire for a removal, neutral otherwise', () => {
+    const tones = Object.fromEntries(
+      LABELED_AUDIT_ACTIONS.map((type) => [type, getActionMeta(type).color]),
+    );
+    expect(tones).toEqual({
+      PRODUCT_APPROVE: 'text-forest',
+      PRODUCT_REJECT: 'text-fire',
+      PRODUCT_SOFT_DELETE: 'text-fire',
+      PRODUCT_RESTORE: 'text-blue-light',
+      PRODUCT_UNLOCK: 'text-blue-light',
+      DISPUTE_LOCK_ACQUIRED: 'text-blue-light',
+      DISPUTE_UNLOCK: 'text-blue-light',
+      DISPUTE_APPROVE_RETURN: 'text-blue-light',
+      DISPUTE_RESOLVE_SELLER: 'text-forest',
+      USER_VERIFICATION_TOGGLE: 'text-blue-light',
+      USER_STATUS_UPDATE: 'text-blue-light',
+      USER_EMAIL_CHANGED: 'text-blue-light',
+      PAYOUT_HOLD_NOTED: 'text-blue-light',
+      OVERDUE_PAYOUT_REFUND_CLAIMED: 'text-blue-light',
+      SHIPMENT_REFUND_RESOLVED: 'text-forest',
+    });
+    expect(getActionMeta('SOMETHING_ADDED_LATER').color).toBe(
+      'text-blue-light',
+    );
+  });
+
   it('reads an unknown future action type as a generic change', () => {
     expect(getActionMeta('SOMETHING_ADDED_LATER').verb).toBe(DEFAULT_VERB);
     expect(getActionMeta('DISPUTE_RESOLVE_BUYER').verb).toBe(DEFAULT_VERB);

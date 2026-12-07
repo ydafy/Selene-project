@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'bun:test';
 import {
   ageText,
-  buildInbox,
+  buildPanels,
   clockTime,
   failedText,
+  panelStatusText,
   parseAttentionCounts,
   queueAge,
   rowLabel,
-  summaryText,
   unitFor,
-  upToDateTitle,
   updatedText,
+  type AreaPanel,
   type QueueCount,
 } from './attention-inbox';
-import { QUEUE_KEYS, QUEUES } from './inbox-copy';
+import { AREAS, QUEUE_KEYS, QUEUES } from './inbox-copy';
 
 const HOUR = 3_600_000;
 const NOW = new Date(2026, 11, 6, 10, 42).getTime();
@@ -35,7 +35,18 @@ const wire = (key: string, count: number | null, oldest_at: string | null) => ({
 });
 
 describe('parseAttentionCounts', () => {
-  it('reads the nine queues in the fixed order whatever the response order', () => {
+  it('reads the nine queues in the fixed area order whatever the response order', () => {
+    expect([...QUEUE_KEYS]).toEqual([
+      'refunds',
+      'failed',
+      'overdue',
+      'ready',
+      'disputes',
+      'verify',
+      'cancel',
+      'labels',
+      'late',
+    ]);
     const queues = [...QUEUE_KEYS]
       .reverse()
       .map((key) => wire(key, 2, '2026-12-01T00:00:00.000Z'));
@@ -113,37 +124,53 @@ describe('parseAttentionCounts', () => {
   });
 });
 
-describe('buildInbox', () => {
-  it('raises the queues with items above the up-to-date group, keeping the S12 order', () => {
-    const inbox = buildInbox(
+describe('buildPanels', () => {
+  const keys = (panel: AreaPanel) => panel.rows.map((row) => row.queue.key);
+  const allRows = (panels: AreaPanel[]) =>
+    panels.flatMap((panel) => panel.rows);
+
+  it('lays out three fixed area panels, Dinero, Confianza and Envíos, with every queue in its slot', () => {
+    const { panels } = buildPanels('ready', zeros(), NOW);
+    expect(panels.map((panel) => panel.area.title)).toEqual([
+      'Dinero',
+      'Confianza',
+      'Envíos',
+    ]);
+    expect(panels.map(keys)).toEqual([
+      ['refunds', 'failed', 'overdue', 'ready'],
+      ['disputes', 'verify'],
+      ['cancel', 'labels', 'late'],
+    ]);
+    // The order never depends on the counts.
+    const busy = buildPanels(
+      'ready',
       withCounts({
+        late: { count: 9, oldestAt: ago(100) },
         ready: { count: 5, oldestAt: ago(6) },
-        failed: { count: 1, oldestAt: ago(72) },
-        verify: { count: 3, oldestAt: ago(50) },
-        disputes: { count: 1, oldestAt: ago(26) },
-        late: { count: 2, oldestAt: ago(5) },
       }),
       NOW,
     );
-    expect(inbox.rows.map((row) => row.queue.key)).toEqual([
-      'failed',
-      'disputes',
-      'late',
-      'verify',
+    expect(busy.panels.map(keys)).toEqual(panels.map(keys));
+  });
+
+  it('keeps a queue at 0 in its slot as Sin pendientes', () => {
+    const { panels } = buildPanels(
       'ready',
+      withCounts({ verify: { count: 3, oldestAt: ago(50) } }),
+      NOW,
+    );
+    expect(panels[0].rows.map((row) => row.kind)).toEqual([
+      'zero',
+      'zero',
+      'zero',
+      'zero',
     ]);
-    expect(inbox.upToDate.map((queue) => queue.key)).toEqual([
-      'refunds',
-      'overdue',
-      'cancel',
-      'labels',
-    ]);
-    expect(inbox.pendingLists).toBe(5);
-    expect(inbox.allClear).toBe(false);
+    expect(panels[1].rows.map((row) => row.kind)).toEqual(['zero', 'count']);
   });
 
   it('marks only refunds, failed and overdue as urgent, and only with items', () => {
-    const inbox = buildInbox(
+    const { panels } = buildPanels(
+      'ready',
       withCounts({
         refunds: { count: 1, oldestAt: ago(1) },
         failed: { count: 2, oldestAt: ago(1) },
@@ -153,76 +180,133 @@ describe('buildInbox', () => {
       }),
       NOW,
     );
-    const urgent = inbox.rows.map((row) =>
-      row.kind === 'count' ? [row.queue.key, row.urgent] : null,
+    const urgent = allRows(panels).flatMap((row) =>
+      row.kind === 'count' ? [[row.queue.key, row.urgent]] : [],
     );
     expect(urgent).toEqual([
       ['refunds', true],
       ['failed', true],
       ['overdue', true],
-      ['disputes', false],
       ['ready', false],
+      ['disputes', false],
     ]);
   });
 
-  it('keeps a failed queue in its place with its reason, out of the up-to-date group', () => {
-    const inbox = buildInbox(
+  it('leads with the first queue with items in the fixed order, and only that one', () => {
+    const lead = (queues: QueueCount[]) =>
+      allRows(buildPanels('ready', queues, NOW).panels).flatMap((row) =>
+        row.kind === 'count' && row.lead ? [row.queue.key] : [],
+      );
+    expect(
+      lead(
+        withCounts({
+          late: { count: 1, oldestAt: ago(1) },
+          overdue: { count: 1, oldestAt: ago(1) },
+          verify: { count: 1, oldestAt: ago(1) },
+        }),
+      ),
+    ).toEqual(['overdue']);
+    expect(
+      lead(
+        withCounts({
+          refunds: { count: null, error: 'SOURCE_FAILED' },
+          disputes: { count: 2, oldestAt: ago(1) },
+        }),
+      ),
+    ).toEqual(['disputes']);
+    expect(lead(zeros())).toEqual([]);
+  });
+
+  it('keeps a failed queue in its slot with its reason, never as 0', () => {
+    const { panels, allClear } = buildPanels(
+      'ready',
       withCounts({
         overdue: { count: null, error: 'SOURCE_TIMEOUT' },
-        verify: { count: 1, oldestAt: ago(2) },
         refunds: { count: null, error: 'SOURCE_FAILED' },
       }),
       NOW,
     );
-    expect(inbox.rows.map((row) => [row.queue.key, row.kind])).toEqual([
-      ['refunds', 'error'],
-      ['overdue', 'error'],
-      ['verify', 'count'],
-    ]);
-    const [refunds, overdue] = inbox.rows;
-    expect(refunds.kind === 'error' && refunds.reason).toBe(
-      'No pudimos leer esta lista. Ábrela para revisarla.',
+    const [refunds, , overdue] = panels[0].rows;
+    expect(refunds).toMatchObject({
+      kind: 'error',
+      reason: 'No pudimos leer esta lista. Ábrela para revisarla.',
+    });
+    expect(overdue).toMatchObject({
+      kind: 'error',
+      reason: 'Esta lista tardó demasiado en responder. Ábrela para revisarla.',
+    });
+    expect(allClear).toBe(false);
+  });
+
+  it('shows every queue as loading, or as Sin dato without a reason when the whole request failed', () => {
+    const loading = buildPanels('loading', null, NOW);
+    expect(allRows(loading.panels).map((row) => row.kind)).toEqual(
+      Array(9).fill('loading'),
     );
-    expect(overdue.kind === 'error' && overdue.reason).toBe(
-      'Esta lista tardó demasiado en responder. Ábrela para revisarla.',
-    );
-    expect(inbox.upToDate.map((queue) => queue.key)).not.toContain('overdue');
-    expect(inbox.pendingLists).toBe(1);
-    expect(inbox.unknownLists).toBe(2);
-    expect(inbox.allClear).toBe(false);
+    const failed = allRows(buildPanels('error', null, NOW).panels);
+    expect(failed.map((row) => row.kind)).toEqual(Array(9).fill('error'));
+    expect(
+      failed.every((row) => row.kind === 'error' && row.reason === null),
+    ).toBe(true);
+    expect(loading.allClear).toBe(false);
+    expect(buildPanels('error', null, NOW).allClear).toBe(false);
   });
 
   it('is all clear only when every queue reads 0', () => {
-    const clear = buildInbox(zeros(), NOW);
-    expect(clear.allClear).toBe(true);
-    expect(clear.rows).toEqual([]);
-    expect(clear.upToDate).toHaveLength(9);
-    const unknown = buildInbox(
-      withCounts({ verify: { count: null, error: 'SOURCE_FAILED' } }),
-      NOW,
-    );
-    expect(unknown.allClear).toBe(false);
+    expect(buildPanels('ready', zeros(), NOW).allClear).toBe(true);
+    expect(
+      buildPanels(
+        'ready',
+        withCounts({ verify: { count: null, error: 'SOURCE_FAILED' } }),
+        NOW,
+      ).allClear,
+    ).toBe(false);
   });
 
-  it('gives each counted row its unit and the age of its oldest item', () => {
-    const [row] = buildInbox(
-      withCounts({ verify: { count: 1, oldestAt: ago(50) } }),
+  it('gives each counted row its unit and the age of its oldest item, if the server has one', () => {
+    const { panels } = buildPanels(
+      'ready',
+      withCounts({
+        verify: { count: 1, oldestAt: ago(50) },
+        labels: { count: 2, oldestAt: null },
+      }),
       NOW,
-    ).rows;
-    expect(row).toMatchObject({
+    );
+    expect(panels[1].rows[1]).toMatchObject({
       kind: 'count',
       count: 1,
       unit: 'producto',
       age: { text: 'hace 2 días', stale: true },
     });
+    expect(panels[2].rows[1]).toMatchObject({ kind: 'count', age: null });
   });
 
-  it('shows no age when the server has no oldest timestamp', () => {
-    const [row] = buildInbox(
-      withCounts({ labels: { count: 2, oldestAt: null } }),
-      NOW,
-    ).rows;
-    expect(row.kind === 'count' && row.age).toBeNull();
+  it('says in each panel header how many of its queues have items', () => {
+    const status = (
+      state: 'loading' | 'error' | 'ready',
+      queues: QueueCount[] | null,
+    ) => buildPanels(state, queues, NOW).panels.map(panelStatusText);
+    expect(
+      status(
+        'ready',
+        withCounts({
+          refunds: { count: 1, oldestAt: ago(1) },
+          ready: { count: 2, oldestAt: ago(1) },
+          cancel: { count: null, error: 'SOURCE_FAILED' },
+        }),
+      ),
+    ).toEqual(['2 de 4 con pendientes', 'Al día', 'Sin dato']);
+    expect(
+      status(
+        'ready',
+        withCounts({
+          cancel: { count: null, error: 'SOURCE_FAILED' },
+          late: { count: 1, oldestAt: ago(1) },
+        }),
+      )[2],
+    ).toBe('1 de 3 con pendientes');
+    expect(status('loading', null)).toEqual(Array(3).fill('Cargando…'));
+    expect(status('error', null)).toEqual(Array(3).fill('Sin dato'));
   });
 });
 
@@ -264,29 +348,6 @@ describe('copy helpers', () => {
     expect(unitFor(verify, 7)).toBe('productos');
   });
 
-  it('writes the summary for pending, unknown and clear inboxes', () => {
-    const pending = buildInbox(
-      withCounts({ verify: { count: 1, oldestAt: ago(1) } }),
-      NOW,
-    );
-    expect(summaryText(pending)).toBe(
-      'Tienes pendientes en 1 de 9 listas. Empieza por la de arriba.',
-    );
-    const unknown = buildInbox(
-      withCounts({ verify: { count: null, error: 'SOURCE_FAILED' } }),
-      NOW,
-    );
-    expect(summaryText(unknown)).toBe(
-      'No encontramos pendientes en las listas que pudimos leer. Revisa las que dicen «Sin dato».',
-    );
-    expect(summaryText(buildInbox(zeros(), NOW))).toBeNull();
-  });
-
-  it('counts the lists of the up-to-date group', () => {
-    expect(upToDateTitle(1)).toBe('Al día · 1 lista sin pendientes');
-    expect(upToDateTitle(4)).toBe('Al día · 4 listas sin pendientes');
-  });
-
   it('says when the counts were read', () => {
     expect(clockTime(NOW)).toBe('10:42');
     expect(clockTime(new Date(2026, 11, 6, 7, 5).getTime())).toBe('07:05');
@@ -308,18 +369,49 @@ describe('copy helpers', () => {
   });
 
   it('names a row for screen readers with its state and destination', () => {
-    const inbox = buildInbox(
+    const rows = buildPanels(
+      'ready',
       withCounts({
         failed: { count: 1, oldestAt: ago(72) },
         verify: { count: 3, oldestAt: ago(5) },
         labels: { count: null, error: 'SOURCE_FAILED' },
       }),
       NOW,
-    );
-    expect(inbox.rows.map(rowLabel)).toEqual([
+    ).panels.flatMap((panel) => panel.rows);
+    const named = (key: string) =>
+      rowLabel(rows.find((row) => row.queue.key === key)!);
+    expect(named('failed')).toBe(
       'Pagos con error o detenidos, urgente: 1 pago. El más antiguo: hace 3 días, lleva más de 2 días esperando. Abrir en Pagos › Necesita atención',
+    );
+    expect(named('labels')).toBe(
       'Guías sin confirmar: no se pudo cargar. Abrir en Envíos',
+    );
+    expect(named('verify')).toBe(
       'Productos en revisión: 3 productos. El más antiguo: hace 5 horas. Abrir en Verificación',
+    );
+    expect(named('refunds')).toBe(
+      'Reembolsos con problema: sin pendientes. Abrir en Pagos › Necesita atención › Reembolsos',
+    );
+    expect(rowLabel(buildPanels('loading', null, NOW).panels[0].rows[0])).toBe(
+      'Reembolsos con problema: cargando. Abrir en Pagos › Necesita atención › Reembolsos',
+    );
+  });
+
+  it('names the three areas in the queue order, with one plain line on what each covers', () => {
+    expect(QUEUES.map((queue) => queue.key)).toEqual([...QUEUE_KEYS]);
+    expect(AREAS.map((area) => [area.title, area.about])).toEqual([
+      [
+        'Dinero',
+        'Pagos a vendedores y reembolsos a compradores que esperan una decisión.',
+      ],
+      [
+        'Confianza',
+        'Productos por aprobar y problemas que reportaron los compradores.',
+      ],
+      [
+        'Envíos',
+        'Guías y paquetes que la paquetería no confirmó o que se movieron después de cancelar.',
+      ],
     ]);
   });
 });
