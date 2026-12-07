@@ -2,6 +2,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/shared/lib/supabase';
 import { toast } from 'sonner';
+import { ADMIN_ATTENTION_COUNTS_KEY } from '@/shared/lib/admin-attention-key';
 import type { PendingProduct } from '@selene/types';
 import {
   VERIFICATION_NOT_OPEN_MESSAGE,
@@ -115,7 +116,7 @@ export const usePendingProducts = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['pending-products'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-stats'] });
+      queryClient.invalidateQueries({ queryKey: ADMIN_ATTENTION_COUNTS_KEY });
       toast.success('Veredicto enviado correctamente');
     },
     onError: (error: any) => {
