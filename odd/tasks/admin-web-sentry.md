@@ -10,7 +10,7 @@ admin-web reports its errors to its own Sentry project, following `docs/observab
 - S3 No personal data (L1, "¿Qué no se debe mandar? (datos de usuario, emails, query strings, montos), y cómo se prueba."): `sendDefaultPii: false`; `beforeSend` drops `user` and `request`; console breadcrumbs are dropped; `fetch`, `xhr` and `navigation` breadcrumbs lose their query and fragment. No tracing, Session Replay or User Feedback. Unit tests prove it with fixtures that carry an email, a query string and an amount.
 - S4 Error boundary: one boundary wraps every route, public and login included. It reports the error and shows the Sentry event id as the report id, never `error.message`.
 - S5 Global handlers: unhandled errors and rejections are reported by the SDK defaults.
-- S6 React Query (L3, "RPC con clasificador, sin Edge"): a global `QueryCache`/`MutationCache` `onError` reports an RPC error only when its HTTP status is 500 or more or its SQLSTATE class is `42`; domain errors (`P0001`, classes `22` and `23`), network failures and every Edge Function error are not reported. Unknown non-HTTP errors are reported. Fingerprints use the code, never the message.
+- S6 React Query (L3, "RPC con clasificador, sin Edge"; refined by L5): a global `QueryCache`/`MutationCache` `onError` reports an RPC or table error when its SQLSTATE is class `42`, a PostgREST `PGRST0xx`, `PGRST2xx` or `PGRSTX` code, a class PostgREST answers with a 5xx, or a `P0` code other than `P0001`. It sends a new `RpcError` built from the code and the query key name only. Domain errors (`P0001`, classes `22`, `23`, `28`), network failures, every Edge Function error and plain `Error`s are not reported; programming errors (`TypeError`, `RangeError`, `ReferenceError`, `SyntaxError`) are.
 - S7 Source maps (L3): `@sentry/vite-plugin` uploads hidden source maps when `SENTRY_AUTH_TOKEN` is set and deletes the `.map` files from `dist/` after upload. Without the token the build still passes and uploads nothing.
 - S8 Project (L3): Sentry project `selene-admin-web` now; `selene-admin-web-prod` at go-live (#49).
 - S9 Proof: a local production build with `VITE_SENTRY_ENVIRONMENT=staging` sends a test error that shows up in `selene-admin-web` with environment `staging`, a readable stack trace, and no `user`, `request` or query strings.
@@ -29,7 +29,7 @@ admin-web reports its errors to its own Sentry project, following `docs/observab
 
 T1: `apps/admin-web/src/shared/lib/sentry.ts` + test, `@sentry/react` dependency, init in `main.tsx`.
 T2: `error-boundary.tsx` reports and shows the event id; `app.tsx` wraps `<Routes>`.
-T3: `edge-client.ts` keeps the status; `query-client.ts` classifier + test.
+T3: `query-error-reporting.ts` classifier + test, wired in `query-client.ts`. `edge-client.ts` is unchanged (L5).
 T4: `vite.config.ts` plugin, `@sentry/vite-plugin` dev dependency, docs.
 
 ## Log
@@ -38,3 +38,5 @@ T4: `vite.config.ts` plugin, `@sentry/vite-plugin` dev dependency, docs.
 - L2 (evidence, 2026-12-06): admin-web has no staging and no official deploy; production deploy is #49. Four duplicate Vercel projects build previews. The only boundary wraps `layout.tsx`, so login and public routes have none, and it shows `error.message`. `invokeEdge` drops the HTTP status. #862 is merged.
 - L3 (maintainer decisions, 2026-12-06): environments "staging y production, como mobile"; capture "RPC con clasificador, sin Edge"; source maps "Sí, mapas ocultos y borrados del build"; project "selene-admin-web ahora, -prod en el go-live".
 - L4 (2026-12-06): `@sentry/react` and `@sentry/vite-plugin` 11.23.0 (2026-12-02, past the 3-day window). Edge Functions use `@sentry/deno` 11.8.0. `.gitignore` already ignores `.env.*`, so `apps/admin-web/.env.local` holds the DSN and token.
+- L5 (evidence, 2026-12-06): supabase-js 2.119 returns RPC errors as plain objects `{ message, details, hint, code }` (not `Error` instances), and a network failure as the same shape with `code: ''`; PostgREST gives no HTTP status on the thrown error, so S6 classifies by SQLSTATE. Hooks also throw plain `Error`s for domain and validation messages (`payments-screen.tsx`, `use-connect-payout-release-queue.ts`), and `invokeEdge` throws a plain `Error`, so plain `Error`s are never reported and `edge-client.ts` needs no change. `bun audit --audit-level=high` fails on main for cross-spawn and ws (#878); `@sentry/react` adds neither.
+- L6 (2026-12-06): commit 54f16a7b holds T1 and T2 (484 authored lines, past the 400 slice because the module and the boundary share the dependency and knip rejects the module alone).
