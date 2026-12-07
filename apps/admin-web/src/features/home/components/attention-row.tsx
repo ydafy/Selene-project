@@ -6,7 +6,12 @@ import {
   ClockAlert,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { oldestLine, rowLabel, type InboxRow } from '../logic/attention-inbox';
+import {
+  oldestLine,
+  queueExplanation,
+  rowLabel,
+  type InboxRow,
+} from '../logic/attention-inbox';
 import { COPY } from '../logic/inbox-copy';
 import { InfoTip } from './info-tip';
 
@@ -33,7 +38,11 @@ function Meta({ row }: { row: InboxRow }) {
     const Icon = row.age.stale ? ClockAlert : Clock;
     state = (
       <p
-        className={`tabular-nums ${row.age.stale ? 'font-semibold text-platinum' : ''}`}
+        className={
+          row.age.stale
+            ? 'font-bold text-platinum tabular-nums'
+            : 'tabular-nums'
+        }
       >
         <Icon
           size={14}
@@ -123,7 +132,7 @@ export function AttentionRow({ row }: { row: InboxRow }) {
         </div>
         <InfoTip
           name={`${COPY.queueInfo} ${queue.label}`}
-          text={queue.hint}
+          text={queueExplanation(queue)}
           after={row.kind === 'count' && row.urgent ? <UrgentBadge /> : null}
         >
           <span

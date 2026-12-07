@@ -180,9 +180,14 @@ export function panelStatusText(panel: AreaPanel): string {
     : COPY.panelClear;
 }
 
+/** The visible age line; a stale one is marked by weight and icon, not words (L25). */
 export function oldestLine(age: QueueAge): string {
-  return `${COPY.oldest} ${age.text}${age.stale ? ` · ${COPY.stale}` : ''}`;
+  return `${COPY.oldest} ${age.text}`;
 }
+
+/** A queue's info-tip explanation, ending with the 2-day mark (L25). */
+export const queueExplanation = (queue: QueueDefinition) =>
+  `${queue.hint} ${COPY.staleHint}`;
 
 export function clockTime(at: number): string {
   const date = new Date(at);

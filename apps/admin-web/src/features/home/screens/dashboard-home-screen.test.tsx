@@ -207,12 +207,24 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       expect(page).toMatch(/ 5 pagos /);
     });
 
-    it('emphasizes items waiting more than 2 days on any list, in short words (L24)', () => {
-      const page = text(render());
-      expect(page).toContain('El más antiguo: hace 3 días · más de 2 días');
-      expect(page).toContain('El más antiguo: hace 2 días · más de 2 días');
-      expect(count(page, '· más de 2 días')).toBe(2);
+    it('marks items waiting more than 2 days in bold with no extra words, and says so in the link name (L25)', () => {
+      const html = render();
+      const page = text(visible(html));
+      expect(page).not.toContain('más de 2 días');
       expect(page).not.toContain('esperando');
+      for (const age of ['hace 3 días', 'hace 2 días'])
+        expect(html).toMatch(
+          new RegExp(
+            `<p class="[^"]*font-bold[^"]*"><svg[^>]*lucide-clock-alert[^>]*>.*?</svg>El más antiguo: ${age}</p>`,
+          ),
+        );
+      expect(count(html, 'font-bold text-platinum')).toBe(2);
+      expect(html).toMatch(
+        /<p class="tabular-nums"><svg[^>]*lucide-clock [^>]*>.*?<\/svg>El más antiguo: hace 1 día<\/p>/,
+      );
+      expect(html).toContain(
+        'aria-label="Pagos con error o detenidos, urgente: 1 pago. El más antiguo: hace 3 días, lleva más de 2 días esperando. Abrir en Pagos › Necesita atención"',
+      );
     });
 
     it('marks a stale age with a text-sized clock and alert icon, not an hourglass (L23)', () => {
@@ -239,8 +251,11 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       for (const queue of QUEUES) {
         expect(visible(html)).not.toContain(queue.hint);
         expect(html).toContain(`aria-label="Qué es ${queue.label}"`);
+        // Every queue's explanation ends with the 2-day mark (L25).
         expect(html).toMatch(
-          new RegExp(`role="tooltip" id="[^"]+"[^>]*hidden="">${queue.hint}<`),
+          new RegExp(
+            `role="tooltip" id="[^"]+"[^>]*hidden="">${queue.hint} Si algo lleva más de 2 días esperando, la línea de antigüedad se marca en negrita.<`,
+          ),
         );
       }
       for (const area of AREAS) {
@@ -257,9 +272,14 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
         expect(anchor).not.toContain('<button');
     });
 
-    it('puts no lion bar or lion count in the panels; lion stays on focus rings (L21)', () => {
+    it('uses lion only on the three area titles and focus rings, never on a row (L21, L26)', () => {
       const html = render();
-      expect(html).not.toMatch(/(text|bg)-lion\b/);
+      expect(html).not.toMatch(/bg-lion\b/);
+      expect(count(html, 'text-lion')).toBe(3);
+      for (const area of AREAS)
+        expect(html).toMatch(
+          new RegExp(`<h2 id="area-${area.key}" class="[^"]*text-lion[^"]*">`),
+        );
       expect(html).toContain('ring-lion');
     });
 
@@ -357,7 +377,8 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       expect(html).not.toContain('platinum/70');
       // The retry is the single primary action.
       expect(count(html, 'bg-lion')).toBe(1);
-      expect(count(html, 'text-lion')).toBe(0);
+      // Only the three area titles.
+      expect(count(html, 'text-lion')).toBe(3);
     });
 
     it('tries again with Intentar de nuevo', () => {
@@ -394,7 +415,8 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       expect(text(panel(html, area.title))).toContain('Al día');
     expect(count(page, 'Sin pendientes')).toBe(9);
     expect(page).not.toContain('Urgente');
-    expect(count(html, 'text-lion')).toBe(0);
+    // Only the three area titles.
+    expect(count(html, 'text-lion')).toBe(3);
     expect(html).not.toContain('platinum/70');
     expect(html).toMatch(/text-blue-text[^"]*">No hay nada pendiente\.</);
   });

@@ -52,7 +52,7 @@ function AreaPanelCard({
         <InfoTip name={`${COPY.areaInfo} ${area.title}`} text={area.about}>
           <h2
             id={headingId}
-            className="inline text-lg leading-7 font-bold whitespace-nowrap"
+            className="inline text-lg leading-7 font-bold whitespace-nowrap text-lion"
           >
             <Icon
               size={18}

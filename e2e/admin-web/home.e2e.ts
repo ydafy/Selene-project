@@ -297,13 +297,13 @@ async function expectRow(
     locator.getByText(expected.count, { exact: true }),
   ).toBeVisible();
   await expect(locator.getByText(expected.unit, { exact: true })).toBeVisible();
-  await expect(
-    locator.getByText(
-      `El más antiguo: ${expected.oldest}${expected.stale ? ' · más de 2 días' : ''}`,
-      { exact: true },
-    ),
-  ).toBeVisible();
-  if (!expected.stale) await expect(locator).not.toContainText('más de 2 días');
+  // Past 2 days the age line is bold, with no extra words on screen (L25).
+  const age = locator.getByText(`El más antiguo: ${expected.oldest}`, {
+    exact: true,
+  });
+  await expect(age).toBeVisible();
+  await expect(age).toHaveCSS('font-weight', expected.stale ? '700' : '400');
+  expect(await locator.innerText()).not.toContain('más de 2 días');
   // The destination is only in the link's name, not on screen (L24).
   await expect(locator).not.toContainText('Abrir en');
   await expect(locator.getByText('Urgente', { exact: true })).toHaveCount(
@@ -407,23 +407,35 @@ test('the admin lands on three area panels with every queue in its slot, ages an
     'Reembolsos con problema, urgente: 2 reembolsos. El más antiguo: hace 3 días, lleva más de 2 días esperando. Abrir en Pagos › Necesita atención › Reembolsos',
   );
 
-  // No lion bar or lion count in the panels (L21).
+  // Lion only on the three area titles: no bar, count or other text (L21, L26).
   const lionInLists = await lists(page)
     .locator('*')
     .evaluateAll(
       (all, lion) =>
-        all.filter((element) =>
-          [element, '::before'].some((pseudo) => {
-            const style =
-              pseudo === element
-                ? getComputedStyle(element)
-                : getComputedStyle(element, '::before');
-            return [style.color, style.backgroundColor].includes(lion);
-          }),
-        ).length,
+        all
+          .filter((element) =>
+            [element, '::before'].some((pseudo) => {
+              const style =
+                pseudo === element
+                  ? getComputedStyle(element)
+                  : getComputedStyle(element, '::before');
+              return [style.color, style.backgroundColor].includes(lion);
+            }),
+          )
+          .map((element) => `${element.tagName} ${element.textContent}`),
       LION,
     );
-  expect(lionInLists).toBe(0);
+  expect(lionInLists).toEqual(AREAS.map((title) => `H2 ${title}`));
+  for (const title of AREAS) {
+    await expect(area(page, title).locator('h2 svg')).toHaveCSS(
+      'color',
+      BLUE_LIGHT,
+    );
+    await expect(area(page, title).locator('header p')).not.toHaveCSS(
+      'color',
+      LION,
+    );
+  }
 
   // The stale age carries a text-sized clock with an alert mark, on its line (L23).
   const ageIcons = await lists(page)
@@ -523,8 +535,9 @@ test('the admin lands on three area panels with every queue in its slot, ages an
     await expect(cards(page).nth(index + 1)).toContainText(action);
   }
   await expect(feed(page).locator('time')).toHaveCount(4);
+  // Relative today; "ayer, HH:MM" when the run crosses midnight.
   await expect(feed(page).locator('time').first()).toHaveText(
-    /^hace \d+ minutos$/,
+    /^(hace \d+ minutos|ayer, \d\d:\d\d)$/,
   );
   await expect(feed(page).locator('time').first()).toHaveCSS(
     'font-variant-numeric',
@@ -659,7 +672,7 @@ test('an info button explains its queue or area on hover, focus and click, and n
     queues: busyQueues(),
   });
   const hint =
-    'Pagos a vendedores que ya pasaron su fecha límite. Revísalos hoy para decidir qué hacer.';
+    'Pagos a vendedores que ya pasaron su fecha límite. Revísalos hoy para decidir qué hacer. Si algo lleva más de 2 días esperando, la línea de antigüedad se marca en negrita.';
   const info = lists(page).getByRole('button', {
     name: 'Qué es Pagos vencidos',
   });
