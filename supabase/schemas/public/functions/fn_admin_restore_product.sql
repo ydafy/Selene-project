@@ -12,6 +12,7 @@ DECLARE
   v_deleted_at timestamptz;
   v_audit_id uuid;
   v_seller_status public.account_status;
+  v_seller_id uuid;
 BEGIN
   v_auth_user_id := (current_setting('request.jwt.claims', true)::json->>'sub')::UUID;
 
@@ -23,12 +24,22 @@ BEGIN
     RAISE EXCEPTION 'UNAUTHORIZED_ADMIN_ONLY';
   END IF;
 
-  SELECT p.deleted_at, p.admin_hide_audit_id, pp.status
-  INTO v_deleted_at, v_audit_id, v_seller_status
-  FROM public.products p
-  LEFT JOIN public.profiles_private pp ON pp.id = p.seller_id
-  WHERE p.id = p_product_id
-  FOR UPDATE OF p;
+  SELECT seller_id INTO v_seller_id
+  FROM public.products
+  WHERE id = p_product_id;
+
+  -- Lock the seller's account row before the listing, in the order a
+  -- suspension takes them (account, then listings), so a suspension that
+  -- commits while this restore runs is seen here instead of slipping past.
+  SELECT status INTO v_seller_status
+  FROM public.profiles_private
+  WHERE id = v_seller_id
+  FOR SHARE;
+
+  SELECT deleted_at, admin_hide_audit_id INTO v_deleted_at, v_audit_id
+  FROM public.products
+  WHERE id = p_product_id
+  FOR UPDATE;
 
   IF v_deleted_at IS NULL THEN
     RETURN false;

@@ -5,7 +5,7 @@
 -- through RLS (S7). Runs against the local database only: `supabase start`,
 -- then `bun run test:db`.
 begin;
-select plan(56);
+select plan(57);
 
 -- products.category references category_configurations; this file does not
 -- depend on the seed's rows.
@@ -253,6 +253,12 @@ select is(
 reset role;
 select is(pg_temp.listing('e8660000-0000-4000-8000-0000000000c1'), 'verified:false',
   'the listing is back to its previous status');
+-- One session cannot race a suspension; pin that restore locks the seller's
+-- account row (FOR SHARE) before the listing, as a suspension does.
+select ok(
+  pg_get_functiondef('public.fn_admin_restore_product(uuid)'::regprocedure)
+    ~ 'FROM public\.profiles_private\s+WHERE id = v_seller_id\s+FOR SHARE;.*FROM public\.products\s+WHERE id = p_product_id\s+FOR UPDATE;',
+  'restore locks the seller account row before the listing');
 
 -- S3: listings in a money flow cannot be hidden -------------------------------------
 select pg_temp.as_user('e8660000-0000-4000-8000-000000000001');
