@@ -4251,10 +4251,12 @@ export type Database = {
         Returns: {
           active: boolean;
           first_seen_at: string;
+          http_failures_unreported: number;
           jobid: number;
           jobname: string;
           last_http_error: string;
           last_http_failed_at: string;
+          last_http_failed_request_id: number;
           last_http_status: number;
           last_start: string;
           last_status: string;
@@ -4273,6 +4275,7 @@ export type Database = {
         Args: { p_jobs: Json };
         Returns: {
           action: string;
+          http_request_id: number;
           jobname: string;
           observed_since: string;
           reason: string;
