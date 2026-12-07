@@ -47,11 +47,20 @@ type ViewResult = {
 export const PAYOUT_PAGE_CAP = 25;
 
 /**
- * How long one source may take, its pages included, before its queue answers `SOURCE_TIMEOUT`.
- * The sources run in parallel, so this bounds the whole response: well under the Edge Function
- * request limit (150 s), yet room for 25 sequential payout pages at about 400 ms each.
+ * How long one source may take, its pages included, before its queue answers `SOURCE_TIMEOUT`
+ * and its in-flight request is cancelled. The sources run in parallel, so this bounds the source
+ * reads, not authentication or reporting: well under the Edge Function request limit (150 s),
+ * yet room for 25 sequential payout pages at about 400 ms each.
  */
 export const SOURCE_DEADLINE_MS = 10_000;
+
+/** Thrown by `getUserId` when the auth server could not check the token (not when it is invalid). */
+export class AuthUnavailableError extends Error {
+  constructor() {
+    super('AUTH_UNAVAILABLE');
+    this.name = 'AuthUnavailableError';
+  }
+}
 
 class SourceTimeoutError extends Error {
   constructor() {
@@ -59,7 +68,27 @@ class SourceTimeoutError extends Error {
   }
 }
 
-/** Runs a source against the deadline; on timeout it aborts the signal so paged reads stop. */
+/**
+ * Whether an `auth.getUser` error says the auth server failed rather than the token being bad:
+ * a 4xx (except 429) is a verdict on the token; 5xx, 429, status 0 or no status is not.
+ * Same rule as delete-account's `isTransientAuthError`.
+ */
+function isTransientAuthError(error: unknown): boolean {
+  const status = asRecord(error)?.status;
+  if (typeof status !== 'number') return true;
+  return status === 0 || status === 429 || status >= 500;
+}
+
+/**
+ * The token of a `Bearer` Authorization header, the scheme matched in any case (RFC 9110 §11.1)
+ * and the token bytes kept; '' for any other scheme or an empty value.
+ */
+function bearerToken(authorization: string): string {
+  const match = /^bearer(?:\s+(.*))?$/i.exec(authorization.trim());
+  return match?.[1]?.trim() ?? '';
+}
+
+/** Runs a source against the deadline; on timeout it aborts the signal so its request stops. */
 async function withDeadline<T>(
   run: (signal: AbortSignal) => Promise<T>,
   ms: number,
@@ -80,20 +109,29 @@ async function withDeadline<T>(
 }
 
 export type AdminAttentionCountsDeps = {
-  /** The user id behind the access token, or null when it does not resolve to a user. */
+  /**
+   * The user id behind the access token, or null when it does not resolve to a user.
+   * Throws `AuthUnavailableError` when the auth server could not check the token.
+   */
   getUserId: (accessToken: string) => Promise<string | null>;
   /** True only for an active admin (see isActiveAdmin); throws when the lookup fails. */
   isAdmin: (userId: string) => Promise<boolean>;
+  // Each source port takes the source's deadline signal and cancels its request on abort.
   /** A service-only `fn_list_shipment_*` function, read with server credentials. */
-  listRows: (name: ListFunction) => Promise<RpcResult>;
+  listRows: (name: ListFunction, signal: AbortSignal) => Promise<RpcResult>;
   /** `fn_get_admin_payout_queue`, read with server credentials. */
   payoutQueue: (
     bucket: PayoutBucket,
     page: number,
     scope: 'page' | 'selection',
+    signal: AbortSignal,
   ) => Promise<RpcResult>;
-  /** An admin view, read with the caller's own session. */
-  readView: (accessToken: string, view: AdminView) => Promise<ViewResult>;
+  /** An admin view, read with the caller's own session: one counted, ordered limit-1 query. */
+  readView: (
+    accessToken: string,
+    view: AdminView,
+    signal: AbortSignal,
+  ) => Promise<ViewResult>;
   log: (
     level: 'INFO' | 'WARN' | 'ERROR',
     msg: string,
@@ -177,8 +215,9 @@ export function createAdminAttentionCountsHandler(
   deps: AdminAttentionCountsDeps,
 ) {
   const fromList =
-    (name: ListFunction, column: string) => async (): Promise<Counted> => {
-      const rows = rowsOf(unwrap(await deps.listRows(name)));
+    (name: ListFunction, column: string) =>
+    async (signal: AbortSignal): Promise<Counted> => {
+      const rows = rowsOf(unwrap(await deps.listRows(name, signal)));
       return {
         count: rows.length,
         oldest_at: oldest(rows.map((r) => r[column])),
@@ -186,12 +225,13 @@ export function createAdminAttentionCountsHandler(
     };
 
   const fromView =
-    (accessToken: string, view: AdminView) => async (): Promise<Counted> => {
+    (accessToken: string, view: AdminView) =>
+    async (signal: AbortSignal): Promise<Counted> => {
       const {
         count,
         oldest: first,
         error,
-      } = await deps.readView(accessToken, view);
+      } = await deps.readView(accessToken, view, signal);
       if (error) throw new Error(error.message);
       if (!isCount(count)) throw new Error('INVALID_COUNT');
       return { count, oldest_at: oldest([first]) };
@@ -199,9 +239,9 @@ export function createAdminAttentionCountsHandler(
 
   // "Solo los elegibles" (S4): the selection holds every selectable seller group; the oldest is the
   // oldest row that can be released, by the same rule the SQL uses to make a group selectable.
-  const ready = async (): Promise<Counted> => {
+  const ready = async (signal: AbortSignal): Promise<Counted> => {
     const answer = payoutAnswer(
-      unwrap(await deps.payoutQueue('ready', 0, 'selection')),
+      unwrap(await deps.payoutQueue('ready', 0, 'selection', signal)),
     );
     // The SQL selects every selectable group with no page bound; fail rather than understate.
     if (asRecord(answer.raw)?.selectionComplete !== true)
@@ -231,7 +271,7 @@ export function createAdminAttentionCountsHandler(
       for (let page = 0; ; page += 1) {
         if (signal.aborted) throw new SourceTimeoutError();
         const answer = payoutAnswer(
-          unwrap(await deps.payoutQueue(bucket, page, 'page')),
+          unwrap(await deps.payoutQueue(bucket, page, 'page', signal)),
         );
         if (page === 0) count = countOf(answer.counts, bucket);
         times.push(...answer.rows.map(since));
@@ -252,13 +292,18 @@ export function createAdminAttentionCountsHandler(
       return fail(405, 'METHOD_NOT_ALLOWED');
 
     try {
-      const authorization = req.headers.get('Authorization') ?? '';
-      const token = authorization.startsWith('Bearer ')
-        ? authorization.slice(7).trim()
-        : '';
+      const token = bearerToken(req.headers.get('Authorization') ?? '');
       if (!token) return fail(401, 'AUTH_REQUIRED');
 
-      const adminId = await deps.getUserId(token);
+      let adminId: string | null;
+      try {
+        adminId = await deps.getUserId(token);
+      } catch (error: unknown) {
+        if (!(error instanceof AuthUnavailableError)) throw error;
+        // An outage, not a bad token: a 5xx the client retries, which withSentry reports.
+        deps.log('ERROR', 'Admin attention counts could not check the token');
+        return fail(503, 'TEMPORARILY_UNAVAILABLE');
+      }
       if (!adminId) return fail(401, 'AUTH_REQUIRED');
 
       if (!(await deps.isAdmin(adminId))) return fail(403, 'ADMIN_ONLY');
@@ -345,6 +390,9 @@ export function createSupabaseAdminAttentionCountsPorts(
         data: { user },
         error,
       } = await getAdmin().auth.getUser(accessToken);
+      // A 4xx is the auth server's verdict on the token; anything else is an outage to retry.
+      if (error && isTransientAuthError(error))
+        throw new AuthUnavailableError();
       return error || !user ? null : user.id;
     },
     isAdmin: async (userId) => {
@@ -356,34 +404,33 @@ export function createSupabaseAdminAttentionCountsPorts(
       if (error) throw new Error(error.message);
       return isActiveAdmin(data);
     },
-    listRows: async (name) => {
-      const { data, error } = await getAdmin().rpc(name);
+    listRows: async (name, signal) => {
+      const { data, error } = await getAdmin().rpc(name).abortSignal(signal);
       return { data: data as unknown, error };
     },
-    payoutQueue: async (bucket, page, scope) => {
-      const { data, error } = await getAdmin().rpc(
-        'fn_get_admin_payout_queue',
-        { p_search: '', p_bucket: bucket, p_page: page, p_scope: scope },
-      );
+    payoutQueue: async (bucket, page, scope, signal) => {
+      const { data, error } = await getAdmin()
+        .rpc('fn_get_admin_payout_queue', {
+          p_search: '',
+          p_bucket: bucket,
+          p_page: page,
+          p_scope: scope,
+        })
+        .abortSignal(signal);
       return { data: data as unknown, error };
     },
-    readView: async (accessToken, view) => {
+    // One query per view, so the count and the oldest row come from the same snapshot: PostgREST
+    // returns the exact total apart from the one limited row (zero and no row when empty).
+    readView: async (accessToken, view, signal) => {
       const client = getCaller(accessToken);
       if (view === 'verify') {
-        const total = client
+        const { data, count, error } = await client
           .from('admin_product_queue_view')
-          .select('verification_id', { count: 'exact', head: true });
-        const first = client
-          .from('admin_product_queue_view')
-          .select('submitted_at')
+          .select('submitted_at', { count: 'exact' })
           .order('submitted_at', { ascending: true })
-          .limit(1);
-        const [counted, listed] = await Promise.all([total, first]);
-        return {
-          count: counted.count,
-          oldest: listed.data?.[0]?.submitted_at ?? null,
-          error: counted.error ?? listed.error,
-        };
+          .limit(1)
+          .abortSignal(signal);
+        return { count, oldest: data?.[0]?.submitted_at ?? null, error };
       }
       // The Disputas screen counts these three statuses as open (S5).
       const open: Database['public']['Enums']['dispute_status'][] = [
@@ -391,22 +438,14 @@ export function createSupabaseAdminAttentionCountsPorts(
         'under_review',
         'waiting_return',
       ];
-      const total = client
+      const { data, count, error } = await client
         .from('admin_disputes_monitor_view')
-        .select('dispute_id', { count: 'exact', head: true })
-        .in('dispute_status', open);
-      const first = client
-        .from('admin_disputes_monitor_view')
-        .select('dispute_date')
+        .select('dispute_date', { count: 'exact' })
         .in('dispute_status', open)
         .order('dispute_date', { ascending: true, nullsFirst: false })
-        .limit(1);
-      const [counted, listed] = await Promise.all([total, first]);
-      return {
-        count: counted.count,
-        oldest: listed.data?.[0]?.dispute_date ?? null,
-        error: counted.error ?? listed.error,
-      };
+        .limit(1)
+        .abortSignal(signal);
+      return { count, oldest: data?.[0]?.dispute_date ?? null, error };
     },
   };
 }

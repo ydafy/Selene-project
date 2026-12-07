@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import {
+  AuthUnavailableError,
   createAdminAttentionCountsHandler,
   createSupabaseAdminAttentionCountsPorts,
   PAYOUT_PAGE_CAP,
@@ -128,7 +129,7 @@ const VIEWS = {
 
 function harness(
   overrides: {
-    userId?: string | null;
+    userId?: string | null | Error;
     admin?: boolean | Error;
     lists?: Record<string, RpcResult | Error | Promise<RpcResult>>;
     payout?: (call: PayoutCall) => RpcResult | Error | Promise<RpcResult>;
@@ -152,29 +153,37 @@ function harness(
   const sourceCalls: string[] = [];
   const payoutCalls: PayoutCall[] = [];
   const viewTokens: string[] = [];
+  const authTokens: string[] = [];
+  const signals: Record<string, AbortSignal> = {};
   const deps: AdminAttentionCountsDeps = {
-    getUserId: async () =>
-      overrides.userId === undefined ? ADMIN : overrides.userId,
+    getUserId: async (accessToken) => {
+      authTokens.push(accessToken);
+      if (overrides.userId instanceof Error) throw overrides.userId;
+      return overrides.userId === undefined ? ADMIN : overrides.userId;
+    },
     isAdmin: async () => {
       if (overrides.admin instanceof Error) throw overrides.admin;
       return overrides.admin ?? true;
     },
-    listRows: async (name) => {
+    listRows: async (name, signal) => {
       sourceCalls.push(name);
+      signals[name] = signal;
       const result = await { ...LISTS, ...overrides.lists }[name];
       if (result instanceof Error) throw result;
       return result;
     },
-    payoutQueue: async (bucket, page, scope) => {
+    payoutQueue: async (bucket, page, scope, signal) => {
       sourceCalls.push(`payout:${bucket}`);
+      signals[`payout:${bucket}`] = signal;
       const call = { bucket, page, scope };
       payoutCalls.push(call);
       const result = await (overrides.payout ?? defaultPayout)(call);
       if (result instanceof Error) throw result;
       return result;
     },
-    readView: async (accessToken, view) => {
+    readView: async (accessToken, view, signal) => {
       sourceCalls.push(`view:${view}`);
+      signals[`view:${view}`] = signal;
       viewTokens.push(accessToken);
       const result = { ...VIEWS, ...overrides.views }[view];
       if (result instanceof Error) throw result;
@@ -198,6 +207,8 @@ function harness(
     sourceCalls,
     payoutCalls,
     viewTokens,
+    authTokens,
+    signals,
   };
 }
 
@@ -483,6 +494,50 @@ describe('get-admin-attention-counts handler', () => {
     expect(h.sourceCalls).toEqual([]);
   });
 
+  it('accepts the Bearer scheme in any case and passes the token bytes unchanged', async () => {
+    for (const scheme of ['bearer', 'BEARER', 'bEaReR']) {
+      const h = harness();
+      const res = await h.handler(
+        new Request('http://localhost/get-admin-attention-counts', {
+          headers: { Authorization: `${scheme} AbC.dEf-Gh_i` },
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(h.authTokens).toEqual(['AbC.dEf-Gh_i']);
+      expect(h.viewTokens).toEqual(['AbC.dEf-Gh_i', 'AbC.dEf-Gh_i']);
+    }
+  });
+
+  it('refuses an empty bearer value with 401 AUTH_REQUIRED before any source', async () => {
+    for (const header of ['Bearer', 'Bearer    ', 'bearer ']) {
+      const h = harness();
+      const res = await h.handler(
+        new Request('http://localhost/get-admin-attention-counts', {
+          headers: { Authorization: header },
+        }),
+      );
+      expect(res.status).toBe(401);
+      expect(await res.json()).toEqual({ error: 'AUTH_REQUIRED' });
+      expect(h.authTokens).toEqual([]);
+      expect(h.sourceCalls).toEqual([]);
+    }
+  });
+
+  it('answers 503 TEMPORARILY_UNAVAILABLE, not 401, when the auth server cannot check the token', async () => {
+    const h = harness({ userId: new AuthUnavailableError() });
+    const res = await h.handler(request());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'TEMPORARILY_UNAVAILABLE' });
+    expect(h.sourceCalls).toEqual([]);
+    expect(
+      h.logs.some(
+        (l) =>
+          l.level === 'ERROR' &&
+          l.msg === 'Admin attention counts could not check the token',
+      ),
+    ).toBe(true);
+  });
+
   it('fails the ready queue when the selection is not complete instead of understating it', async () => {
     const h = harness({
       payout: (call) =>
@@ -531,6 +586,12 @@ describe('get-admin-attention-counts handler', () => {
       h.logs.find((l) => l.level === 'ERROR' && l.data?.queue === 'refunds')
         ?.data?.error,
     ).toBe('SOURCE_TIMEOUT');
+    // The in-flight request is cancelled; the sources that finished keep a live signal.
+    expect(h.signals.fn_list_shipment_refund_problems?.aborted).toBe(true);
+    expect(h.signals.fn_list_shipment_late_carrier_activity?.aborted).toBe(
+      false,
+    );
+    expect(h.signals['view:verify']?.aborted).toBe(false);
   });
 
   it('stops reading payout pages once the source deadline passes', async () => {
@@ -575,6 +636,11 @@ function fakeClients(
   profile = { role: 'admin', status: 'active' },
   // The result of each caller view query, by call order; the default answers every one.
   viewResults: Record<string, unknown>[] = [],
+  // What `auth.getUser` answers; the default resolves the admin.
+  authResult: { data: { user: { id: string } | null }; error: unknown } = {
+    data: { user: { id: ADMIN } },
+    error: null,
+  },
 ) {
   const service: unknown[][] = [];
   const caller: unknown[][] = [];
@@ -582,7 +648,14 @@ function fakeClients(
     const chain: Record<string, unknown> = {
       then: (resolve: (value: unknown) => unknown) => resolve(result),
     };
-    for (const method of ['select', 'eq', 'in', 'order', 'limit'])
+    for (const method of [
+      'select',
+      'eq',
+      'in',
+      'order',
+      'limit',
+      'abortSignal',
+    ])
       chain[method] = (...args: unknown[]) => {
         log.push([method, ...args]);
         return chain;
@@ -597,16 +670,16 @@ function fakeClients(
     auth: {
       getUser: async (token: string) => {
         service.push(['auth.getUser', token]);
-        return { data: { user: { id: ADMIN } }, error: null };
+        return authResult;
       },
     },
     from: (table: string) => {
       service.push(['from', table]);
       return query(service, {});
     },
-    rpc: async (name: string, args?: unknown) => {
+    rpc: (name: string, args?: unknown) => {
       service.push(['rpc', name, args]);
-      return { data: [], error: null };
+      return query(service, { data: [], error: null });
     },
   };
   const tokens: string[] = [];
@@ -649,28 +722,61 @@ describe('get-admin-attention-counts Supabase ports', () => {
     expect(await suspended.ports.isAdmin(ADMIN)).toBe(false);
   });
 
-  it('calls the service-only functions with server credentials and the SQL argument names', async () => {
+  it('answers null for an invalid token and throws AuthUnavailableError when the auth server fails', async () => {
+    for (const status of [400, 401, 403, 404, 422]) {
+      const c = fakeClients(undefined, [], {
+        data: { user: null },
+        error: { status, message: 'invalid JWT' },
+      });
+      expect(await c.ports.getUserId('jwt')).toBeNull();
+    }
+    const noUser = fakeClients(undefined, [], {
+      data: { user: null },
+      error: null,
+    });
+    expect(await noUser.ports.getUserId('jwt')).toBeNull();
+
+    // AuthRetryableFetchError carries 0 or a 5xx; a rate limit or a missing status is no verdict.
+    for (const error of [
+      { status: 503, name: 'AuthRetryableFetchError', message: 'down' },
+      { status: 500, message: 'boom' },
+      { status: 0, message: 'fetch failed' },
+      { status: 429, message: 'rate limited' },
+      { message: 'no status' },
+    ]) {
+      const c = fakeClients(undefined, [], { data: { user: null }, error });
+      await expect(c.ports.getUserId('jwt')).rejects.toBeInstanceOf(
+        AuthUnavailableError,
+      );
+    }
+  });
+
+  it('calls the service-only functions with server credentials, the SQL argument names and the source signal', async () => {
     const c = fakeClients();
-    await c.ports.listRows('fn_list_shipment_refund_problems');
-    await c.ports.payoutQueue('ready', 0, 'selection');
+    const signal = new AbortController().signal;
+    await c.ports.listRows('fn_list_shipment_refund_problems', signal);
+    await c.ports.payoutQueue('ready', 0, 'selection', signal);
     expect(c.service).toEqual([
       ['rpc', 'fn_list_shipment_refund_problems', undefined],
+      ['abortSignal', signal],
       [
         'rpc',
         'fn_get_admin_payout_queue',
         { p_search: '', p_bucket: 'ready', p_page: 0, p_scope: 'selection' },
       ],
+      ['abortSignal', signal],
     ]);
   });
 
-  it('reads the admin views with the caller session: a head count and the oldest row', async () => {
+  it('reads each admin view with the caller session in one counted, ordered limit-1 query', async () => {
     const c = fakeClients();
-    expect(await c.ports.readView('jwt', 'verify')).toEqual({
+    const signal = new AbortController().signal;
+    expect(await c.ports.readView('jwt', 'verify', signal)).toEqual({
       count: 7,
       oldest: 'a',
       error: null,
     });
-    expect(await c.ports.readView('jwt', 'disputes')).toEqual({
+    expect(await c.ports.readView('jwt', 'disputes', signal)).toEqual({
       count: 7,
       oldest: 'b',
       error: null,
@@ -679,48 +785,58 @@ describe('get-admin-attention-counts Supabase ports', () => {
     const open = ['open', 'under_review', 'waiting_return'];
     expect(c.caller).toEqual([
       ['from', 'admin_product_queue_view'],
-      ['select', 'verification_id', { count: 'exact', head: true }],
-      ['from', 'admin_product_queue_view'],
-      ['select', 'submitted_at'],
+      ['select', 'submitted_at', { count: 'exact' }],
       ['order', 'submitted_at', { ascending: true }],
       ['limit', 1],
+      ['abortSignal', signal],
       ['from', 'admin_disputes_monitor_view'],
-      ['select', 'dispute_id', { count: 'exact', head: true }],
-      ['in', 'dispute_status', open],
-      ['from', 'admin_disputes_monitor_view'],
-      ['select', 'dispute_date'],
+      ['select', 'dispute_date', { count: 'exact' }],
       ['in', 'dispute_status', open],
       ['order', 'dispute_date', { ascending: true, nullsFirst: false }],
       ['limit', 1],
+      ['abortSignal', signal],
     ]);
   });
 
-  it('fails only the queue whose ordered limit-1 view read errors', async () => {
-    const ok = { data: null, count: 3, error: null };
-    // Calls: disputes head count, disputes oldest row (fails), then verify's two reads.
+  it('answers zero and no oldest for an empty view from the same query', async () => {
     const c = fakeClients(undefined, [
-      ok,
-      { data: null, count: null, error: { message: 'oldest read failed' } },
-      ok,
-      { data: [{ submitted_at: '2026-11-25T00:00:00Z' }], error: null },
+      { data: [], count: 0, error: null },
+      { data: [], count: 0, error: null },
     ]);
-    expect(await c.ports.readView('jwt', 'disputes')).toEqual({
-      count: 3,
+    const signal = new AbortController().signal;
+    expect(await c.ports.readView('jwt', 'verify', signal)).toEqual({
+      count: 0,
       oldest: null,
-      error: { message: 'oldest read failed' },
+      error: null,
+    });
+    expect(await c.ports.readView('jwt', 'disputes', signal)).toEqual({
+      count: 0,
+      oldest: null,
+      error: null,
+    });
+  });
+
+  it('fails only the queue whose view read errors', async () => {
+    const signal = new AbortController().signal;
+    const c = fakeClients(undefined, [
+      { data: null, count: null, error: { message: 'view read failed' } },
+    ]);
+    expect(await c.ports.readView('jwt', 'disputes', signal)).toEqual({
+      count: null,
+      oldest: null,
+      error: { message: 'view read failed' },
     });
 
     const failing = fakeClients(undefined, [
-      ok,
-      { data: null, count: null, error: { message: 'oldest read failed' } },
+      { data: null, count: null, error: { message: 'view read failed' } },
     ]);
     const h = harness();
     const handler = createAdminAttentionCountsHandler({
       ...h.deps,
-      readView: (token, view) =>
+      readView: (token, view, signal) =>
         view === 'verify'
-          ? h.deps.readView(token, view)
-          : failing.ports.readView(token, view),
+          ? h.deps.readView(token, view, signal)
+          : failing.ports.readView(token, view, signal),
     });
     const queues = byKey(await queuesOf(await handler(request())));
     expect(queues.disputes).toEqual({
