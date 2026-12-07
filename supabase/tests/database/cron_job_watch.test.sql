@@ -272,11 +272,13 @@ select is(
      '[{"jobname": "w_new", "jobid": 3, "reason": "failed"}, {"jobname": "w_x", "jobid": 0, "reason": null}]',
      '[{"jobname": "w_new", "jobid": 3, "reason": "failed"}, {"jobname": "w_x", "jobid": -4, "reason": null}]',
      '[{"jobname": "w_new", "jobid": 3, "reason": "failed"}, {"jobname": "w_x", "jobid": 1.5, "reason": null}]',
-     '[{"jobname": "w_new", "jobid": 3, "reason": "failed"}, {"jobname": "w_x", "jobid": 9223372036854775808, "reason": null}]'
+     '[{"jobname": "w_new", "jobid": 3, "reason": "failed"}, {"jobname": "w_x", "jobid": 9223372036854775808, "reason": null}]',
+     '[{"jobname": "w_new", "jobid": 3, "reason": "failed"}, {"jobname": "w_x", "jobid": true, "reason": null}]'
    ]) with ordinality u(j, o)),
   '22023 unchanged, 22023 unchanged, 22023 unchanged, 22023 unchanged, 22023 unchanged, '
     || '22023 unchanged, 22023 unchanged, 22023 unchanged, 22023 unchanged, 22023 unchanged, '
-    || '22023 unchanged, 22023 unchanged, 22023 unchanged, 22023 unchanged, 22023 unchanged, 22023 unchanged',
+    || '22023 unchanged, 22023 unchanged, 22023 unchanged, 22023 unchanged, 22023 unchanged, 22023 unchanged, '
+    || '22023 unchanged',
   'each invalid input raises 22023 and leaves the table unchanged');
 select is(pg_temp.stored('w_new'), '-', 'a rejected call stores no row for a valid job listed before the error');
 

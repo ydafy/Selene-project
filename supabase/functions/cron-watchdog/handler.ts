@@ -27,9 +27,14 @@ export interface OpsFailureRow {
 /** A lasting unhealthy reason; the only ones the report state tracks (#620). */
 export type CronLastingReason = Exclude<CronUnhealthyReason, 'http-failed'>;
 
-/** One active job as `fn_cron_watch_sync` takes it: its lasting condition, ignoring HTTP failures; null when it has none. */
+/**
+ * One active job as `fn_cron_watch_sync` takes it: its pg_cron jobid (a changed
+ * one restarts the job's state, #852) and its lasting condition, ignoring HTTP
+ * failures; null when it has none.
+ */
 export interface CronWatchJob {
   jobname: string;
+  jobid: number;
   reason: CronLastingReason | null;
 }
 
@@ -282,18 +287,19 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
     const lasting = unhealthy.filter((job) => job.reason !== 'http-failed');
     // From each row, not from `unhealthy`: a recent HTTP failure hides a
     // lasting condition there, and must not read as a recovery.
-    const lastingByName = new Map(
-      rows
-        .filter((row) => row.active)
-        .map((row) => [row.jobname, lastingCondition(row, now)]),
+    // Only names held by one active job are synced, so each maps to one row.
+    const activeByName = new Map(
+      rows.filter((row) => row.active).map((row) => [row.jobname, row]),
     );
     const watchJobs: CronWatchJob[] = [...counts.keys()]
       .filter((name) => counts.get(name) === 1)
       .sort()
-      .map((jobname) => ({
-        jobname,
-        reason: lastingByName.get(jobname) ?? null,
-      }));
+      .flatMap((jobname) => {
+        const row = activeByName.get(jobname);
+        return row
+          ? [{ jobname, jobid: row.jobid, reason: lastingCondition(row, now) }]
+          : [];
+      });
 
     let actions: CronWatchAction[];
     try {

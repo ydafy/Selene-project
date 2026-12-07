@@ -12,6 +12,7 @@ const minutesAgo = (minutes: number): string =>
 
 const row = (overrides: Partial<CronHealthRow> = {}): CronHealthRow => ({
   jobname: 'job',
+  jobid: 1,
   schedule: '*/5 * * * *',
   active: true,
   last_start: minutesAgo(1),

@@ -27,6 +27,7 @@ tests {
       expect(Object.keys(row).sort()).to.eql([
         "active",
         "first_seen_at",
+        "jobid",
         "jobname",
         "last_http_error",
         "last_http_failed_at",
@@ -42,6 +43,7 @@ tests {
 docs {
   BL33: what cron-watchdog reads. The local stack may have no pg_cron jobs, so the list may
   be empty; every row exposes only jobname, schedule, active, last_start, last_status, the
-  newest HTTP status and failure (pg_net) and first_seen_at (#620, NULL until cron-watchdog
-  saw the job), never the command, which holds Vault lookups.
+  newest HTTP status and failure (pg_net), first_seen_at (#620, NULL until cron-watchdog
+  saw the job with this jobid) and the pg_cron jobid (#852), never the command, which holds
+  Vault lookups.
 }

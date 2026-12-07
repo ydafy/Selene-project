@@ -5,6 +5,8 @@
 
 export interface CronHealthRow {
   jobname: string;
+  /** pg_cron jobid; a job recreated under the same name gets a new one (#852). */
+  jobid: number;
   schedule: string;
   active: boolean;
   last_start: string | null;
@@ -15,7 +17,8 @@ export interface CronHealthRow {
   last_http_error: string | null;
   /**
    * When the watchdog first saw the job (`internal.cron_job_watch`), or null
-   * when it never did. Starts the grace of a job that never ran (#620).
+   * when it never did or saw an earlier job with the same name (another
+   * jobid, #852). Starts the grace of a job that never ran (#620).
    */
   first_seen_at: string | null;
 }

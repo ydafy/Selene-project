@@ -14,8 +14,9 @@ import type { CronHealthRow } from './health';
 const NOW = new Date('2026-10-21T12:00:00.000Z');
 const SECRET = 'expected-secret';
 
-const healthyRow = (jobname: string): CronHealthRow => ({
+const healthyRow = (jobname: string, jobid = 1): CronHealthRow => ({
   jobname,
+  jobid,
   schedule: '*/5 * * * *',
   active: true,
   last_start: new Date(NOW.getTime() - 60_000).toISOString(),
@@ -49,22 +50,38 @@ interface CronWatchOptions {
   delivered?: boolean | boolean[];
   markResult?: { data: number | null; error: { message: string } | null };
   markThrows?: boolean;
+  /**
+   * fetchCronHealth fills first_seen_at from the fake state, like the join in
+   * fn_cron_health: only for a stored row with the same jobid (#852).
+   */
+  joinHealth?: boolean;
 }
 
 /**
  * In-memory fake of internal.cron_job_watch with the contract of
  * fn_cron_watch_sync and fn_cron_watch_mark_reported (no 24 h reminder: the
- * clock does not move in these tests; pgTAP covers it).
+ * clock does not move in these tests; pgTAP covers it). A changed jobid
+ * restarts the row (#852): first_seen_at = now, nothing reported, no 'clear'.
  */
 function fakeCronWatch() {
   const state = new Map<string, string | null>();
+  const jobids = new Map<string, number>();
+  const firstSeen = new Map<string, string>();
   const sync = (jobs: CronWatchJob[]): CronWatchAction[] => {
     const listed = new Set(jobs.map((job) => job.jobname));
     for (const jobname of [...state.keys()])
-      if (!listed.has(jobname)) state.delete(jobname);
+      if (!listed.has(jobname)) {
+        state.delete(jobname);
+        jobids.delete(jobname);
+        firstSeen.delete(jobname);
+      }
     const actions: CronWatchAction[] = [];
-    for (const { jobname, reason } of jobs) {
-      if (!state.has(jobname)) state.set(jobname, null);
+    for (const { jobname, jobid, reason } of jobs) {
+      if (!state.has(jobname) || jobids.get(jobname) !== jobid) {
+        state.set(jobname, null);
+        jobids.set(jobname, jobid);
+        firstSeen.set(jobname, NOW.toISOString());
+      }
       const reported = state.get(jobname) ?? null;
       if (reason !== null && reported !== reason)
         actions.push({ jobname, action: 'report', reason });
@@ -84,7 +101,15 @@ function fakeCronWatch() {
     }
     return updated;
   };
-  return { state, sync, mark };
+  const join = (rows: CronHealthRow[]): CronHealthRow[] =>
+    rows.map((row) => ({
+      ...row,
+      first_seen_at:
+        jobids.get(row.jobname) === row.jobid
+          ? (firstSeen.get(row.jobname) ?? null)
+          : null,
+    }));
+  return { state, firstSeen, sync, mark, join };
 }
 
 function setup(
@@ -119,7 +144,9 @@ function setup(
     now: () => NOW,
     fetchCronHealth: async () => {
       rpcCalls += 1;
-      return health;
+      return watch.joinHealth && health.data
+        ? { data: fake.join(health.data), error: null }
+        : health;
     },
     reportMessage: async (message, options) => {
       messages.push({ message, ...options });
@@ -173,6 +200,7 @@ function setup(
       health = { data: rows, error: null };
     },
     watchState: fake.state,
+    watchFirstSeen: fake.firstSeen,
     syncCalls,
     markCalls,
     cronReportBatches,
@@ -744,11 +772,66 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
 
     expect(ctx.syncCalls).toEqual([
       [
-        { jobname: 'a-ok', reason: null },
-        { jobname: 'b-fail', reason: 'failed' },
-        { jobname: 'd-weekly', reason: 'unsupported-schedule' },
+        { jobname: 'a-ok', jobid: 1, reason: null },
+        { jobname: 'b-fail', jobid: 1, reason: 'failed' },
+        { jobname: 'd-weekly', jobid: 1, reason: 'unsupported-schedule' },
       ],
     ]);
+  });
+
+  it('sends each job with its pg_cron jobid', async () => {
+    const ctx = setup({
+      data: [healthyRow('b-job', 42), healthyRow('a-job', 7)],
+      error: null,
+    });
+    await ctx.handler(authorized());
+
+    expect(ctx.syncCalls).toEqual([
+      [
+        { jobname: 'a-job', jobid: 7, reason: null },
+        { jobname: 'b-job', jobid: 42, reason: null },
+      ],
+    ]);
+  });
+
+  it('does not report a job recreated under the same name (new jobid) as overdue on its first run (#852)', async () => {
+    const neverRan = (jobid: number): CronHealthRow => ({
+      ...healthyRow('purge', jobid),
+      schedule: '0 3 * * *',
+      last_start: null,
+      last_status: null,
+    });
+    const ctx = setup(
+      { data: [neverRan(1)], error: null },
+      SECRET,
+      {},
+      {
+        joinHealth: true,
+      },
+    );
+
+    // The watchdog sees jobid 1, which never runs: overdue after its grace.
+    await ctx.handler(authorized());
+    ctx.watchFirstSeen.set('purge', minutesAgo(3 * 24 * 60));
+    const late = await ctx.handler(authorized());
+    expect((await late.json()).unhealthy).toEqual([
+      { jobname: 'purge', reason: 'overdue' },
+    ]);
+    expect(ctx.messages.map((m) => m.message)).toEqual(['cron purge overdue']);
+    expect(ctx.markCalls).toEqual([[{ jobname: 'purge', reason: 'overdue' }]]);
+
+    // Unscheduled and scheduled again: jobid 2, no run history.
+    ctx.setHealth([neverRan(2)]);
+    const recreated = await ctx.handler(authorized());
+
+    expect((await recreated.json()).unhealthy).toEqual([]);
+    expect(ctx.syncCalls.at(-1)).toEqual([
+      { jobname: 'purge', jobid: 2, reason: null },
+    ]);
+    expect(ctx.messages.map((m) => m.message)).toEqual(['cron purge overdue']);
+    expect(ctx.infos).toEqual([]);
+    expect(ctx.watchState.get('purge')).toBeNull();
+    expect(ctx.watchFirstSeen.get('purge')).toBe(NOW.toISOString());
   });
 
   it('reports a lasting condition once, marks it after delivery, and stays silent on the next run', async () => {
@@ -820,8 +903,8 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     };
     expect(ctx.messages).toEqual([expected, expected]);
     expect(ctx.syncCalls).toEqual([
-      [{ jobname: 'push', reason: null }],
-      [{ jobname: 'push', reason: null }],
+      [{ jobname: 'push', jobid: 1, reason: null }],
+      [{ jobname: 'push', jobid: 1, reason: null }],
     ]);
     expect(ctx.cronReportBatches).toEqual([]);
     expect(ctx.markCalls).toEqual([]);
@@ -835,7 +918,7 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     await ctx.handler(authorized());
 
     expect(ctx.syncCalls).toEqual([
-      [{ jobname: 'weekly', reason: 'unsupported-schedule' }],
+      [{ jobname: 'weekly', jobid: 1, reason: 'unsupported-schedule' }],
     ]);
     expect(ctx.infos).toEqual([]);
   });
@@ -848,7 +931,9 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     const response = await ctx.handler(authorized());
 
     expect(response.status).toBe(200);
-    expect(ctx.syncCalls).toEqual([[{ jobname: 'solo', reason: 'failed' }]]);
+    expect(ctx.syncCalls).toEqual([
+      [{ jobname: 'solo', jobid: 1, reason: 'failed' }],
+    ]);
     expect(ctx.messages).toEqual([
       {
         message:
