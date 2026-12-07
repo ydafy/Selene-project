@@ -9,6 +9,8 @@ const RPC_MESSAGES: Record<string, string> = {
   PRODUCT_IN_MONEY_FLOW:
     'Este producto está en un pedido, una disputa o ya se vendió; no se puede ocultar.',
   REASON_TOO_SHORT: 'Escribe un motivo de al menos 5 caracteres.',
+  SELLER_ACCOUNT_NOT_ACTIVE:
+    'La cuenta del vendedor está suspendida o cerrada. Si está suspendida, reactívala en Usuarios y vuelve a restaurar; si está cerrada o baneada, el producto no se puede restaurar.',
   UNAUTHORIZED_ADMIN_ONLY: SIGN_IN_AGAIN,
   UNAUTHORIZED_NO_SESSION: SIGN_IN_AGAIN,
 };

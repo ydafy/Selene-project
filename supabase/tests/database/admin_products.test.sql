@@ -5,7 +5,7 @@
 -- through RLS (S7). Runs against the local database only: `supabase start`,
 -- then `bun run test:db`.
 begin;
-select plan(49);
+select plan(57);
 
 -- products.category references category_configurations; this file does not
 -- depend on the seed's rows.
@@ -57,7 +57,9 @@ from (values
   ('e8660000-0000-4000-8000-000000000001'::uuid, 'products_admin@test.local', 'products_admin'),
   ('e8660000-0000-4000-8000-000000000002'::uuid, 'products_seller@test.local', 'products_seller'),
   ('e8660000-0000-4000-8000-000000000003'::uuid, 'products_other@test.local', 'products_other'),
-  ('e8660000-0000-4000-8000-000000000004'::uuid, 'products_reader@test.local', 'products_reader')
+  ('e8660000-0000-4000-8000-000000000004'::uuid, 'products_reader@test.local', 'products_reader'),
+  ('e8660000-0000-4000-8000-000000000005'::uuid, 'products_suspended@test.local', 'products_suspended'),
+  ('e8660000-0000-4000-8000-000000000006'::uuid, 'products_closed@test.local', 'products_closed')
 ) as u(id, email, username);
 update public.profiles_private set role = 'admin'
 where id = 'e8660000-0000-4000-8000-000000000001';
@@ -209,6 +211,54 @@ select lives_ok(
     quote_literal(current_setting('test.a1_hide_audit')), 'NULL'),
   'control: the same insert without the hide link is accepted');
 reset role;
+
+-- #880: restore refuses listings of sellers who are not active --------------------
+-- c1 of seller 05 and c2 of seller 06, both hidden by an admin while active.
+select pg_temp.make_listing('e8660000-0000-4000-8000-0000000000c1', 'e8660000-0000-4000-8000-000000000005', 'verified');
+select pg_temp.make_listing('e8660000-0000-4000-8000-0000000000c2', 'e8660000-0000-4000-8000-000000000006', 'verified');
+select pg_temp.as_user('e8660000-0000-4000-8000-000000000001');
+set local role authenticated;
+select is(
+  public.fn_admin_soft_delete_product('e8660000-0000-4000-8000-0000000000c1', 'Fotos borrosas')
+    and public.fn_admin_soft_delete_product('e8660000-0000-4000-8000-0000000000c2', 'Fotos borrosas'),
+  true, 'an admin hides c1 and c2 while their sellers are active');
+reset role;
+-- Seller 05 is suspended; seller 06 closed their account (closure leaves it banned).
+update public.profiles_private set status = 'suspended' where id = 'e8660000-0000-4000-8000-000000000005';
+update public.profiles_private set status = 'banned' where id = 'e8660000-0000-4000-8000-000000000006';
+select pg_temp.as_user('e8660000-0000-4000-8000-000000000001');
+set local role authenticated;
+select throws_ok(
+  $$select public.fn_admin_restore_product('e8660000-0000-4000-8000-0000000000c1')$$,
+  'P0001', 'SELLER_ACCOUNT_NOT_ACTIVE', 'restore refuses a listing of a suspended seller');
+select throws_ok(
+  $$select public.fn_admin_restore_product('e8660000-0000-4000-8000-0000000000c2')$$,
+  'P0001', 'SELLER_ACCOUNT_NOT_ACTIVE', 'restore refuses a listing of a banned or closed seller');
+reset role;
+select is(
+  pg_temp.listing('e8660000-0000-4000-8000-0000000000c1') || ' '
+    || pg_temp.listing('e8660000-0000-4000-8000-0000000000c2'),
+  'hidden:true hidden:true', 'the refused listings stay hidden');
+select is(
+  pg_temp.audits('e8660000-0000-4000-8000-0000000000c1')
+    + pg_temp.audits('e8660000-0000-4000-8000-0000000000c2'),
+  2::bigint, 'the refused restores wrote no audit row');
+-- Once the suspension is lifted, the admin can restore.
+update public.profiles_private set status = 'active' where id = 'e8660000-0000-4000-8000-000000000005';
+select pg_temp.as_user('e8660000-0000-4000-8000-000000000001');
+set local role authenticated;
+select is(
+  public.fn_admin_restore_product('e8660000-0000-4000-8000-0000000000c1'),
+  true, 'after the suspension is lifted, restore works');
+reset role;
+select is(pg_temp.listing('e8660000-0000-4000-8000-0000000000c1'), 'verified:false',
+  'the listing is back to its previous status');
+-- One session cannot race a suspension; pin that restore locks the seller's
+-- account row (FOR SHARE) before the listing, as a suspension does.
+select ok(
+  pg_get_functiondef('public.fn_admin_restore_product(uuid)'::regprocedure)
+    ~ 'FROM public\.profiles_private\s+WHERE id = v_seller_id\s+FOR SHARE;.*FROM public\.products\s+WHERE id = p_product_id\s+FOR UPDATE;',
+  'restore locks the seller account row before the listing');
 
 -- S3: listings in a money flow cannot be hidden -------------------------------------
 select pg_temp.as_user('e8660000-0000-4000-8000-000000000001');
