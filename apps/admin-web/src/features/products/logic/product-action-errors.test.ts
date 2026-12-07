@@ -20,6 +20,14 @@ describe('productActionErrorMessage', () => {
     );
   });
 
+  it('explains that the seller account must be active to restore', () => {
+    expect(
+      productActionErrorMessage(rpcError('SELLER_ACCOUNT_NOT_ACTIVE')),
+    ).toBe(
+      'La cuenta del vendedor está suspendida o cerrada. Si está suspendida, reactívala en Usuarios y vuelve a restaurar; si está cerrada o baneada, el producto no se puede restaurar.',
+    );
+  });
+
   it('asks to sign in again when the session is not an admin', () => {
     for (const code of ['UNAUTHORIZED_ADMIN_ONLY', 'UNAUTHORIZED_NO_SESSION']) {
       expect(productActionErrorMessage(rpcError(code))).toBe(
