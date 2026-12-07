@@ -146,7 +146,7 @@ export const COPY = {
   feedError: 'No pudimos cargar la actividad.',
   feedRetry: 'Intentar de nuevo',
   feedEmpty: 'Todavía no hay actividad registrada.',
-  feedFallbackAdmin: 'Sistema/Admin',
+  feedFallbackAdmin: 'Sistema',
   today: 'Hoy',
   yesterday: 'Ayer',
 } as const;

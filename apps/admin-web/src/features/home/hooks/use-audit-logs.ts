@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/shared/lib/supabase';
+import { HIDDEN_AUDIT_ACTIONS } from '../components/audit-actions';
 
 export const useAuditLogs = () => {
   return useQuery({
@@ -13,6 +14,8 @@ export const useAuditLogs = () => {
           admin:profiles(username, avatar_url)
         `,
         )
+        // Filter before the limit so hidden rows never take a place in the feed.
+        .not('action_type', 'in', `(${HIDDEN_AUDIT_ACTIONS.join(',')})`)
         .order('created_at', { ascending: false })
         .limit(20);
 

@@ -354,10 +354,10 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       expect(page).toMatch(
         /Hoy M memo_selene aprobó la publicación RTX 3070 de @carlos_pc hace 12 minutos/,
       );
-      expect(page).toMatch(
-        /Ayer K karla_selene actualizó el estado de la cuenta de ayer, 19:05/,
+      expect(page).toContain(
+        'Ayer K karla_selene cambió el estado de una cuenta ayer, 19:05',
       );
-      expect(page).toContain('S Sistema/Admin rechazó el producto ayer, 18:00');
+      expect(page).toContain('S Sistema rechazó la publicación ayer, 18:00');
       expect(html).toContain('<time');
     });
 
