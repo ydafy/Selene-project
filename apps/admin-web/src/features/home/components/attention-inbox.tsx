@@ -24,6 +24,13 @@ const AREA_ICONS: Record<AreaKey, LucideIcon> = {
 const PANEL =
   'min-w-0 rounded-2xl border border-white/5 bg-state-gray shadow-xl @min-[480px]/areas:rounded-3xl';
 
+/**
+ * A container is its own stacking context in some engines, so an explanation
+ * that opens past a panel's last row could sit under the next panel or the
+ * feed. The panel (and the panel group) holding an open one rises above them.
+ */
+const RAISE_WITH_OPEN_TIP = 'has-[[data-tip-open]]:z-30';
+
 function AreaPanelCard({
   panel,
   className,
@@ -39,10 +46,10 @@ function AreaPanelCard({
     <section
       aria-labelledby={headingId}
       aria-busy={panel.rows.some((row) => row.kind === 'loading')}
-      className={`@container ${PANEL} ${className}`}
+      className={`@container ${PANEL} ${RAISE_WITH_OPEN_TIP} ${className}`}
     >
       <header className="relative flex items-center justify-between gap-3 rounded-t-[inherit] border-b border-white/5 bg-white/5 px-4 py-4 @min-[340px]:px-5">
-        <div className="flex min-w-0 items-center gap-1.5">
+        <InfoTip name={`${COPY.areaInfo} ${area.title}`} text={area.about}>
           <h2
             id={headingId}
             className="flex items-center gap-2 text-lg leading-7 font-bold"
@@ -50,8 +57,7 @@ function AreaPanelCard({
             <Icon size={18} aria-hidden="true" className="text-blue-light" />
             {area.title}
           </h2>
-          <InfoTip name={`${COPY.areaInfo} ${area.title}`} text={area.about} />
-        </div>
+        </InfoTip>
         <p className="inline-flex shrink-0 items-center gap-1.5 text-[13px] whitespace-nowrap tabular-nums">
           {status === COPY.panelClear ? (
             <Check size={14} aria-hidden="true" className="text-forest" />
@@ -77,7 +83,7 @@ export function AttentionPanels({ panels }: { panels: AreaPanel[] }) {
   return (
     <section
       aria-labelledby="attention-lists"
-      className="@container/areas min-w-0"
+      className={`@container/areas min-w-0 ${RAISE_WITH_OPEN_TIP}`}
     >
       <h2 id="attention-lists" className="sr-only">
         {COPY.listsHeading}

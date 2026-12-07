@@ -111,17 +111,18 @@ export function AttentionRow({ row }: { row: InboxRow }) {
         className={`absolute inset-0 rounded-[inherit] ${LINK_FOCUS}`}
       />
       <div className="pointer-events-none grid min-h-[76px] grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-4 @min-[340px]:grid-cols-[minmax(0,1fr)_auto_16px] @min-[340px]:px-5">
-        <div className="relative min-w-0">
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-            <span
-              className={`text-[15px] leading-6 ${row.kind === 'zero' ? 'font-medium' : 'font-semibold'}`}
-            >
-              {queue.label}
-            </span>
             <InfoTip
               name={`${COPY.queueInfo} ${queue.label}`}
               text={queue.hint}
-            />
+            >
+              <span
+                className={`text-[15px] leading-6 ${row.kind === 'zero' ? 'font-medium' : 'font-semibold'}`}
+              >
+                {queue.label}
+              </span>
+            </InfoTip>
             {row.kind === 'count' && row.urgent ? <UrgentBadge /> : null}
           </div>
           <Meta row={row} />

@@ -64,6 +64,18 @@ describe('activity feed days', () => {
     expect(blocks.map((block) => block.initial)).toEqual(['M', 'D', 'M', 'S']);
   });
 
+  it('never groups an admin without id with an admin whose id equals that name', () => {
+    const blocks = groupByAdmin([
+      { id: 'a', admin_id: 'memo', admin: { username: 'Memo' } },
+      { id: 'b', admin_id: null, admin: { username: 'memo' } },
+    ]);
+    expect(blocks.map((block) => block.key)).toEqual(['id:memo', 'name:memo']);
+    expect(blocks.map((block) => block.items.map((item) => item.id))).toEqual([
+      ['a'],
+      ['b'],
+    ]);
+  });
+
   it('takes the first letter of the admin name for the avatar', () => {
     expect(initialOf('dani_selene')).toBe('D');
     expect(initialOf('_memo')).toBe('M');

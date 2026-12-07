@@ -488,6 +488,27 @@ test('an info button explains its queue or area on hover, focus and click, and n
   await expect(tip).toHaveCount(0);
   await expect(page).toHaveURL(/\/$/);
 
+  // A press anywhere outside closes a click-opened explanation: Safari and
+  // Firefox on macOS never focus the button, so no blur would close it. A
+  // dispatched click opens it the same way, without focus.
+  await info.dispatchEvent('click');
+  await expect(tip).toHaveText(hint);
+  await expect(info).not.toBeFocused();
+  await page.getByRole('heading', { name: 'Necesita atención' }).click();
+  await expect(tip).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+
+  // Opening one explanation closes any other: only one is open at a time.
+  await info.click();
+  await expect(tip).toHaveText(hint);
+  await lists(page)
+    .getByRole('button', { name: 'Qué es Disputas abiertas' })
+    .hover();
+  await expect(tip).toHaveCount(1);
+  await expect(tip).toContainText('Un comprador reportó un problema');
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+
   // The row itself still opens its screen.
   await rowLink(page, 'Pagos vencidos').click();
   await expect(page).toHaveURL(/\/payments\?tab=overdue$/);
@@ -662,6 +683,39 @@ test('at 390 px the panels stack and the feed moves below them', async ({
   );
   expect(overflow).toBeLessThanOrEqual(0);
   const tip = (await page.getByRole('tooltip').boundingBox())!;
-  expect(tip.x + tip.width).toBeLessThanOrEqual(390);
+  const envios = (await area(page, 'Envíos').boundingBox())!;
+  expect(tip.x).toBeGreaterThanOrEqual(envios.x);
+  expect(tip.x + tip.width).toBeLessThanOrEqual(envios.x + envios.width);
+  await page.keyboard.press('Escape');
+
+  // The explanation of Dinero's last row opens over the Confianza panel below
+  // it, and stays on top of it (and of the feed below the last panel).
+  for (const label of [
+    'Pagos listos para liberar',
+    'Paquetes que se movieron después de cancelar',
+  ]) {
+    await lists(page)
+      .getByRole('button', { name: `Qué es ${label}` })
+      .click();
+    const open = page.getByRole('tooltip');
+    await expect(open).toBeVisible();
+    await open.scrollIntoViewIfNeeded();
+    const onTop = await open.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const points = [
+        [box.left + box.width / 2, box.top + box.height / 2],
+        [box.left + 4, box.bottom - 4],
+        [box.right - 4, box.bottom - 4],
+      ];
+      return points.every(([x, y]) =>
+        element.contains(document.elementFromPoint(x, y)),
+      );
+    });
+    expect(onTop, label).toBe(true);
+    await page.keyboard.press('Escape');
+  }
+  // One column: Dinero is as wide as Envíos.
+  const dinero = (await area(page, 'Dinero').boundingBox())!;
+  expect(dinero.width).toBe(envios.width);
   expect(backend.unexpected).toEqual([]);
 });

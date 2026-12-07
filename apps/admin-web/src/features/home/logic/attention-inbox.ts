@@ -157,18 +157,20 @@ export function buildPanels(
   let leadTaken = false;
   const panels = AREAS.map((area) => ({
     area,
-    rows: area.queues.map((key): InboxRow => {
-      const queue = QUEUE_BY_KEY.get(key)!;
-      if (status === 'loading' || (status === 'ready' && !queues))
-        return { kind: 'loading', queue };
-      if (status === 'error') return { kind: 'error', queue, reason: null };
-      const row = readRow(queue, byKey.get(key), now);
-      if (row.kind === 'count' && !leadTaken) {
-        leadTaken = true;
-        return { ...row, lead: true };
-      }
-      return row;
-    }),
+    // Every area key is a queue (attention-inbox.test.ts pins it).
+    rows: area.queues
+      .flatMap((key) => QUEUE_BY_KEY.get(key) ?? [])
+      .map((queue): InboxRow => {
+        if (status === 'loading') return { kind: 'loading', queue };
+        if (status === 'error') return { kind: 'error', queue, reason: null };
+        // A ready answer without queues reads every slot as a failed source.
+        const row = readRow(queue, byKey.get(queue.key), now);
+        if (row.kind === 'count' && !leadTaken) {
+          leadTaken = true;
+          return { ...row, lead: true };
+        }
+        return row;
+      }),
   }));
   const allClear =
     status === 'ready' &&

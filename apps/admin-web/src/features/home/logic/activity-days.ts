@@ -70,7 +70,9 @@ export function groupByAdmin<T extends AdminEntry>(
     [];
   for (const entry of entries) {
     const name = entry.admin?.username || COPY.feedFallbackAdmin;
-    const who = entry.admin_id ?? name;
+    // Prefixed so an admin without id never joins one whose id is that name.
+    const who =
+      entry.admin_id === null ? `name:${name}` : `id:${entry.admin_id}`;
     const last = blocks.at(-1);
     if (last?.key === who) last.items.push(entry);
     else

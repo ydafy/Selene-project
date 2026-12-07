@@ -252,6 +252,11 @@ describe('buildPanels', () => {
     expect(buildPanels('error', null, NOW).allClear).toBe(false);
   });
 
+  it('reads every slot as a failed source when a ready answer has no queues, never as loading or 0', () => {
+    const rows = allRows(buildPanels('ready', null, NOW).panels);
+    expect(rows.map((row) => row.kind)).toEqual(Array(9).fill('error'));
+  });
+
   it('is all clear only when every queue reads 0', () => {
     expect(buildPanels('ready', zeros(), NOW).allClear).toBe(true);
     expect(
@@ -395,6 +400,24 @@ describe('copy helpers', () => {
     expect(rowLabel(buildPanels('loading', null, NOW).panels[0].rows[0])).toBe(
       'Reembolsos con problema: cargando. Abrir en Pagos › Necesita atención › Reembolsos',
     );
+  });
+
+  it('puts every queue in exactly one area, and every area key is a queue', () => {
+    const queueKeys = new Set(QUEUES.map((queue) => queue.key));
+    for (const area of AREAS)
+      for (const key of area.queues)
+        expect({ area: area.key, key, known: queueKeys.has(key) }).toEqual({
+          area: area.key,
+          key,
+          known: true,
+        });
+    for (const queue of QUEUES)
+      expect({
+        queue: queue.key,
+        areas: AREAS.filter((area) => area.queues.includes(queue.key)).map(
+          (area) => area.key,
+        ).length,
+      }).toEqual({ queue: queue.key, areas: 1 });
   });
 
   it('names the three areas in the queue order, with one plain line on what each covers', () => {
