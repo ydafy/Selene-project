@@ -9,6 +9,7 @@
  * break the dashboard.
  */
 import * as Sentry from '@sentry/react';
+import { classifyQueryError } from './query-error-reporting';
 
 /** The only environments that report. Any other value, or none, never reports. */
 const REPORTING_ENVIRONMENTS: ReadonlySet<string> = new Set([
@@ -32,7 +33,7 @@ export interface SentrySdk {
     dsn: string;
     environment: string;
     sendDefaultPii: false;
-    beforeSend: typeof stripPersonalData;
+    beforeSend: typeof filterEvent;
     beforeBreadcrumb: typeof scrubBreadcrumb;
   }): unknown;
   /** Returns the event id. */
@@ -47,6 +48,44 @@ export const stripPersonalData = <
 ): T => {
   delete event.user;
   delete event.request;
+  return event;
+};
+
+const UNHANDLED_REJECTION = 'auto.browser.global_handlers.onunhandledrejection';
+
+export interface FilterableEvent {
+  user?: unknown;
+  request?: unknown;
+  extra?: { [key: string]: unknown };
+  fingerprint?: string[];
+  exception?: {
+    values?: { type?: string; value?: string; mechanism?: { type?: string } }[];
+  };
+}
+
+/**
+ * `beforeSend`: strips personal data, drops the SDK's `__serialized__` copy of
+ * a non-Error exception (a PostgREST error object carries its message, details
+ * and hint), and runs unhandled promise rejections through the query rule
+ * (`classifyQueryError`), so a `mutateAsync` without a catch reports exactly
+ * what the React Query `onError` would: a reported RPC code becomes an
+ * `RpcError` with the code only, and everything else is dropped.
+ */
+export const filterEvent = <T extends FilterableEvent>(
+  event: T,
+  hint: { originalException?: unknown },
+): T | null => {
+  stripPersonalData(event);
+  if (event.extra) delete event.extra.__serialized__;
+  const exception = event.exception?.values?.[0];
+  if (exception?.mechanism?.type !== UNHANDLED_REJECTION) return event;
+  const decision = classifyQueryError(hint.originalException);
+  if (!decision) return null;
+  if (decision.code !== null) {
+    exception.type = 'RpcError';
+    exception.value = `RPC ${decision.code}`;
+    event.fingerprint = ['rpc', decision.code];
+  }
   return event;
 };
 
@@ -94,7 +133,7 @@ export function createSentryReporting(sdk: SentrySdk) {
         dsn,
         environment,
         sendDefaultPii: false,
-        beforeSend: stripPersonalData,
+        beforeSend: filterEvent,
         beforeBreadcrumb: scrubBreadcrumb,
       });
       initialized = true;

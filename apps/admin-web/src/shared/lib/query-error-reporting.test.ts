@@ -18,6 +18,7 @@ describe('classifyQueryError', () => {
     'PGRST202', // function not in the schema cache
     'PGRST000', // PostgREST cannot reach the database
     'PGRSTX00', // PostgREST internal error
+    '09000', // triggered action exception
     'XX000', // Postgres internal error
     '57014', // statement timeout
     '53300', // too many connections
@@ -67,6 +68,10 @@ describe('classifyQueryError', () => {
       expect(classifyQueryError(error)).toBeNull();
     },
   );
+});
+
+it('does not treat an object without details and hint as an RPC error', () => {
+  expect(classifyQueryError({ code: '42501', message: 'x' })).toBeNull();
 });
 
 describe('reportQueryError', () => {

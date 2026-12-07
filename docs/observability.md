@@ -29,7 +29,7 @@ The maintainer configures these rules in the Sentry dashboard. This list exists 
 | One issue receives more than 100 events/hour | Page         |
 | The cron monitor misses a check-in or fails  | Page + email |
 
-In Sentry, the first three rows are two rules, `Page: new or regressed issue` and `Page: high volume`, each connected to the Issue Streams of `selene-edge-functions`, `selene-mobile` and `selene-admin-web`, so one rule covers every app. The volume rule sends at most one email per hour. The fourth row is `Page: cron monitor`, on `selene-edge-functions` only. Every rule emails the maintainer.
+In Sentry, the first three rows are two rules, `Page: new or regressed issue` and `Page: high volume`, each connected to the Issue Streams of `selene-edge-functions` and `selene-mobile`, so one rule covers both apps; `selene-admin-web` joins them with #828. The volume rule sends at most one email per hour. The fourth row is `Page: cron monitor`, on `selene-edge-functions` only. Every rule emails the maintainer.
 
 Everything else waits for the weekly routine.
 
@@ -63,7 +63,7 @@ Staging events sent before 2026-12-03 are tagged `production` (SELENE-EDGE-FUNCT
 | Edge Functions, production | `selene-edge-functions-prod` (suggested) | Created at go-live (`docs/go-live.md`).  |
 | Mobile app, staging        | `selene-mobile`                          | Project and alert rules in place (#685). |
 | Mobile app, production     | `selene-mobile-prod` (suggested)         | Created at go-live (`docs/go-live.md`).  |
-| Admin-web, staging         | `selene-admin-web`                       | Project and alert rules in place (#828). |
+| Admin-web, staging         | `selene-admin-web`                       | Pending: project and alert rules (#828). |
 | Admin-web, production      | `selene-admin-web-prod` (suggested)      | Created at go-live (`docs/go-live.md`).  |
 
 ## 4xx is the client's fault, 5xx is the server's
@@ -110,7 +110,7 @@ If the sync fails, the watchdog reports every unhealthy job directly, `http-fail
 
 - `withSentry` initializes the SDK with `sendDefaultPii: false`. Its `beforeSend` drops `event.user` and `event.request`. `withSentry` never attaches bodies, headers, URLs, query strings, user ids, or emails. In place. One exception carries free data: `cron-watchdog` attaches the `context` of each `internal.ops_failures` row as an extra, so code that writes that row keeps personal data out of `context`.
 - The mobile app initializes the SDK with `sendDefaultPii: false`, and its `beforeSend` drops `event.user` and `event.request`, and its `beforeBreadcrumb` drops console breadcrumbs and cuts the query from request URLs, where Supabase filters carry row ids and search text (`apps/frontend/src/shared/lib/sentry.ts`). Native HTTP breadcrumbs from iOS and Android bypass `beforeBreadcrumb`; the device proof (T17) checks what they carry. In place.
-- The admin-web applies the same three rules (`apps/admin-web/src/shared/lib/sentry.ts`), and also cuts the query and fragment from navigation breadcrumbs, where screen searches can carry an email. It never shows the error message to the operator: the error screen shows the event id. It runs no tracing, Session Replay or User Feedback. In place.
+- The admin-web applies the same three rules (`apps/admin-web/src/shared/lib/sentry.ts`), and also cuts the query and fragment from navigation breadcrumbs, where screen searches can carry an email. Its `beforeSend` also drops the SDK's `__serialized__` copy of a non-Error exception, and runs unhandled promise rejections (a `mutateAsync` without a catch) through the same RPC rule as React Query, so a raw PostgREST error never reaches Sentry with its details. It never shows the error message to the operator: the error screen shows the event id. It runs no tracing, Session Replay or User Feedback. In place.
 - Sentry infers the client IP at ingest anyway. Turn on the setting **Prevent Storing of IP Addresses**, and keep **Data Scrubber** and **Use Default Scrubbers** on (Settings, Security & Privacy). Advanced Data Scrubbing rules are not needed. In place since 2026-12-03 (organization setting); `docs/go-live.md`, "12. Verification", checks it again at launch.
 
 ## Every deploy is a release

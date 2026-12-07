@@ -19,6 +19,7 @@
 /** SQLSTATE classes PostgREST answers with a 5xx: server faults. */
 const SERVER_FAULT_CLASSES: ReadonlySet<string> = new Set([
   '08',
+  '09',
   '25',
   '2D',
   '2F',

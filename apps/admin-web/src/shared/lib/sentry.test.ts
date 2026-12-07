@@ -1,8 +1,10 @@
 import { describe, expect, it, mock } from 'bun:test';
 import {
   createSentryReporting,
+  filterEvent,
   scrubBreadcrumb,
   stripPersonalData,
+  type FilterableEvent,
   type SentrySdk,
 } from './sentry';
 
@@ -33,7 +35,7 @@ describe('createSentryReporting().init', () => {
         environment,
         sendDefaultPii: false,
       });
-      expect(options.beforeSend).toBe(stripPersonalData);
+      expect(options.beforeSend).toBe(filterEvent);
       expect(options.beforeBreadcrumb).toBe(scrubBreadcrumb);
     },
   );
@@ -118,6 +120,96 @@ describe('stripPersonalData', () => {
     const sent = stripPersonalData(event);
     expect(sent).toEqual({ message: 'boom' });
     expect(JSON.stringify(sent)).not.toContain('ana@example.com');
+  });
+});
+
+/** An event as the SDK builds it for an unhandled promise rejection of a plain object. */
+const rejectionEvent = (): FilterableEvent => ({
+  exception: {
+    values: [
+      {
+        type: 'UnhandledRejection',
+        value:
+          'Object captured as promise rejection with keys: code, details, hint, message',
+        mechanism: {
+          type: 'auto.browser.global_handlers.onunhandledrejection',
+        },
+      },
+    ],
+  },
+  extra: {
+    __serialized__: { details: 'Key (email)=(ana@example.com)' },
+  },
+  user: { email: 'ana@example.com' },
+});
+
+const rpcRejection = (code: string) => ({
+  code,
+  message: 'm',
+  details: 'Key (email)=(ana@example.com)',
+  hint: '',
+});
+
+describe('filterEvent', () => {
+  it('drops the serialized payload of a non-Error exception', () => {
+    const event: FilterableEvent = {
+      exception: { values: [{ type: 'Error', value: 'x' }] },
+      extra: { __serialized__: { details: 'ana@example.com' }, other: 1 },
+    };
+    const sent = filterEvent(event, {});
+    expect(sent).not.toBeNull();
+    expect(JSON.stringify(sent)).not.toContain('ana@example.com');
+    expect(sent?.extra).toEqual({ other: 1 });
+  });
+
+  it('drops an unhandled rejection the query rule does not report', () => {
+    expect(
+      filterEvent(rejectionEvent(), {
+        originalException: rpcRejection('P0001'),
+      }),
+    ).toBeNull();
+    expect(
+      filterEvent(rejectionEvent(), {
+        originalException: new Error('La cola cambió'),
+      }),
+    ).toBeNull();
+  });
+
+  it('sends a reported RPC rejection as an RpcError with its code only', () => {
+    const sent = filterEvent(rejectionEvent(), {
+      originalException: rpcRejection('42501'),
+    });
+    expect(sent?.exception?.values?.[0]).toMatchObject({
+      type: 'RpcError',
+      value: 'RPC 42501',
+    });
+    expect(sent?.fingerprint).toEqual(['rpc', '42501']);
+    expect(JSON.stringify(sent)).not.toContain('ana@example.com');
+  });
+
+  it('keeps an unhandled rejection that is a programming error', () => {
+    const sent = filterEvent(rejectionEvent(), {
+      originalException: new TypeError('x is undefined'),
+    });
+    expect(sent).not.toBeNull();
+    expect(sent?.user).toBeUndefined();
+  });
+
+  it('keeps errors from other mechanisms, such as window.onerror', () => {
+    const event = {
+      exception: {
+        values: [
+          {
+            type: 'Error',
+            value: 'boom',
+            mechanism: { type: 'auto.browser.global_handlers.onerror' },
+          },
+        ],
+      },
+    };
+    expect(filterEvent(event, { originalException: new Error('boom') })).toBe(
+      event,
+    );
   });
 });
 
