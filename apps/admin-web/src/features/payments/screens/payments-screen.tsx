@@ -37,8 +37,18 @@ const WORKSPACES = [
   { id: 'history', label: 'Historial', icon: ShieldCheck },
 ] as const;
 
+/**
+ * `/payments?tab=<id>` opens that tab (the home inbox links use it); anything
+ * else opens Por liberar. Read from the location, not the router, so the
+ * screen also renders outside a router.
+ */
+function tabFromUrl(): PaymentTab {
+  const tab = new URLSearchParams(globalThis.location?.search ?? '').get('tab');
+  return WORKSPACES.find((workspace) => workspace.id === tab)?.id ?? 'ready';
+}
+
 export const PaymentsPage = () => {
-  const [activeTab, setActiveTab] = useState<PaymentTab>('ready');
+  const [activeTab, setActiveTab] = useState<PaymentTab>(tabFromUrl());
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [selectedBatches, setSelectedBatches] = useState<ReleaseQueueBatch[]>(
