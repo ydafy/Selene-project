@@ -1531,6 +1531,7 @@ export type Database = {
       };
       products: {
         Row: {
+          admin_hide_audit_id: string | null;
           aspect_ratio: number;
           category: string;
           condition: string;
@@ -1561,6 +1562,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          admin_hide_audit_id?: string | null;
           aspect_ratio?: number;
           category: string;
           condition: string;
@@ -1590,6 +1592,7 @@ export type Database = {
           views?: number;
         };
         Update: {
+          admin_hide_audit_id?: string | null;
           aspect_ratio?: number;
           category?: string;
           condition?: string;
@@ -1619,6 +1622,13 @@ export type Database = {
           views?: number;
         };
         Relationships: [
+          {
+            foreignKeyName: 'products_admin_hide_audit_id_fkey';
+            columns: ['admin_hide_audit_id'];
+            isOneToOne: false;
+            referencedRelation: 'admin_audit_logs';
+            referencedColumns: ['id'];
+          },
           {
             foreignKeyName: 'products_category_fkey';
             columns: ['category'];

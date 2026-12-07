@@ -5,7 +5,7 @@
 -- through RLS (S7). Runs against the local database only: `supabase start`,
 -- then `bun run test:db`.
 begin;
-select plan(39);
+select plan(48);
 
 -- products.category references category_configurations; this file does not
 -- depend on the seed's rows.
@@ -56,7 +56,8 @@ select '00000000-0000-0000-0000-000000000000', u.id, 'authenticated', 'authentic
 from (values
   ('e8660000-0000-4000-8000-000000000001'::uuid, 'products_admin@test.local', 'products_admin'),
   ('e8660000-0000-4000-8000-000000000002'::uuid, 'products_seller@test.local', 'products_seller'),
-  ('e8660000-0000-4000-8000-000000000003'::uuid, 'products_other@test.local', 'products_other')
+  ('e8660000-0000-4000-8000-000000000003'::uuid, 'products_other@test.local', 'products_other'),
+  ('e8660000-0000-4000-8000-000000000004'::uuid, 'products_reader@test.local', 'products_reader')
 ) as u(id, email, username);
 update public.profiles_private set role = 'admin'
 where id = 'e8660000-0000-4000-8000-000000000001';
@@ -73,6 +74,14 @@ update public.products set deleted_at = now()
 where id = 'e8660000-0000-4000-8000-0000000000a6';
 -- a7 verified, of user 03: hidden and restored by an admin, later deleted by its seller.
 select pg_temp.make_listing('e8660000-0000-4000-8000-0000000000a7', 'e8660000-0000-4000-8000-000000000003', 'verified');
+-- a8 verified, of user 03: hidden with a padded reason.
+select pg_temp.make_listing('e8660000-0000-4000-8000-0000000000a8', 'e8660000-0000-4000-8000-000000000003', 'verified');
+-- aa pending_verification, of user 03: a draft its seller may still edit.
+select pg_temp.make_listing('e8660000-0000-4000-8000-0000000000aa', 'e8660000-0000-4000-8000-000000000003', 'pending_verification');
+-- User 04 has one listing in each of the eight statuses (S7 reads).
+select pg_temp.make_listing(('e8660000-0000-4000-8000-0000000000b' || n)::uuid, 'e8660000-0000-4000-8000-000000000004', s)
+from unnest(array['pending_verification', 'in_review', 'verified', 'sold', 'rejected', 'hidden', 'reserved', 'in_dispute'])
+  with ordinality as t(s, n);
 
 -- S2: hide and restore round trip ------------------------------------------------
 select pg_temp.as_user('e8660000-0000-4000-8000-000000000001');
@@ -97,6 +106,13 @@ select is(
   'the hide is audited with the session admin, the reason and the previous status');
 select is(pg_temp.audits('e8660000-0000-4000-8000-0000000000a1'), 1::bigint,
   'the refused second hide wrote no audit row');
+select is(
+  (select admin_hide_audit_id from public.products where id = 'e8660000-0000-4000-8000-0000000000a1'),
+  (select id from public.admin_audit_logs
+   where target_id = 'e8660000-0000-4000-8000-0000000000a1' and action_type = 'PRODUCT_SOFT_DELETE'),
+  'the hidden listing links the audit row of its hide');
+select set_config('test.a1_hide_audit', (select id::text from public.admin_audit_logs
+  where target_id = 'e8660000-0000-4000-8000-0000000000a1' and action_type = 'PRODUCT_SOFT_DELETE'), true);
 
 select pg_temp.as_user('e8660000-0000-4000-8000-000000000001');
 set local role authenticated;
@@ -112,6 +128,9 @@ select is(
    where target_id = 'e8660000-0000-4000-8000-0000000000a1' and action_type = 'PRODUCT_RESTORE'),
   'e8660000-0000-4000-8000-000000000001|verified',
   'the restore is audited with the session admin and the restored status');
+select is(
+  (select admin_hide_audit_id is null from public.products where id = 'e8660000-0000-4000-8000-0000000000a1'),
+  true, 'the restore clears the hide link');
 
 select pg_temp.as_user('e8660000-0000-4000-8000-000000000001');
 set local role authenticated;
@@ -143,9 +162,15 @@ select is(
     and public.fn_admin_restore_product('e8660000-0000-4000-8000-0000000000a7'),
   true, 'an admin hides and restores a7');
 reset role;
--- Its seller deletes it later (now() is fixed inside this transaction).
-update public.products set status = 'hidden', deleted_at = now() + interval '1 minute'
-where id = 'e8660000-0000-4000-8000-0000000000a7';
+-- Its seller deletes it later from the app, whose phone clock runs 5 minutes slow:
+-- the deleted_at it sends is older than the admin hide.
+select pg_temp.as_user('e8660000-0000-4000-8000-000000000003');
+set local role authenticated;
+select lives_ok(
+  $$update public.products set status = 'hidden', deleted_at = now() - interval '5 minutes'
+    where id = 'e8660000-0000-4000-8000-0000000000a7'$$,
+  'the seller deletes the listing with a slow device clock');
+reset role;
 select pg_temp.as_user('e8660000-0000-4000-8000-000000000001');
 set local role authenticated;
 select is(
@@ -154,6 +179,32 @@ select is(
 reset role;
 select is(pg_temp.listing('e8660000-0000-4000-8000-0000000000a7'), 'pending_verification:false',
   'the earlier admin hide does not send it back to verified: it goes to moderation');
+
+-- Clients never set the hide link -------------------------------------------------
+-- The insert a seller's app sends, valid in every other respect (economics snapshot
+-- read here because authenticated cannot read system_settings).
+select set_config('test.insert_with_link', format($$insert into public.products (
+      id, name, description, price_cents, category, condition, usage, images, status,
+      specifications, seller_id, shipping_cost_cents, origin_zip, package_preset,
+      publication_shipping_reserve_cents, publication_commission_rate, publication_insurance_rate,
+      admin_hide_audit_id
+    ) values (
+      'e8660000-0000-4000-8000-0000000000a9', 'Test GPU', 'Test listing', 100000, 'GPU', 'used', 'gaming',
+      array['https://example.test/p.png'], 'pending_verification', '{}'::jsonb,
+      'e8660000-0000-4000-8000-000000000003', 10000, '06600', 'gpu_1', %s, %s, %s, %L)$$,
+    10000::bigint + s.shipping_buffer_cents + ceil(100000::numeric * s.insurance_rate)::bigint,
+    s.service_fee_pct, s.insurance_rate, current_setting('test.a1_hide_audit')), true)
+from public.system_settings s where s.id = 1;
+select pg_temp.as_user('e8660000-0000-4000-8000-000000000003');
+set local role authenticated;
+select throws_ok(
+  format($$update public.products set admin_hide_audit_id = %L
+    where id = 'e8660000-0000-4000-8000-0000000000aa'$$, current_setting('test.a1_hide_audit')),
+  '42501', 'new row violates row-level security policy for table "products"', 'a seller cannot point their listing at an admin hide');
+select throws_ok(current_setting('test.insert_with_link'),
+  '42501', 'new row violates row-level security policy for table "products"',
+  'a seller cannot publish a listing with a hide link');
+reset role;
 
 -- S3: listings in a money flow cannot be hidden -------------------------------------
 select pg_temp.as_user('e8660000-0000-4000-8000-000000000001');
@@ -192,7 +243,18 @@ select throws_ok(
 select is(
   public.fn_admin_soft_delete_product('e8660000-0000-4000-8000-0000000000a1', ' abcde '),
   true, 'a reason of exactly 5 characters after trimming is accepted');
+select throws_ok(
+  format('select public.fn_admin_soft_delete_product(%L, %L)',
+    'e8660000-0000-4000-8000-0000000000a8', E'\t\t\t\t\t\n\n'),
+  'P0001', 'REASON_TOO_SHORT', 'a reason made only of tabs and newlines is refused');
+select is(
+  public.fn_admin_soft_delete_product('e8660000-0000-4000-8000-0000000000a8', E'\n\t fghij \t\n'),
+  true, 'a reason padded with tabs and newlines is accepted');
 reset role;
+select is(
+  (select details->>'reason' from public.admin_audit_logs
+   where target_id = 'e8660000-0000-4000-8000-0000000000a8' and action_type = 'PRODUCT_SOFT_DELETE'),
+  'fghij', 'tabs and newlines are trimmed from the audited reason');
 select is(
   (select count(*) from public.admin_audit_logs
    where target_id = 'e8660000-0000-4000-8000-0000000000a1' and action_type = 'PRODUCT_SOFT_DELETE'
@@ -226,6 +288,11 @@ select is(
   (select count(*) from public.products
    where seller_id = 'e8660000-0000-4000-8000-000000000002' and deleted_at is not null),
   2::bigint, 'an admin reads deleted_at of hidden listings');
+select is(
+  (select string_agg(status::text, ',' order by status::text) from public.products
+   where seller_id = 'e8660000-0000-4000-8000-000000000004'),
+  'hidden,in_dispute,in_review,pending_verification,rejected,reserved,sold,verified',
+  'an admin reads listings in each of the eight statuses');
 select is(
   (select username from public.profiles where id = 'e8660000-0000-4000-8000-000000000002'),
   'products_seller', 'an admin reads the seller username the screen embeds');

@@ -10,7 +10,10 @@ CREATE OR REPLACE FUNCTION public.fn_admin_soft_delete_product (
 DECLARE
   v_auth_user_id UUID;
   v_previous_status public.product_status;
-  v_reason text := btrim(p_reason);
+  v_deleted_at timestamptz;
+  v_audit_id uuid;
+  -- Trim every kind of whitespace (tabs and newlines too), as the modal does.
+  v_reason text := regexp_replace(p_reason, '^\s+|\s+$', '', 'g');
 BEGIN
   v_auth_user_id := (current_setting('request.jwt.claims', true)::json->>'sub')::UUID;
 
@@ -27,7 +30,7 @@ BEGIN
     RAISE EXCEPTION 'REASON_TOO_SHORT';
   END IF;
 
-  SELECT status INTO v_previous_status
+  SELECT status, deleted_at INTO v_previous_status, v_deleted_at
   FROM public.products
   WHERE id = p_product_id
   FOR UPDATE;
@@ -42,14 +45,7 @@ BEGIN
     RAISE EXCEPTION 'PRODUCT_IN_MONEY_FLOW';
   END IF;
 
-  UPDATE public.products
-  SET deleted_at = now(),
-      status = 'hidden'::public.product_status,
-      updated_at = now()
-  WHERE id = p_product_id
-    AND deleted_at IS NULL;
-
-  IF NOT FOUND THEN
+  IF v_deleted_at IS NOT NULL THEN
     RETURN false;
   END IF;
 
@@ -59,7 +55,17 @@ BEGIN
     'PRODUCT_SOFT_DELETE',
     p_product_id,
     jsonb_build_object('reason', v_reason, 'previous_status', v_previous_status::text)
-  );
+  )
+  RETURNING id INTO v_audit_id;
+
+  -- The link tells restore which hide set this deleted_at; a later deletion
+  -- by the seller (device clock, no link) goes back to moderation.
+  UPDATE public.products
+  SET deleted_at = now(),
+      status = 'hidden'::public.product_status,
+      admin_hide_audit_id = v_audit_id,
+      updated_at = now()
+  WHERE id = p_product_id;
 
   RETURN true;
 END;

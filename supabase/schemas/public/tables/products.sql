@@ -68,6 +68,9 @@ ALTER TABLE "public"."products"
   ADD COLUMN "status_before_account_hold" public.product_status;
 
 ALTER TABLE "public"."products"
+  ADD COLUMN "admin_hide_audit_id" uuid;
+
+ALTER TABLE "public"."products"
   ADD CONSTRAINT "product_publication_economics_snapshot_check"
     CHECK
     (((publication_shipping_reserve_cents >= 0) AND (publication_commission_rate >= (0)::numeric) AND (publication_commission_rate <= (1)::numeric) AND
@@ -96,6 +99,12 @@ ALTER TABLE "public"."products"
 
 ALTER TABLE "public"."products"
   ADD CONSTRAINT "products_seller_id_fkey" FOREIGN KEY (seller_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
+
+ALTER TABLE "public"."products"
+  ADD CONSTRAINT "products_admin_hide_audit_id_fkey" FOREIGN KEY (admin_hide_audit_id) REFERENCES public.admin_audit_logs(id) ON DELETE RESTRICT;
+
+CREATE INDEX idx_products_admin_hide_audit_id ON public.products USING btree (admin_hide_audit_id)
+  WHERE (admin_hide_audit_id IS NOT NULL);
 
 CREATE INDEX idx_products_fts ON public.products USING gin (fts);
 
@@ -147,7 +156,7 @@ CREATE POLICY "products_insert" ON "public"."products"
   WITH
     CHECK
     (((( SELECT auth.uid() AS uid) = seller_id) AND (status = 'pending_verification'::public.product_status) AND (deleted_at IS NULL) AND
-    (reserved_at IS NULL) AND (status_before_account_hold IS NULL) AND ( SELECT public.fn_current_account_is_active() AS fn_current_account_is_active)));
+    (reserved_at IS NULL) AND (status_before_account_hold IS NULL) AND (admin_hide_audit_id IS NULL) AND ( SELECT public.fn_current_account_is_active() AS fn_current_account_is_active)));
 
 CREATE POLICY "products_select_owner_or_admin" ON "public"."products"
   FOR SELECT
@@ -164,7 +173,7 @@ CREATE POLICY "products_update_owner_or_admin" ON "public"."products"
   WITH
     CHECK
     ((( SELECT public.is_admin() AS is_admin) OR ((seller_id = ( SELECT auth.uid() AS uid)) AND (status = ANY (ARRAY['pending_verification'::public.product_status, 'verified'::public.product_status,
-    'hidden'::public.product_status])) AND (status_before_account_hold IS NULL) AND ( SELECT public.fn_current_account_is_active() AS fn_current_account_is_active))));
+    'hidden'::public.product_status])) AND (status_before_account_hold IS NULL) AND (admin_hide_audit_id IS NULL) AND ( SELECT public.fn_current_account_is_active() AS fn_current_account_is_active))));
 
 REVOKE ALL ON TABLE "public"."products" FROM "anon", "authenticated";
 
@@ -177,3 +186,5 @@ COMMENT ON COLUMN "public"."products"."status_before_account_hold" IS 'Listing s
 REVOKE ALL ON TABLE "public"."products" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."products" TO "postgres";
+
+COMMENT ON COLUMN "public"."products"."admin_hide_audit_id" IS 'The PRODUCT_SOFT_DELETE audit row of the admin hide that set deleted_at; fn_admin_restore_product reads the previous status from it and clears it. NULL when the listing is not hidden by an admin. Clients can never set it (products_insert, products_update).';

@@ -10,6 +10,7 @@ DECLARE
   v_auth_user_id UUID;
   v_previous_status public.product_status;
   v_deleted_at timestamptz;
+  v_audit_id uuid;
 BEGIN
   v_auth_user_id := (current_setting('request.jwt.claims', true)::json->>'sub')::UUID;
 
@@ -21,7 +22,7 @@ BEGIN
     RAISE EXCEPTION 'UNAUTHORIZED_ADMIN_ONLY';
   END IF;
 
-  SELECT deleted_at INTO v_deleted_at
+  SELECT deleted_at, admin_hide_audit_id INTO v_deleted_at, v_audit_id
   FROM public.products
   WHERE id = p_product_id
   FOR UPDATE;
@@ -30,16 +31,15 @@ BEGIN
     RETURN false;
   END IF;
 
-  -- Read previous_status from the admin hide that set this deleted_at; an
-  -- older admin hide says nothing about a later deletion by the seller.
+  -- Read previous_status only from the admin hide linked to this deletion.
+  -- Without a link (the seller deleted it, or account closure hid it) the
+  -- listing goes back to moderation.
   SELECT (details->>'previous_status')::public.product_status
   INTO v_previous_status
   FROM public.admin_audit_logs
-  WHERE target_id = p_product_id
-    AND action_type = 'PRODUCT_SOFT_DELETE'
-    AND created_at >= v_deleted_at
-  ORDER BY created_at DESC
-  LIMIT 1;
+  WHERE id = v_audit_id
+    AND target_id = p_product_id
+    AND action_type = 'PRODUCT_SOFT_DELETE';
 
   -- Fallback to pending_verification if no admin log found (seller self-deleted).
   -- Never auto-approve to verified — force re-moderation.
@@ -50,6 +50,7 @@ BEGIN
   UPDATE public.products
   SET status = v_previous_status,
       deleted_at = NULL,
+      admin_hide_audit_id = NULL,
       updated_at = now()
   WHERE id = p_product_id
     AND deleted_at IS NOT NULL;
