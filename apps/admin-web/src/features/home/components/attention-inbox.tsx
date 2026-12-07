@@ -76,8 +76,9 @@ function AreaPanelCard({
 
 /**
  * The three area panels of design/admin-home-inbox/02-paneles-por-area.html
- * (S12, L16): one column on a phone, Dinero beside Confianza and Envíos when
- * there is room for two, all three side by side when there is room for three.
+ * (S12, L16) across the whole content column (L19): one column on a phone,
+ * Dinero beside Confianza and Envíos when there is room for two, all three
+ * side by side from 1000 px (the content column of a 1440 px screen is 1120).
  */
 export function AttentionPanels({ panels }: { panels: AreaPanel[] }) {
   return (

@@ -7,6 +7,8 @@
   --color-lion: #bd9f65;
   --color-platinum: #e4e4e4;
   --color-blue-light: #6f839f;
+  /* Secondary text on state-gray cards: 5.18:1 there, where blue-light is 4.31:1 */
+  --color-blue-text: #7d91ad;
   --color-fire: #dc3545;
   --color-forest: #28a745;
 

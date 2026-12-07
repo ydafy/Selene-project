@@ -73,7 +73,7 @@ export function InfoTip({ name, text, children }: Props) {
           onClick={() => dispatch('toggle')}
           onFocus={() => dispatch('focus')}
           onBlur={() => dispatch('blur')}
-          className={`relative z-10 grid size-6 shrink-0 cursor-help place-items-center rounded-full text-platinum/70 transition-colors hover:bg-white/5 hover:text-platinum ${workbenchFocus}`}
+          className={`relative z-10 grid size-6 shrink-0 cursor-help place-items-center rounded-full text-blue-light transition-colors hover:bg-white/5 hover:text-platinum ${workbenchFocus}`}
         >
           <Info size={16} aria-hidden="true" />
         </button>

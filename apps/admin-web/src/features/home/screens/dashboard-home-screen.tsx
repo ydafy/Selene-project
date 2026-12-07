@@ -56,7 +56,7 @@ function ClearLine() {
       </span>
       <p className="text-sm">
         <span className="font-bold">{COPY.clearTitle}</span>{' '}
-        <span className="text-platinum/70">{COPY.clearBody}</span>
+        <span className="text-blue-text">{COPY.clearBody}</span>
       </p>
     </div>
   );
@@ -65,7 +65,8 @@ function ClearLine() {
 /**
  * The admin home (#867): the queues that need a decision in three area panels
  * (design/admin-home-inbox/02-paneles-por-area.html) with the refinements of
- * 04-refinado.html, and the recent activity beside them on a wide screen.
+ * 04-refinado.html, and the recent activity below them at every width (L19),
+ * so the panels get the whole content column.
  */
 export const DashboardHome = () => {
   const counts = useAttentionCounts();
@@ -106,7 +107,7 @@ export const DashboardHome = () => {
         <ErrorBanner onRetry={refresh} isRetrying={counts.isFetching} />
       ) : null}
       {allClear ? <ClearLine /> : null}
-      <div className="grid grid-cols-1 items-start gap-6 @min-[1024px]:grid-cols-[minmax(0,2fr)_minmax(340px,1fr)]">
+      <div className="grid grid-cols-1 gap-6">
         <AttentionPanels panels={panels} />
         <ActivityFeed now={now} />
       </div>

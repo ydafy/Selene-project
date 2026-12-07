@@ -217,6 +217,8 @@ const SLOTS = [
 ];
 
 const LION = 'rgb(189, 159, 101)';
+const BLUE_TEXT = 'rgb(125, 145, 173)';
+const BLUE_LIGHT = 'rgb(111, 131, 159)';
 
 const lists = (page: Page) =>
   page.getByRole('region', { name: 'Listas de pendientes' });
@@ -424,14 +426,89 @@ test('the admin lands on three area panels with every queue in its slot, ages an
   await expect(feed(page).locator('time')).toHaveCount(3);
   await expect(feed(page)).not.toContainText('hizo un cambio en el panel');
 
-  // At 1440 px the feed is a floating panel beside the area panels.
-  const wideList = (await lists(page).boundingBox())!;
-  const wideFeed = (await feed(page).boundingBox())!;
-  expect(wideFeed.x).toBeGreaterThanOrEqual(wideList.x + wideList.width);
-  expect(wideFeed.y).toBeLessThan(wideList.y + wideList.height);
+  // Secondary text on the cards is blue-text; icons stay blue-light (L20).
+  await expect(
+    row(page, 'Disputas abiertas').getByText('Abrir en Disputas'),
+  ).toHaveCSS('color', BLUE_TEXT);
+  await expect(feed(page).locator('time').first()).toHaveCSS(
+    'color',
+    BLUE_TEXT,
+  );
+  await expect(
+    feed(page).getByText('Lo último que hizo cada administrador.'),
+  ).toHaveCSS('color', BLUE_TEXT);
+  await expect(area(page, 'Dinero').locator('h2 svg')).toHaveCSS(
+    'color',
+    BLUE_LIGHT,
+  );
+
+  // L19: at 1440 and 1920 px the three panels share one row and the feed spans
+  // the content column below them, its admin blocks in more than one column.
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectWideLayout(page, width);
+  }
+
+  // With the feed below, an explanation of Dinero's last row stays on top and
+  // inside its panel's width.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await lists(page)
+    .getByRole('button', { name: 'Qué es Pagos listos para liberar' })
+    .click();
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  expect(await tooltipOnTop(page)).toBe(true);
+  const tip = (await page.getByRole('tooltip').boundingBox())!;
+  const dinero = (await area(page, 'Dinero').boundingBox())!;
+  expect(tip.x).toBeGreaterThanOrEqual(dinero.x);
+  expect(tip.x + tip.width).toBeLessThanOrEqual(dinero.x + dinero.width);
+  await page.keyboard.press('Escape');
 
   expect(backend.unexpected).toEqual([]);
 });
+
+async function expectWideLayout(page: Page, width: number) {
+  const boxes = await Promise.all(
+    AREAS.map(async (title) => (await area(page, title).boundingBox())!),
+  );
+  const list = (await lists(page).boundingBox())!;
+  for (const [index, box] of boxes.entries()) {
+    expect(box.y, `${width}: ${AREAS[index]} top`).toBe(boxes[0].y);
+    expect(box.width, `${width}: ${AREAS[index]} width`).toBeCloseTo(
+      boxes[0].width,
+      0,
+    );
+    expect(box.width).toBeGreaterThan(list.width / 4);
+  }
+  expect(boxes[1].x).toBeGreaterThan(boxes[0].x + boxes[0].width);
+  expect(boxes[2].x).toBeGreaterThan(boxes[1].x + boxes[1].width);
+  const aside = (await feed(page).boundingBox())!;
+  expect(aside.y, `${width}: feed below`).toBeGreaterThanOrEqual(
+    list.y + list.height,
+  );
+  expect(aside.x).toBeCloseTo(list.x, 0);
+  expect(aside.width).toBeCloseTo(list.width, 0);
+  const blocks = feed(page).locator('ol > li');
+  const first = (await blocks.nth(0).boundingBox())!;
+  const second = (await blocks.nth(1).boundingBox())!;
+  expect(second.x, `${width}: feed columns`).toBeGreaterThan(
+    first.x + first.width,
+  );
+}
+
+/** The open explanation is the topmost element at its center and corners. */
+function tooltipOnTop(page: Page) {
+  return page.getByRole('tooltip').evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const points = [
+      [box.left + box.width / 2, box.top + box.height / 2],
+      [box.left + 4, box.bottom - 4],
+      [box.right - 4, box.bottom - 4],
+    ];
+    return points.every(([x, y]) =>
+      element.contains(document.elementFromPoint(x, y)),
+    );
+  });
+}
 
 test('an info button explains its queue or area on hover, focus and click, and never navigates', async ({
   page,
@@ -650,7 +727,7 @@ test('with nothing pending every panel says Al día and the page says so once', 
   expect(backend.unexpected).toEqual([]);
 });
 
-test('at 390 px the panels stack and the feed moves below them', async ({
+test('at 390 px the panels stack and the feed stays below them in one column', async ({
   page,
   context,
   baseURL,
@@ -671,6 +748,11 @@ test('at 390 px the panels stack and the feed moves below them', async ({
   const aside = (await feed(page).boundingBox())!;
   expect(aside.y).toBeGreaterThanOrEqual(list.y + list.height);
   expect(aside.x).toBeLessThan(list.x + list.width);
+  const blocks = feed(page).locator('ol > li');
+  const first = (await blocks.nth(0).boundingBox())!;
+  const second = (await blocks.nth(1).boundingBox())!;
+  expect(second.x).toBe(first.x);
+  expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
   // An open explanation stays inside the screen; nothing scrolls sideways.
   await lists(page)
     .getByRole('button', {
@@ -700,18 +782,7 @@ test('at 390 px the panels stack and the feed moves below them', async ({
     const open = page.getByRole('tooltip');
     await expect(open).toBeVisible();
     await open.scrollIntoViewIfNeeded();
-    const onTop = await open.evaluate((element) => {
-      const box = element.getBoundingClientRect();
-      const points = [
-        [box.left + box.width / 2, box.top + box.height / 2],
-        [box.left + 4, box.bottom - 4],
-        [box.right - 4, box.bottom - 4],
-      ];
-      return points.every(([x, y]) =>
-        element.contains(document.elementFromPoint(x, y)),
-      );
-    });
-    expect(onTop, label).toBe(true);
+    expect(await tooltipOnTop(page), label).toBe(true);
     await page.keyboard.press('Escape');
   }
   // One column: Dinero is as wide as Envíos.

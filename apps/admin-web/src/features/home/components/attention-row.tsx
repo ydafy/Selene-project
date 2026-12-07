@@ -52,7 +52,7 @@ function Meta({ row }: { row: InboxRow }) {
     );
   }
   return (
-    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-platinum/70">
+    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-blue-text">
       {state}
       <span>
         {COPY.openIn} {row.queue.destination}
@@ -69,13 +69,13 @@ function Figure({ row }: { row: InboxRow }) {
       );
     case 'error':
       return (
-        <span className="text-[13px] font-semibold text-platinum/70">
+        <span className="text-[13px] font-semibold text-blue-text">
           {COPY.noData}
         </span>
       );
     case 'zero':
       return (
-        <span className="inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-platinum/70">
+        <span className="inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-blue-text">
           <Check size={14} aria-hidden="true" className="text-forest" />
           {COPY.noPending}
         </span>
@@ -88,7 +88,7 @@ function Figure({ row }: { row: InboxRow }) {
           >
             {row.count}
           </span>
-          <span className="block text-xs text-platinum/70">{row.unit}</span>
+          <span className="block text-xs text-blue-text">{row.unit}</span>
         </>
       );
   }

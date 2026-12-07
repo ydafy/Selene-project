@@ -257,6 +257,33 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       );
     });
 
+    it('writes secondary text in blue-text and keeps blue-light for icons (L20)', () => {
+      logs.data = [
+        {
+          id: 'log-1',
+          action_type: 'PRODUCT_APPROVE',
+          details: { product_name: 'RTX 3070', seller_name: 'carlos_pc' },
+          created_at: ago(1),
+          admin_id: 'memo',
+          admin: { username: 'memo_selene' },
+        },
+      ];
+      const html = render();
+      expect(html).not.toContain('platinum/70');
+      // Row meta (9), units (5), Sin pendientes (4), feed subtitle, detail, time.
+      expect(count(html, 'text-blue-text')).toBe(21);
+      expect(html).toMatch(/text-blue-text[^"]*">RTX 3070 · @carlos_pc</);
+      expect(html).toMatch(/<time [^>]*class="[^"]*text-blue-text/);
+      expect(html).toMatch(/<svg[^>]*text-blue-light/);
+    });
+
+    it('renders the recent activity after the three area panels', () => {
+      const html = render();
+      expect(html.indexOf('Actividad reciente')).toBeGreaterThan(
+        html.indexOf('>Envíos</h2>'),
+      );
+    });
+
     it('uses tabular figures for counts and ages', () => {
       expect(count(render(), 'tabular-nums')).toBeGreaterThanOrEqual(10);
     });
@@ -320,6 +347,7 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       expect(page).not.toMatch(/ \d+ (pagos?|productos?|disputas?) /);
       expect(page).toContain('Actividad reciente');
       expect(page).toContain('memo_selene');
+      expect(html).not.toContain('platinum/70');
       // The retry is the single primary action.
       expect(count(html, 'bg-lion')).toBe(1);
       expect(count(html, 'text-lion')).toBe(0);
@@ -360,6 +388,8 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
     expect(count(page, 'Sin pendientes')).toBe(9);
     expect(page).not.toContain('Urgente');
     expect(count(html, 'text-lion')).toBe(0);
+    expect(html).not.toContain('platinum/70');
+    expect(html).toMatch(/text-blue-text[^"]*">No hay nada pendiente\.</);
   });
 
   describe('recent activity', () => {
@@ -419,8 +449,12 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
 
     it('explains an empty feed and a failed one, which can be retried', () => {
       expect(text(render())).toContain('Todavía no hay actividad registrada.');
+      expect(render()).toMatch(
+        /text-blue-text[^"]*">Todavía no hay actividad registrada\.</,
+      );
       logs = { ...logs, data: undefined, isError: true };
       expect(text(render())).toContain('No pudimos cargar la actividad.');
+      expect(render()).not.toContain('platinum/70');
       press('Intentar de nuevo');
       expect(refetches).toEqual(['logs']);
     });
