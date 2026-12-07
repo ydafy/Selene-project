@@ -79,7 +79,7 @@ describe('publishRelease', () => {
       {
         url: `${BASE}${ENCODED}/deploys/`,
         method: 'POST',
-        body: { environment: 'staging' },
+        body: { environment: 'staging', projects: ['selene-edge-functions'] },
       },
     ]);
     for (const call of result.calls) {
@@ -104,7 +104,8 @@ describe('publishRelease', () => {
     JSON.stringify({ version: RELEASE, dateReleased, note: TOKEN });
 
   it('keeps the date of an existing finalized release: no finalize, deploy still recorded', async () => {
-    for (const status of [208, 200]) {
+    // 201 too: Sentry answers 201 when create adds a project to an existing release.
+    for (const status of [208, 200, 201]) {
       const result = await run([
         { status, body: existing('2026-12-01T00:00:00.000Z') },
         201,
@@ -149,12 +150,8 @@ describe('publishRelease', () => {
     ]);
   });
 
-  it('finalizes a release it created (201) whatever the body says', async () => {
-    const result = await run([
-      { status: 201, body: existing('2026-12-01T00:00:00.000Z') },
-      200,
-      201,
-    ]);
+  it('finalizes a new release (201) whose body has no dateReleased', async () => {
+    const result = await run([{ status: 201, body: existing(null) }, 200, 201]);
 
     expect(result.exitCode).toBe(0);
     expect(result.calls.map(({ method }) => method)).toEqual([

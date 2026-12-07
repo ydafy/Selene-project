@@ -1,6 +1,6 @@
 // Records an Edge Function deploy in Sentry: creates the release (an existing
 // one counts as created), finalizes it with `dateReleased`, and adds a deploy
-// for the environment, through the Sentry API. An existing release that already
+// for the environment and project, through the Sentry API. A release that already
 // has a `dateReleased` keeps it; one an earlier run created but did not finalize
 // is finalized now, as is one whose create answer cannot be parsed. Every run
 // adds a deploy record, so a rerun or a rollback to the same commit records
@@ -132,11 +132,9 @@ export async function publishRelease({
   );
   if (!created) return 1;
 
-  // A release this run created is never finalized yet; skip reading its body.
-  if (created.status === CREATED) {
-    await created.body?.cancel().catch(() => undefined);
-  }
-  const finalize = created.status === CREATED || !(await isFinalized(created));
+  // Read dateReleased on every accepted answer: Sentry also answers 201 when
+  // create adds this project to a release another project already finalized.
+  const finalize = !(await isFinalized(created));
   if (finalize) {
     const finalized = await send(
       'finalize',
@@ -152,7 +150,8 @@ export async function publishRelease({
     'deploy',
     'POST',
     `${releasePath}deploys/`,
-    { environment },
+    // Without projects, Sentry records the deploy for every project of the release.
+    { environment, projects: [project] },
     isSuccess,
   );
   if (!deployed) return 1;
@@ -165,8 +164,9 @@ export async function publishRelease({
   return 0;
 }
 
-// True when the answer for an existing release carries a `dateReleased`. A
-// body that cannot be read or parsed counts as not finalized: finalizing twice
+// True when the create answer carries a `dateReleased`; Sentry also answers 201
+// when it adds this project to an existing release. A body that cannot be read
+// or parsed counts as not finalized: finalizing twice
 // is better than never.
 async function isFinalized(response: Response): Promise<boolean> {
   try {
