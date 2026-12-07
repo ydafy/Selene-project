@@ -92,9 +92,18 @@ if (process.env.PAYOUT_PAGING_PAGE_CHILD !== '1') {
   let queryLastSuccess: number | null = null;
   let visibleOverride: ReleaseQueueBatch[] | null = null;
   let urlSearch = '';
+  const originalLocation = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'location',
+  );
   Object.defineProperty(globalThis, 'location', {
     configurable: true,
     get: () => ({ search: urlSearch }),
+  });
+  afterAll(() => {
+    if (originalLocation)
+      Object.defineProperty(globalThis, 'location', originalLocation);
+    else Reflect.deleteProperty(globalThis, 'location');
   });
   mock.module('@/shared/hooks/use-debounce', () => ({
     useDebounce: (value: string) => value,
