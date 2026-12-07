@@ -225,8 +225,6 @@ async function openRow(page: Page, label: string) {
   const lists = page.getByRole('region', { name: 'Listas de pendientes' });
   const link = lists.getByRole('link', { name: new RegExp(`^${label}[,:]`) });
   await expect(link).toHaveAccessibleName(/: (\d+ |sin pendientes)/);
-  if (!(await link.isVisible()))
-    await page.getByText(/^Al día · \d+ listas? sin pendientes$/).click();
   await link.click();
 }
 

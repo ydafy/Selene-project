@@ -1,8 +1,9 @@
 // Admin home "Necesita atención" against a mocked backend (odd/tasks/admin-home-inbox.md
-// S1, S11-S13, S7): the queues come from the get-admin-attention-counts Edge Function,
-// queues with items keep the fixed severity order above the "Al día" group, a queue
-// without a reading says "Sin dato" (never 0), a failed request keeps the feed, and the
-// audit feed asks PostgREST to leave DISPUTE_LOCK_RENEWED out before its 20-row limit.
+// S1, S11-S14, S7): the queues come from the get-admin-attention-counts Edge Function and
+// sit in three fixed area panels, Dinero, Confianza and Envíos (S12, L16), every queue in
+// its slot even at 0; each queue and area explains itself behind an info button (S11, L17);
+// a queue without a reading says "Sin dato" (never 0); a failed request keeps the feed; and
+// the audit feed asks PostgREST to leave DISPUTE_LOCK_RENEWED out before its 20-row limit.
 
 import {
   expect,
@@ -14,6 +15,8 @@ import {
 
 const mockOrigin = 'https://payments-e2e.invalid';
 const adminId = '00000000-0000-4000-8000-000000000001';
+// A second admin, so the feed can show one block per admin (artboard 04).
+const otherAdminId = '00000000-0000-4000-8000-000000000002';
 const HOUR_MS = 3_600_000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
@@ -35,7 +38,7 @@ type Queue = {
   error?: string;
 };
 
-// Nine keys in the order of the function README, which is also the S12 order.
+// Nine keys in the order of the function README; the screen lays them out by area.
 const busyQueues = (): Queue[] => [
   { key: 'refunds', count: 2, oldest_at: ago(3 * 24 * HOUR_MS + HOUR_MS) },
   { key: 'failed', count: 0, oldest_at: null },
@@ -75,7 +78,7 @@ const auditRows = () => [
     action_type: 'PAYOUT_HOLD_NOTED',
     details: {},
     created_at: ago(30 * 60_000),
-    admin_id: adminId,
+    admin_id: otherAdminId,
     admin: { username: 'Beto', avatar_url: null },
   },
   {
@@ -83,7 +86,7 @@ const auditRows = () => [
     action_type: 'SHIPMENT_REFUND_RESOLVED',
     details: {},
     created_at: ago(40 * 60_000),
-    admin_id: adminId,
+    admin_id: otherAdminId,
     admin: { username: 'Beto', avatar_url: null },
   },
 ];
@@ -198,15 +201,38 @@ async function openHome(
   return backend;
 }
 
+const AREAS = ['Dinero', 'Confianza', 'Envíos'];
+
+// Every queue in its area slot (S12, L16), whatever its count.
+const SLOTS = [
+  'Reembolsos con problema',
+  'Pagos con error o detenidos',
+  'Pagos vencidos',
+  'Pagos listos para liberar',
+  'Disputas abiertas',
+  'Productos en revisión',
+  'Cancelaciones por revisar',
+  'Guías sin confirmar',
+  'Paquetes que se movieron después de cancelar',
+];
+
+const LION = 'rgb(189, 159, 101)';
+
 const lists = (page: Page) =>
   page.getByRole('region', { name: 'Listas de pendientes' });
-// The main list is the section's first <ul>; the "Al día" list sits in <details>.
-const mainRows = (page: Page) => lists(page).locator(':scope > ul > li > a');
-const quietRows = (page: Page) => lists(page).locator('details li > a');
+const area = (page: Page, title: string) =>
+  lists(page).getByRole('region', { name: title, exact: true });
+const links = (page: Page) => lists(page).getByRole('link');
+const rowLink = (page: Page, label: string) =>
+  lists(page).getByRole('link', { name: new RegExp(`^${label}[,:]`) });
+const row = (page: Page, label: string) =>
+  lists(page)
+    .locator('li')
+    .filter({
+      has: page.getByRole('link', { name: new RegExp(`^${label}[,:]`) }),
+    });
 const feed = (page: Page) =>
   page.getByRole('complementary', { name: 'Actividad reciente' });
-const row = (page: Page, label: string) =>
-  mainRows(page).filter({ hasText: label });
 
 async function expectRow(
   locator: Locator,
@@ -235,36 +261,53 @@ async function expectRow(
   );
 }
 
-test('the admin lands on the queues in severity order, with ages and links', async ({
+test('the admin lands on three area panels with every queue in its slot, ages and links', async ({
   page,
   context,
   baseURL,
 }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   const backend = await openHome(page, context, baseURL!, {
     status: 200,
     queues: busyQueues(),
   });
   await expect(page).toHaveURL(/\/$/);
+
+  // S12 (L16): Dinero, Confianza, Envíos, each with its short status.
+  const titles = await lists(page)
+    .getByRole('heading', { level: 2 })
+    .allInnerTexts();
+  expect(titles.map((title) => title.trim())).toEqual([
+    'Listas de pendientes',
+    ...AREAS,
+  ]);
   await expect(
-    page.getByText(
-      'Tienes pendientes en 6 de 9 listas. Empieza por la de arriba.',
-    ),
+    area(page, 'Dinero').getByText('3 de 4 con pendientes'),
+  ).toBeVisible();
+  await expect(
+    area(page, 'Confianza').getByText('2 de 2 con pendientes'),
+  ).toBeVisible();
+  await expect(
+    area(page, 'Envíos').getByText('1 de 3 con pendientes'),
   ).toBeVisible();
 
-  // S12: queues with items (and the one without a reading) keep the fixed order.
-  await expect(mainRows(page)).toHaveCount(7);
-  const names = await mainRows(page).evaluateAll((links) =>
-    links.map((link) => link.getAttribute('aria-label')?.split(/[,:]/)[0]),
+  // Every slot is visible, zeros included, in the fixed order.
+  await expect(links(page)).toHaveCount(9);
+  const names = await links(page).evaluateAll((all) =>
+    all.map((link) => link.getAttribute('aria-label')?.split(/[,:]/)[0]),
   );
-  expect(names).toEqual([
-    'Reembolsos con problema',
-    'Pagos vencidos',
-    'Disputas abiertas',
-    'Cancelaciones por revisar',
-    'Paquetes que se movieron después de cancelar',
-    'Productos en revisión',
-    'Pagos listos para liberar',
-  ]);
+  expect(names).toEqual(SLOTS);
+  for (const label of SLOTS) await expect(row(page, label)).toBeVisible();
+  for (const label of ['Pagos con error o detenidos', 'Guías sin confirmar'])
+    await expect(
+      row(page, label).getByText('Sin pendientes', { exact: true }),
+    ).toBeVisible();
+  await expect(
+    rowLink(page, 'Pagos con error o detenidos'),
+  ).toHaveAccessibleName(
+    'Pagos con error o detenidos: sin pendientes. Abrir en Pagos › Necesita atención',
+  );
+  await expect(lists(page).locator('details')).toHaveCount(0);
 
   // Count, unit, oldest age, >2-day emphasis; "Urgente" only on stuck money.
   await expectRow(row(page, 'Reembolsos con problema'), {
@@ -281,10 +324,24 @@ test('the admin lands on the queues in severity order, with ages and links', asy
     stale: false,
     urgent: true,
   });
+  await expectRow(row(page, 'Pagos listos para liberar'), {
+    count: '6',
+    unit: 'pagos',
+    oldest: 'hace 10 días',
+    stale: true,
+    urgent: false,
+  });
   await expectRow(row(page, 'Disputas abiertas'), {
     count: '3',
     unit: 'disputas',
     oldest: 'hace 5 horas',
+    stale: false,
+    urgent: false,
+  });
+  await expectRow(row(page, 'Productos en revisión'), {
+    count: '4',
+    unit: 'productos',
+    oldest: 'hace 2 horas',
     stale: false,
     urgent: false,
   });
@@ -295,23 +352,17 @@ test('the admin lands on the queues in severity order, with ages and links', asy
     stale: true,
     urgent: false,
   });
-  await expectRow(row(page, 'Productos en revisión'), {
-    count: '4',
-    unit: 'productos',
-    oldest: 'hace 2 horas',
-    stale: false,
-    urgent: false,
-  });
-  await expectRow(row(page, 'Pagos listos para liberar'), {
-    count: '6',
-    unit: 'pagos',
-    oldest: 'hace 10 días',
-    stale: true,
-    urgent: false,
-  });
-  await expect(mainRows(page).first()).toHaveAccessibleName(
+  await expect(links(page).first()).toHaveAccessibleName(
     'Reembolsos con problema, urgente: 2 reembolsos. El más antiguo: hace 3 días, lleva más de 2 días esperando. Abrir en Pagos › Necesita atención › Reembolsos',
   );
+
+  // Lion marks only the count of the first queue with items.
+  await expect(
+    row(page, 'Reembolsos con problema').getByText('2', { exact: true }),
+  ).toHaveCSS('color', LION);
+  await expect(
+    row(page, 'Disputas abiertas').getByText('3', { exact: true }),
+  ).not.toHaveCSS('color', LION);
 
   // A queue whose source failed says "Sin dato", never 0.
   const cancel = row(page, 'Cancelaciones por revisar');
@@ -320,68 +371,131 @@ test('the admin lands on the queues in severity order, with ages and links', asy
     cancel.getByText('No pudimos leer esta lista. Ábrela para revisarla.'),
   ).toBeVisible();
   await expect(cancel.getByText('0', { exact: true })).toHaveCount(0);
-  await expect(cancel).toHaveAccessibleName(
+  await expect(rowLink(page, 'Cancelaciones por revisar')).toHaveAccessibleName(
     'Cancelaciones por revisar: no se pudo cargar. Abrir en Envíos',
   );
 
-  // The zeros fold below into "Al día", in the same order.
-  const upToDate = page.getByText('Al día · 2 listas sin pendientes');
-  await expect(upToDate).toBeVisible();
-  await expect(quietRows(page).first()).toBeHidden();
-  await upToDate.click();
-  await expect(quietRows(page)).toHaveCount(2);
-  await expect(quietRows(page).nth(0)).toHaveAccessibleName(
-    'Pagos con error o detenidos: sin pendientes. Abrir en Pagos › Necesita atención',
-  );
-  await expect(quietRows(page).nth(1)).toHaveAccessibleName(
-    'Guías sin confirmar: sin pendientes. Abrir en Envíos',
-  );
-  const mainBottom = (await mainRows(page).last().boundingBox())!;
-  const quietTop = (await quietRows(page).first().boundingBox())!;
-  expect(quietTop.y).toBeGreaterThan(mainBottom.y);
-
-  // Each row leads to the screen where the admin acts; Pagos rows open a tab.
-  const hrefs = async (rows: Locator) =>
-    rows.evaluateAll((links) => links.map((link) => link.getAttribute('href')));
-  expect(await hrefs(mainRows(page))).toEqual([
+  // Each row leads to the screen where the admin acts; Pagos rows open a tab and chip.
+  expect(
+    await links(page).evaluateAll((all) =>
+      all.map((link) => link.getAttribute('href')),
+    ),
+  ).toEqual([
     '/payments?tab=action-required&view=refunds',
-    '/payments?tab=overdue',
-    '/disputes',
-    '/shipments',
-    '/shipments',
-    '/verify',
-    '/payments?tab=ready',
-  ]);
-  expect(await hrefs(quietRows(page))).toEqual([
     '/payments?tab=action-required&view=payouts',
+    '/payments?tab=overdue',
+    '/payments?tab=ready',
+    '/disputes',
+    '/verify',
+    '/shipments',
+    '/shipments',
     '/shipments',
   ]);
 
-  // The feed shows labelled actions and never the lock renewal.
+  // The explanations stay behind the info buttons (S11, L17).
+  await expect(
+    lists(page).getByRole('button', { name: /^Qué es / }),
+  ).toHaveCount(9);
+  await expect(
+    lists(page).getByRole('button', { name: /^Qué cubre / }),
+  ).toHaveCount(3);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  // The feed is a day-grouped timeline; consecutive actions share one admin.
   expect(backend.feedQueries.at(-1)?.get('action_type')).toBe(
     'not.in.(DISPUTE_LOCK_RENEWED)',
   );
   expect(backend.feedQueries.at(-1)?.get('limit')).toBe('20');
-  await expect(feed(page).locator('li')).toHaveCount(3);
-  await expect(feed(page).locator('li').nth(0)).toContainText(
-    'Ana aprobó la publicación RTX 3080 Fixture de @vendedor_uno',
+  await expect(feed(page).getByText('Hoy', { exact: true })).toBeVisible();
+  const blocks = feed(page).locator('ol > li');
+  await expect(blocks).toHaveCount(2);
+  await expect(blocks.nth(0)).toContainText('Ana');
+  await expect(blocks.nth(0).locator('ul > li')).toHaveCount(1);
+  await expect(blocks.nth(0)).toContainText(
+    'aprobó una publicaciónRTX 3080 Fixture · @vendedor_uno',
   );
-  await expect(feed(page).locator('li').nth(1)).toContainText(
+  await expect(blocks.nth(1).locator('ul > li')).toHaveCount(2);
+  await expect(blocks.nth(1).locator('ul > li').nth(0)).toContainText(
     'Beto anotó por qué sigue retenido un pago al vendedor',
   );
-  await expect(feed(page).locator('li').nth(2)).toContainText(
+  await expect(blocks.nth(1).locator('ul > li').nth(1)).toContainText(
     'Beto resolvió un problema con un reembolso',
   );
+  await expect(feed(page).locator('time')).toHaveCount(3);
   await expect(feed(page)).not.toContainText('hizo un cambio en el panel');
 
-  // At 1440 px the feed is a side column.
-  await page.setViewportSize({ width: 1440, height: 900 });
+  // At 1440 px the feed is a floating panel beside the area panels.
   const wideList = (await lists(page).boundingBox())!;
   const wideFeed = (await feed(page).boundingBox())!;
   expect(wideFeed.x).toBeGreaterThanOrEqual(wideList.x + wideList.width);
   expect(wideFeed.y).toBeLessThan(wideList.y + wideList.height);
 
   expect(backend.unexpected).toEqual([]);
+});
+
+test('an info button explains its queue or area on hover, focus and click, and never navigates', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const backend = await openHome(page, context, baseURL!, {
+    status: 200,
+    queues: busyQueues(),
+  });
+  const hint =
+    'Pagos a vendedores que ya pasaron su fecha límite. Revísalos hoy para decidir qué hacer.';
+  const info = lists(page).getByRole('button', {
+    name: 'Qué es Pagos vencidos',
+  });
+  await expect(info).toHaveAccessibleDescription(hint);
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toHaveCount(0);
+
+  // Hover opens it, leaving closes it.
+  await info.hover();
+  await expect(tip).toHaveText(hint);
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveCount(0);
+
+  // Keyboard focus opens it, Escape closes it.
+  await info.focus();
+  await expect(tip).toHaveText(hint);
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+  await expect(info).toBeFocused();
+
+  // A click opens it without following the row link; the next click closes it.
+  await info.click();
+  await expect(tip).toHaveText(hint);
+  await expect(page).toHaveURL(/\/$/);
+  await info.click();
+  await expect(tip).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+  // Clicking the open explanation, which covers the rows below, stays too.
+  await info.click();
+  await tip.click();
+  await expect(page).toHaveURL(/\/$/);
+
+  // The area title has one too.
+  const areaInfo = area(page, 'Dinero').getByRole('button', {
+    name: 'Qué cubre Dinero',
+  });
+  await areaInfo.click();
+  await expect(tip).toHaveText(
+    'Pagos a vendedores y reembolsos a compradores que esperan una decisión.',
+  );
+  await page.keyboard.press('Escape');
+  await expect(tip).toHaveCount(0);
+  await expect(page).toHaveURL(/\/$/);
+
+  // The row itself still opens its screen.
+  await rowLink(page, 'Pagos vencidos').click();
+  await expect(page).toHaveURL(/\/payments\?tab=overdue$/);
+  expect(
+    backend.unexpected.every((call) =>
+      call.endsWith('/functions/v1/get-connect-payout-release-queue'),
+    ),
+  ).toBe(true);
 });
 
 test('a Pagos row opens the screen on its tab', async ({
@@ -393,7 +507,7 @@ test('a Pagos row opens the screen on its tab', async ({
     status: 200,
     queues: busyQueues(),
   });
-  await row(page, 'Pagos vencidos').click();
+  await rowLink(page, 'Pagos vencidos').click();
   await expect(page).toHaveURL(/\/payments\?tab=overdue$/);
   await expect(
     page.getByRole('tab', { name: /Pagos vencidos/ }),
@@ -407,20 +521,18 @@ test('a Pagos row opens the screen on its tab', async ({
 });
 
 // The two Necesita atención queues open the same tab on different chips.
-for (const { label, query, chip, other, quiet } of [
+for (const { label, query, chip, other } of [
   {
     label: 'Reembolsos con problema',
     query: 'tab=action-required&view=refunds',
     chip: 'Reembolsos',
     other: 'Dispersiones',
-    quiet: false,
   },
   {
     label: 'Pagos con error o detenidos',
     query: 'tab=action-required&view=payouts',
     chip: 'Dispersiones',
     other: 'Reembolsos',
-    quiet: true,
   },
 ]) {
   test(`"${label}" opens Necesita atención on the ${chip} chip`, async ({
@@ -432,10 +544,7 @@ for (const { label, query, chip, other, quiet } of [
       status: 200,
       queues: busyQueues(),
     });
-    if (quiet) await page.getByText('Al día · 2 listas sin pendientes').click();
-    await (quiet ? quietRows(page) : mainRows(page))
-      .filter({ hasText: label })
-      .click();
+    await rowLink(page, label).click();
     await expect(page).toHaveURL(new RegExp(`/payments\\?${query}$`));
     await expect(
       page.getByRole('tab', { name: /Necesita atención/ }),
@@ -458,7 +567,7 @@ for (const { label, query, chip, other, quiet } of [
   });
 }
 
-test('a failed request offers a retry, shows "Sin dato" on every list, and keeps the feed', async ({
+test('a failed request offers a retry, shows "Sin dato" in every slot, and keeps the feed', async ({
   page,
   context,
   baseURL,
@@ -469,21 +578,26 @@ test('a failed request offers a retry, shows "Sin dato" on every list, and keeps
   await expect(alert).toContainText(
     'Esto no quiere decir que no haya nada que hacer.',
   );
-  await expect(mainRows(page)).toHaveCount(9);
+  await expect(links(page)).toHaveCount(9);
+  // Nine rows and three panel headers.
   await expect(lists(page).getByText('Sin dato', { exact: true })).toHaveCount(
-    9,
+    12,
   );
   await expect(lists(page).getByText('0', { exact: true })).toHaveCount(0);
   await expect(
     page.getByText(/^No se pudo actualizar · último intento a las \d\d:\d\d$/),
   ).toBeVisible();
-  await expect(feed(page).locator('li')).toHaveCount(3);
+  await expect(feed(page).locator('time')).toHaveCount(3);
+  // The retry is the page's single primary action, in lion.
+  await expect(
+    alert.getByRole('button', { name: 'Intentar de nuevo' }),
+  ).toHaveCSS('background-color', LION);
 
   backend.counts = { status: 200, queues: busyQueues() };
   const readsBefore = backend.countReads;
   await alert.getByRole('button', { name: 'Intentar de nuevo' }).click();
   await expect(alert).toBeHidden();
-  await expect(mainRows(page)).toHaveCount(7);
+  await expect(links(page)).toHaveCount(9);
   await expect(
     row(page, 'Disputas abiertas').getByText('3', { exact: true }),
   ).toBeVisible();
@@ -491,7 +605,7 @@ test('a failed request offers a retry, shows "Sin dato" on every list, and keeps
   expect(backend.unexpected).toEqual([]);
 });
 
-test('with nothing pending the admin sees the all-clear state', async ({
+test('with nothing pending every panel says Al día and the page says so once', async ({
   page,
   context,
   baseURL,
@@ -500,23 +614,22 @@ test('with nothing pending the admin sees the all-clear state', async ({
     status: 200,
     queues: clearQueues(),
   });
-  await expect(page.getByRole('status')).toContainText('Todo al día.');
-  await expect(page.getByRole('status')).toContainText(
-    'No hay nada pendiente.',
+  await expect(page.getByRole('status')).toHaveText(
+    'Todo al día. No hay nada pendiente.',
   );
-  await expect(mainRows(page)).toHaveCount(0);
-  await expect(page.getByText(/^Tienes pendientes/)).toHaveCount(0);
+  for (const title of AREAS)
+    await expect(
+      area(page, title).getByText('Al día', { exact: true }),
+    ).toBeVisible();
+  await expect(links(page)).toHaveCount(9);
   await expect(
-    page.getByText('Al día · 9 listas sin pendientes'),
-  ).toBeVisible();
-  // The group opens by itself when everything is clear.
-  await expect(quietRows(page)).toHaveCount(9);
-  await expect(quietRows(page).first()).toBeVisible();
+    lists(page).getByText('Sin pendientes', { exact: true }),
+  ).toHaveCount(9);
   await expect(page.getByText('Urgente', { exact: true })).toHaveCount(0);
   expect(backend.unexpected).toEqual([]);
 });
 
-test('at 390 px the feed moves below the lists', async ({
+test('at 390 px the panels stack and the feed moves below them', async ({
   page,
   context,
   baseURL,
@@ -526,16 +639,29 @@ test('at 390 px the feed moves below the lists', async ({
     status: 200,
     queues: busyQueues(),
   });
-  await expect(mainRows(page)).toHaveCount(7);
-  await expect(feed(page).locator('li')).toHaveCount(3);
+  await expect(links(page)).toHaveCount(9);
+  await expect(feed(page).locator('time')).toHaveCount(3);
+  const boxes = await Promise.all(
+    AREAS.map(async (title) => (await area(page, title).boundingBox())!),
+  );
+  expect(boxes[1].y).toBeGreaterThanOrEqual(boxes[0].y + boxes[0].height);
+  expect(boxes[2].y).toBeGreaterThanOrEqual(boxes[1].y + boxes[1].height);
   const list = (await lists(page).boundingBox())!;
   const aside = (await feed(page).boundingBox())!;
   expect(aside.y).toBeGreaterThanOrEqual(list.y + list.height);
   expect(aside.x).toBeLessThan(list.x + list.width);
-  // Nothing scrolls sideways.
+  // An open explanation stays inside the screen; nothing scrolls sideways.
+  await lists(page)
+    .getByRole('button', {
+      name: 'Qué es Paquetes que se movieron después de cancelar',
+    })
+    .click();
+  await expect(page.getByRole('tooltip')).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+  const tip = (await page.getByRole('tooltip').boundingBox())!;
+  expect(tip.x + tip.width).toBeLessThanOrEqual(390);
   expect(backend.unexpected).toEqual([]);
 });
