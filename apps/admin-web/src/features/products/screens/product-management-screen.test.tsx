@@ -35,6 +35,7 @@ if (process.env.PRODUCT_SCREEN_CHILD !== '1') {
     row('Vendido', 'sold', null),
     row('Rechazado', 'rejected', null),
     row('Escondido', 'hidden', '2026-12-05T00:00:00.000Z'),
+    row('Suspendido', 'hidden', null),
   ];
 
   let tabs: string[] = [];
@@ -152,12 +153,13 @@ if (process.env.PRODUCT_SCREEN_CHILD !== '1') {
     expect(tabs.at(-1)).toBe('active');
   });
 
-  it('offers hide for rejected, restore for hidden and nothing for sold in history', () => {
+  it('offers hide for rejected and held, restore for deleted and nothing for sold in history', () => {
     const h = harness();
     h.openTab('history');
     expect(h.labels()).toEqual([
       'Ocultar producto Rechazado',
       'Restaurar producto Escondido',
+      'Ocultar producto Suspendido',
     ]);
     expect(tabs.at(-1)).toBe('history');
     const markup = renderToStaticMarkup(h.render());

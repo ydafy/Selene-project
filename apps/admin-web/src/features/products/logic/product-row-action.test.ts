@@ -17,6 +17,12 @@ describe('productRowAction', () => {
     }
   });
 
+  it('offers hide for a hidden product that was not deleted (account hold or seller pause)', () => {
+    expect(productRowAction({ status: 'hidden', deleted_at: null })).toBe(
+      'hide',
+    );
+  });
+
   it('offers restore for a hidden product', () => {
     expect(
       productRowAction({

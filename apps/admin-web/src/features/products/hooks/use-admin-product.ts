@@ -41,6 +41,8 @@ const PAGE_SIZE = 20;
 
 // Hiding or restoring moves a product between tabs, and a refusal means the
 // list was stale, so both tabs and both counts refetch after every attempt.
+// The refetches start on settle but are not awaited: the action resolves when
+// the RPC completes, even if a refetch stalls.
 const ADMIN_PRODUCTS_KEY = ['admin-products'] as const;
 const ADMIN_PRODUCT_COUNTS_KEY = ['admin-products-counts'] as const;
 
@@ -100,11 +102,10 @@ export const useAdminProduct = (tab: ProductTab, search: string) => {
   const products = query.data?.pages.flatMap((p) => p.data) ?? [];
   const total = query.data?.pages[0]?.total ?? 0;
 
-  const refreshBothTabs = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: ADMIN_PRODUCTS_KEY }),
-      queryClient.invalidateQueries({ queryKey: ADMIN_PRODUCT_COUNTS_KEY }),
-    ]);
+  const refreshBothTabs = () => {
+    void queryClient.invalidateQueries({ queryKey: ADMIN_PRODUCTS_KEY });
+    void queryClient.invalidateQueries({ queryKey: ADMIN_PRODUCT_COUNTS_KEY });
+  };
 
   const showError = (error: unknown) => {
     toast.error(productActionErrorMessage(error));

@@ -30,11 +30,12 @@ const InputModalBody = ({
   const [value, setValue] = useState('');
 
   const trimmed = value.trim();
+  // Count code points, as Postgres char_length does, so an emoji counts once.
+  const length = [...trimmed].length;
   const isTooShort =
-    minLength !== undefined && trimmed.length > 0 && trimmed.length < minLength;
+    minLength !== undefined && length > 0 && length < minLength;
   const isValid =
-    trimmed.length > 0 &&
-    (minLength === undefined || trimmed.length >= minLength);
+    length > 0 && (minLength === undefined || length >= minLength);
 
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">

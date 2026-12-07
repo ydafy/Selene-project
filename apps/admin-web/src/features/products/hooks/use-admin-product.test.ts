@@ -35,6 +35,7 @@ if (process.env.ADMIN_PRODUCT_HOOK_CHILD !== '1') {
   let rpcResponse: { data: unknown; error: unknown };
   let role = 'admin';
   const invalidations: unknown[] = [];
+  let invalidationResult: () => Promise<void>;
   const toasts: Array<[string, string]> = [];
 
   function builder(table: string) {
@@ -79,8 +80,9 @@ if (process.env.ADMIN_PRODUCT_HOOK_CHILD !== '1') {
       },
     }),
     useQueryClient: () => ({
-      invalidateQueries: async (filters: unknown) => {
+      invalidateQueries: (filters: unknown) => {
         invalidations.push(filters);
+        return invalidationResult();
       },
     }),
     keepPreviousData: undefined,
@@ -124,7 +126,41 @@ if (process.env.ADMIN_PRODUCT_HOOK_CHILD !== '1') {
     rpcResponse = { data: true, error: null };
     role = 'admin';
     invalidations.length = 0;
+    invalidationResult = async () => undefined;
     toasts.length = 0;
+  });
+
+  const settlesWithin = (action: Promise<unknown>) =>
+    Promise.race([
+      action.then(
+        () => 'resolved',
+        () => 'rejected',
+      ),
+      new Promise((resolve) => setTimeout(() => resolve('pending'), 50)),
+    ]);
+
+  it('resolves a hide when the RPC completes, without waiting for the refetches', async () => {
+    invalidationResult = () => new Promise<void>(() => undefined);
+    const { softDelete } = useAdminProduct('active', '');
+    expect(
+      await settlesWithin(
+        softDelete({ productId: 'p1', reason: 'Motivo válido' }),
+      ),
+    ).toBe('resolved');
+    expect(invalidations).toEqual(bothTabsAndCounts);
+  });
+
+  it('settles a restore and a refused hide without waiting for the refetches', async () => {
+    invalidationResult = () => new Promise<void>(() => undefined);
+    const { restoreProduct, softDelete } = useAdminProduct('history', '');
+    expect(await settlesWithin(restoreProduct('p1'))).toBe('resolved');
+    rpcResponse = { data: false, error: null };
+    expect(
+      await settlesWithin(
+        softDelete({ productId: 'p1', reason: 'Motivo válido' }),
+      ),
+    ).toBe('rejected');
+    expect(invalidations).toEqual([...bothTabsAndCounts, ...bothTabsAndCounts]);
   });
 
   it('lists the active tab with its statuses, newest first, 20 per page', async () => {
