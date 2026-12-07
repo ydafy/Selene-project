@@ -11,7 +11,8 @@
  * odd/tasks/table-cleanup.md S6b).
  * A lasting condition (failed, overdue, unsupported-schedule) is reported once
  * per change and again every 24 h (`fn_cron_watch_sync`), and marked only after
- * Sentry acknowledged it (`fn_cron_watch_mark_reported`; S9, #620).
+ * Sentry acknowledged it (`fn_cron_watch_mark_reported`; S9, #620). Each
+ * pg_net HTTP failure goes through the same state and is reported once (#858).
  */
 import { createClient } from '../_shared/supabase-js.ts';
 import { readSupabaseSecretKey } from '../_shared/supabase-secret-key.ts';

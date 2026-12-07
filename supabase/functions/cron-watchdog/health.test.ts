@@ -20,6 +20,8 @@ const row = (overrides: Partial<CronHealthRow> = {}): CronHealthRow => ({
   last_http_failed_at: null,
   last_http_error: null,
   first_seen_at: null,
+  last_http_failed_request_id: null,
+  http_failures_unreported: 0,
   ...overrides,
 });
 
@@ -178,11 +180,11 @@ describe('evaluateCronHealth', () => {
       ]);
     });
 
-    it('still flags the failure exactly at the window edge', () => {
+    it('still flags the failure exactly at the 60-minute window edge', () => {
       const rows = [
         row({
           jobname: 'edge',
-          last_http_failed_at: minutesAgo(20),
+          last_http_failed_at: minutesAgo(60),
           last_http_error: 'timed out',
         }),
       ];
@@ -191,15 +193,15 @@ describe('evaluateCronHealth', () => {
           jobname: 'edge',
           reason: 'http-failed',
           httpError: 'timed out',
-          httpFailedAt: minutesAgo(20),
+          httpFailedAt: minutesAgo(60),
         },
       ]);
     });
 
-    it('does not alarm again for a failure older than the window', () => {
+    it('does not flag a failure first seen after the 60-minute window', () => {
       const rows = [
         row({
-          last_http_failed_at: minutesAgo(21),
+          last_http_failed_at: minutesAgo(61),
           last_http_error: 'HTTP 500',
         }),
       ];
@@ -231,7 +233,7 @@ describe('evaluateCronHealth', () => {
       const rows = [
         row({
           jobname: 'old-http',
-          last_http_failed_at: minutesAgo(60),
+          last_http_failed_at: minutesAgo(61),
           last_http_error: 'HTTP 500',
           ...overrides,
         }),

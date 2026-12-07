@@ -21,6 +21,13 @@ export interface CronHealthRow {
    * jobid, #852). Starts the grace of a job that never ran (#620).
    */
   first_seen_at: string | null;
+  /** pg_net request id of the newest failed HTTP response, if any (#858). */
+  last_http_failed_request_id: number | null;
+  /**
+   * Failed HTTP responses of the last day after the newest one Sentry accepted
+   * (all of them when none was): how many calls an HTTP report stands for.
+   */
+  http_failures_unreported: number;
 }
 
 export type CronUnhealthyReason =
@@ -43,12 +50,13 @@ const GRACE_MINUTES = 5;
 /** The watchdog's own schedule (`*\/15 * * * *`, see index.ts). */
 const WATCHDOG_INTERVAL_MINUTES = 15;
 /**
- * An HTTP failure is reported when it happened within the last watchdog
- * interval plus the grace, so a late watchdog run does not miss it and a single
- * old failure does not alarm forever (at most one extra report, grouped by
- * fingerprint).
+ * How old an HTTP failure may be when the watchdog first sees it. Duplicates
+ * are prevented by the watch state (`internal.cron_job_watch`: each failure is
+ * reported until Sentry accepts it, then never again, #858), so the window only
+ * bounds first sight: a late or skipped watchdog run still reports a failure,
+ * and a failure from before a long outage is not reported.
  */
-const HTTP_FAILURE_WINDOW_MINUTES = WATCHDOG_INTERVAL_MINUTES + GRACE_MINUTES;
+const HTTP_FAILURE_WINDOW_MINUTES = 4 * WATCHDOG_INTERVAL_MINUTES;
 
 /** Interval in minutes for the supported schedule shapes, or null when unsupported. */
 const intervalMinutes = (schedule: string): number | null => {

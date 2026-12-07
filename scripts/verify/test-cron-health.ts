@@ -23,6 +23,8 @@ type Row = {
   first_seen_at: Date | null;
   // bigint: the driver may return it as a string; compare with Number().
   jobid: number | string;
+  last_http_failed_request_id: number | string | null;
+  http_failures_unreported: number;
 };
 
 function databaseUrl(): string {
@@ -149,6 +151,8 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
           last_http_error: null,
           first_seen_at: null,
           jobid: job,
+          last_http_failed_request_id: null,
+          http_failures_unreported: 0,
         },
       );
     },

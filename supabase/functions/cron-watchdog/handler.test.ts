@@ -24,6 +24,8 @@ const healthyRow = (jobname: string, jobid = 1): CronHealthRow => ({
   last_http_failed_at: null,
   last_http_error: null,
   first_seen_at: null,
+  last_http_failed_request_id: null,
+  http_failures_unreported: 0,
 });
 
 const minutesAgo = (minutes: number): string =>
@@ -67,6 +69,9 @@ interface FakeWatchRow {
   observedReason: string | null;
   observedSince: string | null;
   reportedAt: string | null;
+  /** Newest HTTP failure Sentry accepted (#858). */
+  httpReportedRequestId?: number | null;
+  httpReportedCreated?: string | null;
 }
 
 /**
@@ -76,17 +81,29 @@ interface FakeWatchRow {
  * new occurrence with its own observed_since (SINCE(n)) and nothing delivered
  * (#853); a mark sets reported_at only while the row holds the occurrence it
  * names (compare-and-set, #851). A changed jobid restarts the row (#852):
- * first_seen_at = now, no occurrence, no 'clear'.
+ * first_seen_at = now, no occurrence, no delivered HTTP failure, no 'clear'.
+ * An HTTP failure (#858) is reported while its (request_id, created) differs
+ * from the delivered one and is not older; its mark only moves forward.
  */
 function fakeCronWatch() {
   const rows = new Map<string, FakeWatchRow>();
   let occurrences = 0;
+  const newer = (
+    created: string,
+    requestId: number,
+    row: FakeWatchRow,
+  ): boolean => {
+    if (!row.httpReportedCreated) return true;
+    const a = Date.parse(created);
+    const b = Date.parse(row.httpReportedCreated);
+    return a > b || (a === b && requestId !== row.httpReportedRequestId);
+  };
   const sync = (jobs: CronWatchJob[]): CronWatchAction[] => {
     const listed = new Set(jobs.map((job) => job.jobname));
     for (const jobname of [...rows.keys()])
       if (!listed.has(jobname)) rows.delete(jobname);
     const actions: CronWatchAction[] = [];
-    for (const { jobname, jobid, reason } of jobs) {
+    for (const { jobname, jobid, reason, http_failure } of jobs) {
       let row = rows.get(jobname);
       if (!row || row.jobid !== jobid) {
         row = {
@@ -110,6 +127,7 @@ function fakeCronWatch() {
           action: 'clear',
           reason: row.observedReason,
           observed_since: null,
+          http_request_id: null,
         });
         row.observedReason = null;
         row.observedSince = null;
@@ -120,19 +138,42 @@ function fakeCronWatch() {
           action: 'report',
           reason: row.observedReason,
           observed_since: row.observedSince,
+          http_request_id: null,
+        });
+      }
+      if (
+        http_failure &&
+        newer(http_failure.created, http_failure.request_id, row)
+      ) {
+        actions.push({
+          jobname,
+          action: 'report',
+          reason: 'http-failed',
+          observed_since: http_failure.created,
+          http_request_id: http_failure.request_id,
         });
       }
     }
-    return actions.sort((a, b) => (a.jobname < b.jobname ? -1 : 1));
+    const key = (a: CronWatchAction) =>
+      `${a.jobname}\u0000${a.action}\u0000${a.reason ?? ''}`;
+    return actions.sort((a, b) => (key(a) < key(b) ? -1 : 1));
   };
   const mark = (jobs: CronWatchReport[]): number => {
     let updated = 0;
-    for (const { jobname, reason, observed_since } of jobs) {
-      const row = rows.get(jobname);
+    for (const report of jobs) {
+      const row = rows.get(report.jobname);
+      if (!row) continue;
+      if (report.reason === 'http-failed') {
+        if (!newer(report.observed_since, report.http_request_id, row))
+          continue;
+        row.httpReportedRequestId = report.http_request_id;
+        row.httpReportedCreated = report.observed_since;
+        updated += 1;
+        continue;
+      }
       if (
-        !row ||
-        row.observedReason !== reason ||
-        row.observedSince !== observed_since
+        row.observedReason !== report.reason ||
+        row.observedSince !== report.observed_since
       )
         continue;
       row.reportedAt = NOW.toISOString();
@@ -429,11 +470,15 @@ describe('cron-watchdog handler', () => {
         ...healthyRow('dispatch-push'),
         last_http_failed_at: minutesAgo(2),
         last_http_error: 'HTTP 503',
+        last_http_failed_request_id: 501,
+        http_failures_unreported: 1,
       },
       {
         ...healthyRow('old-failure'),
         last_http_failed_at: minutesAgo(90),
         last_http_error: 'HTTP 500',
+        last_http_failed_request_id: 502,
+        http_failures_unreported: 1,
       },
     ];
     const ctx = setup({ data: rows, error: null });
@@ -461,6 +506,8 @@ describe('cron-watchdog handler', () => {
         last_http_failed_at: minutesAgo(1),
         last_http_error:
           'Could not resolve https://abc.supabase.co/functions/v1/purge?key=s3cret now',
+        last_http_failed_request_id: 503,
+        http_failures_unreported: 1,
       },
     ];
     const ctx = setup({ data: rows, error: null });
@@ -473,7 +520,7 @@ describe('cron-watchdog handler', () => {
 
   it('keeps the failed, overdue and unsupported-schedule reports unchanged', async () => {
     const oldHttpFailure = {
-      last_http_failed_at: minutesAgo(60),
+      last_http_failed_at: minutesAgo(61),
       last_http_error: 'HTTP 500',
     };
     const rows: CronHealthRow[] = [
@@ -804,10 +851,22 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     ...healthyRow(jobname),
     last_status: 'failed',
   });
-  const httpFailed = (jobname: string): CronHealthRow => ({
+  const httpFailed = (
+    jobname: string,
+    requestId = 900,
+    ago = 2,
+    unreported = 1,
+  ): CronHealthRow => ({
     ...healthyRow(jobname),
-    last_http_failed_at: minutesAgo(2),
+    last_http_failed_at: minutesAgo(ago),
     last_http_error: 'HTTP 503',
+    last_http_failed_request_id: requestId,
+    http_failures_unreported: unreported,
+  });
+  const httpMessage = (jobname: string, ago: number, suffix = '') => ({
+    message: `cron ${jobname} http-failed: HTTP 503 at ${minutesAgo(ago)}${suffix}`,
+    fingerprint: ['cron-unhealthy', jobname, 'http-failed'],
+    tags: { 'cron.job': jobname, 'cron.reason': 'http-failed' },
   });
   const failedMessage = (jobname: string) => ({
     message: `cron ${jobname} failed`,
@@ -829,9 +888,14 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
 
     expect(ctx.syncCalls).toEqual([
       [
-        { jobname: 'a-ok', jobid: 1, reason: null },
-        { jobname: 'b-fail', jobid: 1, reason: 'failed' },
-        { jobname: 'd-weekly', jobid: 1, reason: 'unsupported-schedule' },
+        { jobname: 'a-ok', jobid: 1, reason: null, http_failure: null },
+        { jobname: 'b-fail', jobid: 1, reason: 'failed', http_failure: null },
+        {
+          jobname: 'd-weekly',
+          jobid: 1,
+          reason: 'unsupported-schedule',
+          http_failure: null,
+        },
       ],
     ]);
   });
@@ -845,8 +909,8 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
 
     expect(ctx.syncCalls).toEqual([
       [
-        { jobname: 'a-job', jobid: 7, reason: null },
-        { jobname: 'b-job', jobid: 42, reason: null },
+        { jobname: 'a-job', jobid: 7, reason: null, http_failure: null },
+        { jobname: 'b-job', jobid: 42, reason: null, http_failure: null },
       ],
     ]);
   });
@@ -886,7 +950,7 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
 
     expect((await recreated.json()).unhealthy).toEqual([]);
     expect(ctx.syncCalls.at(-1)).toEqual([
-      { jobname: 'purge', jobid: 2, reason: null },
+      { jobname: 'purge', jobid: 2, reason: null, http_failure: null },
     ]);
     expect(ctx.messages.map((m) => m.message)).toEqual(['cron purge overdue']);
     expect(ctx.infos).toEqual([]);
@@ -1054,36 +1118,203 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     ]);
   });
 
-  it('reports http-failed directly on every run and never sends it to the state RPCs', async () => {
+  it('reports a pg_net failure once when the watchdog runs twice over it (#858)', async () => {
     const ctx = setup({ data: [httpFailed('push')], error: null });
+    await ctx.handler(authorized());
+    const second = await ctx.handler(authorized());
+
+    expect(ctx.messages).toEqual([httpMessage('push', 2)]);
+    expect(ctx.cronReportBatches).toEqual([
+      [{ ...httpMessage('push', 2), extra: {} }],
+    ]);
+    const job = {
+      jobname: 'push',
+      jobid: 1,
+      reason: null,
+      http_failure: { request_id: 900, created: minutesAgo(2) },
+    };
+    expect(ctx.syncCalls).toEqual([[job], [job]]);
+    expect(ctx.markCalls).toEqual([
+      [
+        {
+          jobname: 'push',
+          reason: 'http-failed',
+          observed_since: minutesAgo(2),
+          http_request_id: 900,
+        },
+      ],
+    ]);
+    expect(ctx.markResults).toEqual([1]);
+    // The response still lists the current state.
+    expect((await second.json()).unhealthy).toEqual([
+      { jobname: 'push', reason: 'http-failed' },
+    ]);
+  });
+
+  it('passes the failure time to the sync and the mark exactly as the database returned it, microseconds included', async () => {
+    // A time rounded to milliseconds (a JS Date) would be stored older than
+    // the real failure, so the sync would report it again on every run.
+    const created = '2026-10-21T11:58:00.123456+00:00';
+    const ctx = setup({
+      data: [{ ...httpFailed('push'), last_http_failed_at: created }],
+      error: null,
+    });
     await ctx.handler(authorized());
     await ctx.handler(authorized());
 
-    const expected = {
-      message: `cron push http-failed: HTTP 503 at ${minutesAgo(2)}`,
-      fingerprint: ['cron-unhealthy', 'push', 'http-failed'],
-      tags: { 'cron.job': 'push', 'cron.reason': 'http-failed' },
-    };
-    expect(ctx.messages).toEqual([expected, expected]);
+    expect(ctx.syncCalls.map((call) => call[0].http_failure)).toEqual([
+      { request_id: 900, created },
+      { request_id: 900, created },
+    ]);
+    expect(ctx.markCalls).toEqual([
+      [
+        {
+          jobname: 'push',
+          reason: 'http-failed',
+          observed_since: created,
+          http_request_id: 900,
+        },
+      ],
+    ]);
+    expect(ctx.messages).toHaveLength(1);
+  });
+
+  it('reports a failure first seen by a late run (40 minutes old, inside the window) once', async () => {
+    const ctx = setup({ data: [httpFailed('push', 900, 40)], error: null });
+    await ctx.handler(authorized());
+    await ctx.handler(authorized());
+
+    expect(ctx.messages).toEqual([httpMessage('push', 40)]);
+    expect(ctx.markCalls).toEqual([
+      [
+        {
+          jobname: 'push',
+          reason: 'http-failed',
+          observed_since: minutesAgo(40),
+          http_request_id: 900,
+        },
+      ],
+    ]);
+  });
+
+  it('sends a failure again on the next run when Sentry rejected it', async () => {
+    const ctx = setup(
+      { data: [httpFailed('push')], error: null },
+      SECRET,
+      {},
+      { delivered: false },
+    );
+    await ctx.handler(authorized());
+    expect(ctx.markCalls).toEqual([]);
+
+    ctx.setDelivered(true);
+    await ctx.handler(authorized());
+    await ctx.handler(authorized());
+
+    expect(ctx.cronReportBatches.map((b) => b.map((e) => e.message))).toEqual([
+      [httpMessage('push', 2).message],
+      [httpMessage('push', 2).message],
+    ]);
+    expect(ctx.markResults).toEqual([1]);
+  });
+
+  it('reports a new failure (new request id) as a new event', async () => {
+    const ctx = setup({ data: [httpFailed('push')], error: null });
+    await ctx.handler(authorized());
+    ctx.setHealth([httpFailed('push', 901, 1)]);
+    await ctx.handler(authorized());
+
+    expect(ctx.messages).toEqual([
+      httpMessage('push', 2),
+      httpMessage('push', 1),
+    ]);
+    expect(
+      ctx.markCalls.map((call) =>
+        call.map((r) => ('http_request_id' in r ? r.http_request_id : null)),
+      ),
+    ).toEqual([[900], [901]]);
+    expect(ctx.markResults).toEqual([1, 1]);
+  });
+
+  it('says how many failed calls the event stands for when there are more than one', async () => {
+    const ctx = setup({ data: [httpFailed('push', 900, 2, 3)], error: null });
+    await ctx.handler(authorized());
+
+    expect(ctx.messages).toEqual([
+      httpMessage('push', 2, ' (3 failed calls since the last report)'),
+    ]);
+  });
+
+  it('reports an HTTP failure without a request id directly, without the state RPCs', async () => {
+    const ctx = setup({
+      data: [{ ...httpFailed('push'), last_http_failed_request_id: null }],
+      error: null,
+    });
+    await ctx.handler(authorized());
+
+    expect(ctx.messages).toEqual([httpMessage('push', 2)]);
     expect(ctx.syncCalls).toEqual([
-      [{ jobname: 'push', jobid: 1, reason: null }],
-      [{ jobname: 'push', jobid: 1, reason: null }],
+      [{ jobname: 'push', jobid: 1, reason: null, http_failure: null }],
     ]);
     expect(ctx.cronReportBatches).toEqual([]);
     expect(ctx.markCalls).toEqual([]);
   });
 
-  it('keeps the lasting reason of a job that also has a recent HTTP failure', async () => {
+  it('reports and marks the lasting reason and the HTTP failure of one job together', async () => {
     const ctx = setup({
       data: [{ ...httpFailed('weekly'), schedule: '0 9 * * 1' }],
       error: null,
     });
     await ctx.handler(authorized());
+    await ctx.handler(authorized());
 
-    expect(ctx.syncCalls).toEqual([
-      [{ jobname: 'weekly', jobid: 1, reason: 'unsupported-schedule' }],
+    expect(ctx.syncCalls[0]).toEqual([
+      {
+        jobname: 'weekly',
+        jobid: 1,
+        reason: 'unsupported-schedule',
+        http_failure: { request_id: 900, created: minutesAgo(2) },
+      },
     ]);
+    expect(ctx.messages.map((m) => m.message)).toEqual([
+      httpMessage('weekly', 2).message,
+      'cron weekly unsupported-schedule',
+    ]);
+    expect(ctx.markCalls).toEqual([
+      [
+        {
+          jobname: 'weekly',
+          reason: 'http-failed',
+          observed_since: minutesAgo(2),
+          http_request_id: 900,
+        },
+        {
+          jobname: 'weekly',
+          reason: 'unsupported-schedule',
+          observed_since: SINCE(1),
+        },
+      ],
+    ]);
+    expect(ctx.markResults).toEqual([2]);
     expect(ctx.infos).toEqual([]);
+  });
+
+  it('reports the HTTP failure of a duplicated jobname directly on every run', async () => {
+    const ctx = setup({
+      data: [httpFailed('dup'), healthyRow('dup')],
+      error: null,
+    });
+    await ctx.handler(authorized());
+    await ctx.handler(authorized());
+
+    expect(ctx.syncCalls).toEqual([[], []]);
+    expect(ctx.messages.map((m) => m.message)).toEqual([
+      'cron-watchdog found more than one active pg_cron job named dup',
+      httpMessage('dup', 2).message,
+      'cron-watchdog found more than one active pg_cron job named dup',
+      httpMessage('dup', 2).message,
+    ]);
+    expect(ctx.markCalls).toEqual([]);
   });
 
   it('leaves every copy of a duplicated jobname out of the sync and reports it once', async () => {
@@ -1095,7 +1326,7 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
 
     expect(response.status).toBe(200);
     expect(ctx.syncCalls).toEqual([
-      [{ jobname: 'solo', jobid: 1, reason: 'failed' }],
+      [{ jobname: 'solo', jobid: 1, reason: 'failed', http_failure: null }],
     ]);
     expect(ctx.messages).toEqual([
       {
@@ -1123,7 +1354,7 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
     ],
     ['throws', { syncThrows: true }],
   ] as const)(
-    'reports every lasting unhealthy job and the sync problem when the sync %s',
+    'reports every unhealthy job, HTTP failures included, and the sync problem when the sync %s',
     async (_, watch) => {
       const ctx = setup(
         {
@@ -1143,19 +1374,22 @@ describe('cron-watchdog report state (fn_cron_watch_sync, #620)', () => {
         { jobname: 'a-fail', reason: 'failed' },
         { jobname: 'c-http', reason: 'http-failed' },
       ]);
+      expect(ctx.syncCalls[0]).toContainEqual({
+        jobname: 'c-http',
+        jobid: 1,
+        reason: null,
+        http_failure: { request_id: 900, created: minutesAgo(2) },
+      });
       expect(ctx.messages).toEqual([
-        {
-          message: `cron c-http http-failed: HTTP 503 at ${minutesAgo(2)}`,
-          fingerprint: ['cron-unhealthy', 'c-http', 'http-failed'],
-          tags: { 'cron.job': 'c-http', 'cron.reason': 'http-failed' },
-        },
         {
           message: 'cron-watchdog could not sync cron job state',
           fingerprint: ['cron-watch-sync-failed'],
           tags: { edge_function: 'cron-watchdog' },
         },
         failedMessage('a-fail'),
+        httpMessage('c-http', 2),
       ]);
+      expect(ctx.cronReportBatches).toEqual([]);
       expect(ctx.markCalls).toEqual([]);
     },
   );
