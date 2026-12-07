@@ -58,6 +58,7 @@ export const buildPreviewProduct = (
   publication_shipping_reserve_cents:
     draft.publicationEconomics?.shippingReserveCents ?? 0,
   status_before_account_hold: null,
+  admin_hide_audit_id: null,
 
   // Seller mock required by ProductWithSeller
   seller: seller as Profile,

@@ -1,8 +1,8 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useState, useCallback } from 'react';
 import { Package, Trash2, Search, Archive } from 'lucide-react';
 import { useAdminProduct, type ProductTab } from '../hooks/use-admin-product';
 import { useAdminProductCounts } from '../hooks/use-admin-product-counts';
+import { productRowAction } from '../logic/product-row-action';
 import { useDebounce } from '@/shared/hooks/use-debounce';
 import { StatusBadge } from '@/shared/ui/status-badge';
 import { InputModal } from '@/shared/ui/input-modal';
@@ -110,7 +110,8 @@ export const ProductManagementPage = () => {
         <div>
           <h1 className="text-3xl font-bold">Gestión de Productos</h1>
           <p className="text-blue-light text-sm">
-            Administrar publicaciones y soft-delete.
+            Oculta publicaciones que no deben verse en la app y restáuralas
+            cuando haga falta.
           </p>
         </div>
       </div>
@@ -157,7 +158,7 @@ export const ProductManagementPage = () => {
           />
           <input
             type="text"
-            placeholder="Buscar por nombre o ID..."
+            placeholder="Buscar por nombre, categoría, descripción o especificaciones..."
             className="w-full bg-state-gray border border-white/10 rounded-xl py-2 pl-10 pr-4 text-sm text-platinum focus:border-lion outline-none transition-all focus:ring-2 focus:ring-lion/50"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -231,6 +232,7 @@ export const ProductManagementPage = () => {
                 <tbody>
                   {products.map((product) => {
                     const isDeleted = product.deleted_at !== null;
+                    const action = productRowAction(product);
                     return (
                       <tr
                         key={product.id}
@@ -242,7 +244,7 @@ export const ProductManagementPage = () => {
                           <div className="flex items-center gap-2">
                             {isDeleted && (
                               <span className="text-fire text-[10px] font-bold uppercase">
-                                Eliminado
+                                Oculto
                               </span>
                             )}
                             <span className="font-medium text-platinum truncate max-w-[200px]">
@@ -254,7 +256,7 @@ export const ProductManagementPage = () => {
                           {product.seller?.username ?? '—'}
                         </td>
                         <td className="p-4">
-                          <StatusBadge status={product.status as any} />
+                          <StatusBadge status={product.status} />
                         </td>
                         <td className="p-4 text-right text-platinum">
                           {formatCurrency(centsToMoney(product.price_cents))}
@@ -265,7 +267,7 @@ export const ProductManagementPage = () => {
                           )}
                         </td>
                         <td className="p-4 text-right">
-                          {isDeleted ? (
+                          {action === 'restore' ? (
                             <button
                               onClick={() => restoreProduct(product.id)}
                               disabled={isRestoring}
@@ -275,7 +277,7 @@ export const ProductManagementPage = () => {
                               <Package size={14} />
                               Restaurar
                             </button>
-                          ) : (
+                          ) : action === 'hide' ? (
                             <button
                               onClick={() =>
                                 setModalProduct({
@@ -285,12 +287,12 @@ export const ProductManagementPage = () => {
                                 })
                               }
                               disabled={isDeleting}
-                              aria-label={`Ocultar producto ${product.name} (${product.status})`}
+                              aria-label={`Ocultar producto ${product.name}`}
                               className="p-2 rounded-lg bg-white/5 text-blue-light hover:bg-fire/20 hover:text-fire transition-all outline-none focus:ring-2 focus:ring-lion/50 cursor-pointer"
                             >
                               <Trash2 size={16} />
                             </button>
-                          )}
+                          ) : null}
                         </td>
                       </tr>
                     );

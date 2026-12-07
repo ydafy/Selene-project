@@ -8,12 +8,16 @@ import { supabase } from '@/shared/lib/supabase';
 import { useAuthStore } from '@/shared/store/use-auth-store';
 import { toast } from 'sonner';
 import type { ProductStatus } from '@selene/types';
+import {
+  ProductActionRefusal,
+  productActionErrorMessage,
+} from '../logic/product-action-errors';
 
 interface AdminProduct {
   id: string;
   name: string;
   price_cents: number;
-  status: string;
+  status: ProductStatus;
   category: string;
   condition: string;
   created_at: string;
@@ -35,6 +39,13 @@ const STATUS_GROUPS: Record<ProductTab, readonly ProductStatus[]> = {
 
 const PAGE_SIZE = 20;
 
+// Hiding or restoring moves a product between tabs, and a refusal means the
+// list was stale, so both tabs and both counts refetch after every attempt.
+// The refetches start on settle but are not awaited: the action resolves when
+// the RPC completes, even if a refetch stalls.
+const ADMIN_PRODUCTS_KEY = ['admin-products'] as const;
+const ADMIN_PRODUCT_COUNTS_KEY = ['admin-products-counts'] as const;
+
 /** Escape PostgREST special chars in search input to prevent query errors. */
 const sanitizeSearch = (term: string): string =>
   term.replace(/[%_*']/g, '').trim();
@@ -46,7 +57,7 @@ export const useAdminProduct = (tab: ProductTab, search: string) => {
   const isAdmin = initialized && !!user && profile?.role === 'admin';
 
   const query = useInfiniteQuery({
-    queryKey: ['admin-products', tab, search],
+    queryKey: [...ADMIN_PRODUCTS_KEY, tab, search],
     queryFn: async ({ pageParam = 0 }) => {
       const from = pageParam * PAGE_SIZE;
       const to = from + PAGE_SIZE - 1;
@@ -91,6 +102,15 @@ export const useAdminProduct = (tab: ProductTab, search: string) => {
   const products = query.data?.pages.flatMap((p) => p.data) ?? [];
   const total = query.data?.pages[0]?.total ?? 0;
 
+  const refreshBothTabs = () => {
+    void queryClient.invalidateQueries({ queryKey: ADMIN_PRODUCTS_KEY });
+    void queryClient.invalidateQueries({ queryKey: ADMIN_PRODUCT_COUNTS_KEY });
+  };
+
+  const showError = (error: unknown) => {
+    toast.error(productActionErrorMessage(error));
+  };
+
   const softDeleteMutation = useMutation({
     mutationFn: async ({
       productId,
@@ -109,20 +129,15 @@ export const useAdminProduct = (tab: ProductTab, search: string) => {
 
       if (error) throw error;
       if (data === false) {
-        throw new Error('Producto ya estaba oculto.');
+        throw new ProductActionRefusal('Este producto ya estaba oculto.');
       }
       return data;
     },
     onSuccess: () => {
       toast.success('Producto ocultado correctamente.');
-      queryClient.invalidateQueries({ queryKey: ['admin-products', tab] });
-      queryClient.invalidateQueries({
-        queryKey: ['admin-products-counts'],
-      });
     },
-    onError: (error: Error) => {
-      toast.error(`Error: ${error.message}`);
-    },
+    onError: showError,
+    onSettled: refreshBothTabs,
   });
 
   const restoreMutation = useMutation({
@@ -133,20 +148,17 @@ export const useAdminProduct = (tab: ProductTab, search: string) => {
 
       if (error) throw error;
       if (data === false) {
-        throw new Error('Producto no encontrado o no estaba oculto.');
+        throw new ProductActionRefusal(
+          'No se encontró el producto o ya no estaba oculto.',
+        );
       }
       return data;
     },
     onSuccess: () => {
       toast.success('Producto restaurado correctamente.');
-      queryClient.invalidateQueries({ queryKey: ['admin-products', tab] });
-      queryClient.invalidateQueries({
-        queryKey: ['admin-products-counts'],
-      });
     },
-    onError: (error: Error) => {
-      toast.error(`Error: ${error.message}`);
-    },
+    onError: showError,
+    onSettled: refreshBothTabs,
   });
 
   return {
