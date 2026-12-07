@@ -9,7 +9,7 @@
  * break the dashboard.
  */
 import * as Sentry from '@sentry/react';
-import { classifyQueryError } from './query-error-reporting';
+import { classifyQueryError, wasReported } from './query-error-reporting';
 
 /** The only environments that report. Any other value, or none, never reports. */
 const REPORTING_ENVIRONMENTS: ReadonlySet<string> = new Set([
@@ -58,18 +58,27 @@ export interface FilterableEvent {
   request?: unknown;
   extra?: { [key: string]: unknown };
   fingerprint?: string[];
+  message?: string;
   exception?: {
     values?: { type?: string; value?: string; mechanism?: { type?: string } }[];
   };
 }
 
+/** Emails in free text: an error message can quote a Postgres detail such as `Key (email)=(...)`. */
+const EMAIL = /[\w.+-]+@[\w-]+(\.[\w-]+)+/g;
+
+const maskEmails = (text: string) => text.replace(EMAIL, '[email]');
+
 /**
- * `beforeSend`: strips personal data, drops the SDK's `__serialized__` copy of
- * a non-Error exception (a PostgREST error object carries its message, details
- * and hint), and runs unhandled promise rejections through the query rule
- * (`classifyQueryError`), so a `mutateAsync` without a catch reports exactly
- * what the React Query `onError` would: a reported RPC code becomes an
- * `RpcError` with the code only, and everything else is dropped.
+ * `beforeSend`: strips personal data, masks emails in the message and the
+ * exception values, drops the SDK's `__serialized__` copy of a non-Error
+ * exception (a PostgREST error object carries its message, details and hint),
+ * and runs unhandled promise rejections through the query rule
+ * (`classifyQueryError`). A rejection the React Query `onError` already sent
+ * is dropped, so one fault opens one Sentry issue; otherwise a reported RPC
+ * code becomes an `RpcError` with the code only, and everything else is
+ * dropped. Linked causes come first in `exception.values`, so every value is
+ * checked for the rejection mechanism.
  */
 export const filterEvent = <T extends FilterableEvent>(
   event: T,
@@ -77,13 +86,22 @@ export const filterEvent = <T extends FilterableEvent>(
 ): T | null => {
   stripPersonalData(event);
   if (event.extra) delete event.extra.__serialized__;
-  const exception = event.exception?.values?.[0];
-  if (exception?.mechanism?.type !== UNHANDLED_REJECTION) return event;
+  if (typeof event.message === 'string')
+    event.message = maskEmails(event.message);
+  const values = event.exception?.values ?? [];
+  for (const value of values) {
+    if (typeof value.value === 'string') value.value = maskEmails(value.value);
+  }
+  const rejection = values.find(
+    (value) => value.mechanism?.type === UNHANDLED_REJECTION,
+  );
+  if (!rejection) return event;
+  if (wasReported(hint.originalException)) return null;
   const decision = classifyQueryError(hint.originalException);
   if (!decision) return null;
   if (decision.code !== null) {
-    exception.type = 'RpcError';
-    exception.value = `RPC ${decision.code}`;
+    rejection.type = 'RpcError';
+    rejection.value = `RPC ${decision.code}`;
     event.fingerprint = ['rpc', decision.code];
   }
   return event;

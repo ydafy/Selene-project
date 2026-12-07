@@ -89,6 +89,22 @@ export function classifyQueryError(
   return null;
 }
 
+/**
+ * Errors the React Query `onError` already sent. A `mutateAsync` without a
+ * catch rejects with the same object, and `filterEvent` drops that second
+ * report, which would otherwise open a second Sentry issue.
+ */
+const reported = new WeakSet<object>();
+
+/** Records that this error was already sent to Sentry. */
+export function markReported(error: unknown): void {
+  if (typeof error === 'object' && error !== null) reported.add(error);
+}
+
+/** Whether `reportQueryError` already sent this error. */
+export const wasReported = (error: unknown): boolean =>
+  typeof error === 'object' && error !== null && reported.has(error);
+
 type Capture = (
   error: unknown,
   options?: { fingerprint?: string[] },
@@ -102,6 +118,7 @@ export function reportQueryError(
 ): void {
   const decision = classifyQueryError(error);
   if (!decision) return;
+  markReported(error);
   if (decision.code === null) {
     capture(error);
     return;

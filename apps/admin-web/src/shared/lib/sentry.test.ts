@@ -7,6 +7,7 @@ import {
   type FilterableEvent,
   type SentrySdk,
 } from './sentry';
+import { markReported } from './query-error-reporting';
 
 const DSN = 'https://public@o0.ingest.sentry.io/1';
 
@@ -210,6 +211,56 @@ describe('filterEvent', () => {
     expect(filterEvent(event, { originalException: new Error('boom') })).toBe(
       event,
     );
+  });
+});
+
+describe('filterEvent, review advisories', () => {
+  it('drops a rejection the React Query onError already reported', () => {
+    const original = rpcRejection('42501');
+    markReported(original);
+    expect(
+      filterEvent(rejectionEvent(), { originalException: original }),
+    ).toBeNull();
+  });
+
+  it('finds the rejection mechanism on any exception value (linked causes come first)', () => {
+    const event: FilterableEvent = {
+      exception: {
+        values: [
+          { type: 'Error', value: 'cause', mechanism: { type: 'chained' } },
+          {
+            type: 'UnhandledRejection',
+            value: 'x',
+            mechanism: {
+              type: 'auto.browser.global_handlers.onunhandledrejection',
+            },
+          },
+        ],
+      },
+    };
+    expect(
+      filterEvent(event, { originalException: rpcRejection('P0001') }),
+    ).toBeNull();
+  });
+
+  it('masks emails in exception values and the message of any event', () => {
+    const event: FilterableEvent = {
+      message: 'login failed for ana.perez+1@example.com.mx',
+      exception: {
+        values: [
+          {
+            type: 'Error',
+            value: 'duplicate key (email)=(ana@example.com)',
+            mechanism: { type: 'generic' },
+          },
+        ],
+      },
+    };
+    const sent = filterEvent(event, {});
+    expect(sent?.exception?.values?.[0].value).toBe(
+      'duplicate key (email)=([email])',
+    );
+    expect(sent?.message).toBe('login failed for [email]');
   });
 });
 
