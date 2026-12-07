@@ -12,7 +12,10 @@
  * A lasting condition (failed, overdue, unsupported-schedule) is reported once
  * per change and again every 24 h (`fn_cron_watch_sync`), and marked only after
  * Sentry acknowledged it (`fn_cron_watch_mark_reported`; S9, #620). Each
- * pg_net HTTP failure goes through the same state and is reported once (#858).
+ * pg_net HTTP failure goes through the same state (#858): once Sentry accepted
+ * a failure, the stateful path does not report it again. A jobname shared by
+ * two active jobs, or a failed sync, reports failures directly on every run,
+ * and two overlapping runs may both send a failure before either marks it.
  */
 import { createClient } from '../_shared/supabase-js.ts';
 import { readSupabaseSecretKey } from '../_shared/supabase-secret-key.ts';

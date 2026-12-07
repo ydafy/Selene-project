@@ -50,10 +50,12 @@ const GRACE_MINUTES = 5;
 /** The watchdog's own schedule (`*\/15 * * * *`, see index.ts). */
 const WATCHDOG_INTERVAL_MINUTES = 15;
 /**
- * How old an HTTP failure may be when the watchdog first sees it. Duplicates
- * are prevented by the watch state (`internal.cron_job_watch`: each failure is
- * reported until Sentry accepts it, then never again, #858), so the window only
- * bounds first sight: a late or skipped watchdog run still reports a failure,
+ * How old an HTTP failure may be to be reported, checked against the
+ * failure's own time on every run. The watch state (`internal.cron_job_watch`,
+ * #858) stops a failure Sentry accepted from being reported again; one Sentry
+ * rejected is retried on each run while it is younger than this window
+ * (normally first seen under 15 minutes old, so at least 3 more tries) and
+ * dropped after that. A late or skipped watchdog run still reports a failure,
  * and a failure from before a long outage is not reported.
  */
 const HTTP_FAILURE_WINDOW_MINUTES = 4 * WATCHDOG_INTERVAL_MINUTES;
