@@ -701,7 +701,7 @@ select is(pg_temp.mark(jsonb_build_array(jsonb_build_object('jobname', 'w_h', 'r
     'observed_since', to_char(date_trunc('milliseconds', now()) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))), 0,
   'a mark with observed_since rounded to milliseconds marks nothing');
 select is(pg_temp.mark(jsonb_build_array(jsonb_build_object('jobname', 'w_h', 'reason', 'failed',
-    'observed_since', to_char((date_trunc('milliseconds', now()) + interval '1 microsecond') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))), 0,
+    'observed_since', to_char((date_trunc('milliseconds', now()) + interval '501 microseconds') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))), 0,
   'a mark with an observed_since one microsecond off the stored one marks nothing');
 select is(pg_temp.mark(jsonb_build_array(jsonb_build_object('jobname', 'w_h', 'reason', 'failed',
     'observed_since', to_char((date_trunc('milliseconds', now()) + interval '500 microseconds') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')))), 1,

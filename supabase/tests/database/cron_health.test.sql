@@ -15,7 +15,7 @@
 -- back. Runs against the local database only: `supabase start`,
 -- then `bun run test:db`.
 begin;
-select plan(22);
+select plan(25);
 
 -- Jobs created out of name order: z, a, b, c, then one without a name.
 create temporary table t8_jobs (tag text primary key, jobid bigint not null) on commit drop;
@@ -197,6 +197,33 @@ where jobname = 't8_health_e';
 set local role service_role;
 select is(pg_temp.unreported('e'), 2,
   'a watch row of an earlier job with the same name (another jobid) is ignored: every failure counts');
+
+-- The newest failure is the one with the newest response created time, the key
+-- the delivered-failure mark advances by, not the newest request: job i sent
+-- request A 30 minutes ago and request B 20 minutes ago, but A's failed
+-- response was written 5 minutes ago and B's 15 minutes ago. Picking B would
+-- leave A counted as unreported and never reported while B stays in the window.
+-- The latest status still comes from the newest request (B).
+reset role;
+insert into t8_jobs values ('i', cron.schedule('t8_health_i', '*/5 * * * *', 'select 1'));
+select pg_temp.http('i', interval '5 minutes', 500, false, null);
+select pg_temp.http('i', interval '15 minutes', 502, false, null);
+update internal.cron_http_requests
+set requested_at = now() - case when request_id = currval('t8_request_id') then interval '20 minutes'
+  else interval '30 minutes' end
+where request_id in (currval('t8_request_id') - 1, currval('t8_request_id'));
+select is(
+  (select h.last_http_failed_request_id from public.fn_cron_health() h where h.jobname = 't8_health_i'),
+  currval('t8_request_id') - 1,
+  'the newest failure is the one whose response was created last, even when its request was sent first');
+select is(
+  (select h.last_http_failed_at || ' ' || h.last_http_error from public.fn_cron_health() h where h.jobname = 't8_health_i'),
+  (now() - interval '5 minutes') || ' HTTP 500',
+  'and its failure time and error are that response''s');
+select is(
+  (select h.last_http_status from public.fn_cron_health() h where h.jobname = 't8_health_i'),
+  502,
+  'the latest HTTP status still comes from the newest request');
 
 -- The body checks no role: the EXECUTE grant (function_grants.test.sql) is its only guard.
 reset role;

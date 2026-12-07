@@ -44,12 +44,17 @@ CREATE OR REPLACE FUNCTION public.fn_cron_health()
     FROM resp
     ORDER BY resp.jobname, resp.requested_at DESC, resp.request_id DESC
   ),
+  -- The newest failure per job name is the one whose response was created
+  -- last, not the newest request: the delivered-failure mark
+  -- (http_reported_created) advances by created, so picking by request time
+  -- could hold an older-created failure that was already delivered while a
+  -- later-created one stays counted but unreported (#858).
   f AS (
     SELECT DISTINCT ON (resp.jobname) resp.jobname, resp.created, resp.error,
       resp.request_id
     FROM resp
     WHERE resp.failed
-    ORDER BY resp.jobname, resp.requested_at DESC, resp.request_id DESC
+    ORDER BY resp.jobname, resp.created DESC, resp.request_id DESC
   ),
   -- Failed responses per job name: all of them, and those after the newest
   -- failure Sentry accepted under the watch row with that name (#858). The
