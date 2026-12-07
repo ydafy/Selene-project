@@ -11,6 +11,7 @@ DECLARE
   v_previous_status public.product_status;
   v_deleted_at timestamptz;
   v_audit_id uuid;
+  v_seller_status public.account_status;
 BEGIN
   v_auth_user_id := (current_setting('request.jwt.claims', true)::json->>'sub')::UUID;
 
@@ -22,13 +23,22 @@ BEGIN
     RAISE EXCEPTION 'UNAUTHORIZED_ADMIN_ONLY';
   END IF;
 
-  SELECT deleted_at, admin_hide_audit_id INTO v_deleted_at, v_audit_id
-  FROM public.products
-  WHERE id = p_product_id
-  FOR UPDATE;
+  SELECT p.deleted_at, p.admin_hide_audit_id, pp.status
+  INTO v_deleted_at, v_audit_id, v_seller_status
+  FROM public.products p
+  LEFT JOIN public.profiles_private pp ON pp.id = p.seller_id
+  WHERE p.id = p_product_id
+  FOR UPDATE OF p;
 
   IF v_deleted_at IS NULL THEN
     RETURN false;
+  END IF;
+
+  -- A suspended or banned seller (closure leaves the account banned) cannot
+  -- get a listing back: it would show publicly and enter moderation while the
+  -- seller cannot sell. Lift a suspension first; a missing row is not active.
+  IF v_seller_status IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'SELLER_ACCOUNT_NOT_ACTIVE';
   END IF;
 
   -- Read previous_status only from the admin hide linked to this deletion.
