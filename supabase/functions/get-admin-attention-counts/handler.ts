@@ -46,6 +46,39 @@ type ViewResult = {
 /** Pages of 20 groups read for the oldest overdue or failed payout before giving up with a warning. */
 export const PAYOUT_PAGE_CAP = 25;
 
+/**
+ * How long one source may take, its pages included, before its queue answers `SOURCE_TIMEOUT`.
+ * The sources run in parallel, so this bounds the whole response: well under the Edge Function
+ * request limit (150 s), yet room for 25 sequential payout pages at about 400 ms each.
+ */
+export const SOURCE_DEADLINE_MS = 10_000;
+
+class SourceTimeoutError extends Error {
+  constructor() {
+    super('SOURCE_TIMEOUT');
+  }
+}
+
+/** Runs a source against the deadline; on timeout it aborts the signal so paged reads stop. */
+async function withDeadline<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new SourceTimeoutError());
+    }, ms);
+  });
+  try {
+    return await Promise.race([run(controller.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export type AdminAttentionCountsDeps = {
   /** The user id behind the access token, or null when it does not resolve to a user. */
   getUserId: (accessToken: string) => Promise<string | null>;
@@ -68,6 +101,8 @@ export type AdminAttentionCountsDeps = {
   ) => unknown;
   /** Reports a failed source to Sentry; never throws. */
   reportFailure: (queue: string) => unknown;
+  /** Overrides SOURCE_DEADLINE_MS (tests). */
+  sourceDeadlineMs?: number;
 };
 
 type Counted = { count: number; oldest_at: string | null };
@@ -124,6 +159,7 @@ function payoutAnswer(data: unknown) {
   )
     throw new Error('INVALID_QUEUE_RESPONSE');
   return {
+    raw: answer,
     counts,
     rows: rowsOf(answer.rows),
     totalPages: answer.totalPages,
@@ -167,6 +203,9 @@ export function createAdminAttentionCountsHandler(
     const answer = payoutAnswer(
       unwrap(await deps.payoutQueue('ready', 0, 'selection')),
     );
+    // The SQL selects every selectable group with no page bound; fail rather than understate.
+    if (asRecord(answer.raw)?.selectionComplete !== true)
+      throw new Error('SELECTION_INCOMPLETE');
     const eligible = answer.rows.filter(
       (row) =>
         row.is_eligible === true &&
@@ -186,10 +225,11 @@ export function createAdminAttentionCountsHandler(
       bucket: PayoutBucket,
       since: (row: Record<string, unknown>) => unknown,
     ) =>
-    async (): Promise<Counted> => {
+    async (signal: AbortSignal): Promise<Counted> => {
       const times: unknown[] = [];
       let count = 0;
       for (let page = 0; ; page += 1) {
+        if (signal.aborted) throw new SourceTimeoutError();
         const answer = payoutAnswer(
           unwrap(await deps.payoutQueue(bucket, page, 'page')),
         );
@@ -223,7 +263,10 @@ export function createAdminAttentionCountsHandler(
 
       if (!(await deps.isAdmin(adminId))) return fail(403, 'ADMIN_ONLY');
 
-      const sources: Record<QueueKey, () => Promise<Counted>> = {
+      const sources: Record<
+        QueueKey,
+        (signal: AbortSignal) => Promise<Counted>
+      > = {
         refunds: fromList('fn_list_shipment_refund_problems', 'since'),
         // A run parked with no failure time waits since its shipment completed.
         failed: paged(
@@ -246,8 +289,9 @@ export function createAdminAttentionCountsHandler(
         ready,
       };
 
+      const deadlineMs = deps.sourceDeadlineMs ?? SOURCE_DEADLINE_MS;
       const results = await Promise.allSettled(
-        QUEUE_KEYS.map((key) => sources[key]()),
+        QUEUE_KEYS.map((key) => withDeadline(sources[key], deadlineMs)),
       );
       const queues = QUEUE_KEYS.map((key, index) => {
         const result = results[index];
@@ -259,7 +303,11 @@ export function createAdminAttentionCountsHandler(
               ? result.reason.message
               : String(result.reason),
         });
-        return { key, count: null, oldest_at: null, error: 'SOURCE_FAILED' };
+        const code =
+          result.reason instanceof SourceTimeoutError
+            ? 'SOURCE_TIMEOUT'
+            : 'SOURCE_FAILED';
+        return { key, count: null, oldest_at: null, error: code };
       });
       // Awaited: the runtime may stop the worker once the response is sent.
       await Promise.allSettled(

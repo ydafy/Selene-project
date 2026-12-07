@@ -4,6 +4,7 @@ import {
   createAdminAttentionCountsHandler,
   createSupabaseAdminAttentionCountsPorts,
   PAYOUT_PAGE_CAP,
+  SOURCE_DEADLINE_MS,
   type AdminAttentionCountsDeps,
 } from './handler.ts';
 
@@ -129,8 +130,9 @@ function harness(
   overrides: {
     userId?: string | null;
     admin?: boolean | Error;
-    lists?: Record<string, RpcResult | Error>;
-    payout?: (call: PayoutCall) => RpcResult | Error;
+    lists?: Record<string, RpcResult | Error | Promise<RpcResult>>;
+    payout?: (call: PayoutCall) => RpcResult | Error | Promise<RpcResult>;
+    sourceDeadlineMs?: number;
     views?: Partial<
       Record<
         'verify' | 'disputes',
@@ -159,7 +161,7 @@ function harness(
     },
     listRows: async (name) => {
       sourceCalls.push(name);
-      const result = { ...LISTS, ...overrides.lists }[name];
+      const result = await { ...LISTS, ...overrides.lists }[name];
       if (result instanceof Error) throw result;
       return result;
     },
@@ -167,7 +169,7 @@ function harness(
       sourceCalls.push(`payout:${bucket}`);
       const call = { bucket, page, scope };
       payoutCalls.push(call);
-      const result = (overrides.payout ?? defaultPayout)(call);
+      const result = await (overrides.payout ?? defaultPayout)(call);
       if (result instanceof Error) throw result;
       return result;
     },
@@ -184,8 +186,12 @@ function harness(
     reportFailure: (queue) => {
       reports.push(queue);
     },
+    ...(overrides.sourceDeadlineMs === undefined
+      ? {}
+      : { sourceDeadlineMs: overrides.sourceDeadlineMs }),
   };
   return {
+    deps,
     handler: createAdminAttentionCountsHandler(deps),
     logs,
     reports,
@@ -406,6 +412,154 @@ describe('get-admin-attention-counts handler', () => {
     );
   });
 
+  it('ready counts selectedGroupCount, not the bucket badge', async () => {
+    const h = harness({
+      payout: (call) =>
+        call.bucket === 'ready'
+          ? {
+              data: payoutPage(call, [payoutRow()], {
+                counts: { ...COUNTS, ready: 5 },
+                selectedGroupCount: 1,
+              }),
+              error: null,
+            }
+          : defaultPayout(call),
+    });
+    expect(byKey(await queuesOf(await h.handler(request()))).ready.count).toBe(
+      1,
+    );
+  });
+
+  it('ignores eligible ready rows with release_amount_cents 0 for the oldest', async () => {
+    const h = harness({
+      payout: (call) =>
+        call.bucket === 'ready'
+          ? {
+              data: payoutPage(call, [
+                payoutRow({
+                  completed_at: '2026-11-01T00:00:00Z',
+                  release_amount_cents: 0,
+                }),
+                payoutRow({ completed_at: '2026-11-18T08:00:00Z' }),
+              ]),
+              error: null,
+            }
+          : defaultPayout(call),
+    });
+    expect(
+      byKey(await queuesOf(await h.handler(request()))).ready.oldest_at,
+    ).toBe('2026-11-18T08:00:00.000Z');
+  });
+
+  it('dates a parked run with payout_run_failed_at null by completed_at', async () => {
+    const h = harness({
+      payout: (call) =>
+        call.bucket === 'action-required'
+          ? {
+              data: payoutPage(call, [
+                payoutRow({
+                  completed_at: '2026-10-20T00:00:00Z',
+                  payout_run_failed_at: null,
+                }),
+              ]),
+              error: null,
+            }
+          : defaultPayout(call),
+    });
+    expect(
+      byKey(await queuesOf(await h.handler(request()))).failed.oldest_at,
+    ).toBe('2026-10-20T00:00:00.000Z');
+  });
+
+  it('refuses a non-Bearer Authorization header with 401 AUTH_REQUIRED before any source', async () => {
+    const h = harness();
+    const res = await h.handler(
+      new Request('http://localhost/get-admin-attention-counts', {
+        headers: { Authorization: 'Basic YWRtaW46cGFzcw==' },
+      }),
+    );
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'AUTH_REQUIRED' });
+    expect(h.sourceCalls).toEqual([]);
+  });
+
+  it('fails the ready queue when the selection is not complete instead of understating it', async () => {
+    const h = harness({
+      payout: (call) =>
+        call.bucket === 'ready'
+          ? {
+              data: payoutPage(call, [payoutRow()], {
+                selectionComplete: false,
+              }),
+              error: null,
+            }
+          : defaultPayout(call),
+    });
+    const queues = byKey(await queuesOf(await h.handler(request())));
+    expect(queues.ready).toEqual({
+      key: 'ready',
+      count: null,
+      oldest_at: null,
+      error: 'SOURCE_FAILED',
+    });
+    expect(queues.overdue.count).toBe(1);
+    expect(JSON.stringify(h.logs)).toContain('SELECTION_INCOMPLETE');
+  });
+
+  it('times out a source past the deadline, reports it, and returns the other queues', async () => {
+    expect(SOURCE_DEADLINE_MS).toBeGreaterThan(0);
+    expect(SOURCE_DEADLINE_MS).toBeLessThanOrEqual(10_000);
+    const h = harness({
+      sourceDeadlineMs: 5,
+      lists: {
+        fn_list_shipment_refund_problems: new Promise<RpcResult>(() => {}),
+      },
+    });
+    const res = await h.handler(request());
+    expect(res.status).toBe(200);
+    const queues = byKey(await queuesOf(res));
+    expect(queues.refunds).toEqual({
+      key: 'refunds',
+      count: null,
+      oldest_at: null,
+      error: 'SOURCE_TIMEOUT',
+    });
+    expect(queues.late.count).toBe(3);
+    expect(queues.ready.count).toBe(2);
+    expect(h.reports).toEqual(['refunds']);
+    expect(
+      h.logs.find((l) => l.level === 'ERROR' && l.data?.queue === 'refunds')
+        ?.data?.error,
+    ).toBe('SOURCE_TIMEOUT');
+  });
+
+  it('stops reading payout pages once the source deadline passes', async () => {
+    let releasePage: (value: RpcResult) => void = () => {};
+    const h = harness({
+      sourceDeadlineMs: 5,
+      payout: (call) => {
+        if (call.bucket !== 'overdue') return defaultPayout(call);
+        return new Promise<RpcResult>((resolve) => {
+          releasePage = () =>
+            resolve({
+              data: payoutPage(call, [payoutRow()], {
+                totalGroups: 40,
+                totalPages: 2,
+              }),
+              error: null,
+            });
+        });
+      },
+    });
+    const queues = byKey(await queuesOf(await h.handler(request())));
+    expect(queues.overdue.error).toBe('SOURCE_TIMEOUT');
+    releasePage({ data: null, error: null });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.payoutCalls.filter((c) => c.bucket === 'overdue')).toEqual([
+      { bucket: 'overdue', page: 0, scope: 'page' },
+    ]);
+  });
+
   it('never returns amounts', async () => {
     const res = await harness().handler(request());
     const body = await res.text();
@@ -417,7 +571,11 @@ describe('get-admin-attention-counts handler', () => {
 });
 
 // Fake supabase-js clients behind the real ports; they record every call in order.
-function fakeClients(profile = { role: 'admin', status: 'active' }) {
+function fakeClients(
+  profile = { role: 'admin', status: 'active' },
+  // The result of each caller view query, by call order; the default answers every one.
+  viewResults: Record<string, unknown>[] = [],
+) {
   const service: unknown[][] = [];
   const caller: unknown[][] = [];
   const query = (log: unknown[][], result: Record<string, unknown>) => {
@@ -459,11 +617,15 @@ function fakeClients(profile = { role: 'admin', status: 'active' }) {
       return {
         from: (view: string) => {
           caller.push(['from', view]);
-          return query(caller, {
-            data: [{ submitted_at: 'a', dispute_date: 'b' }],
-            count: 7,
-            error: null,
-          });
+          const index = caller.filter((entry) => entry[0] === 'from').length;
+          return query(
+            caller,
+            viewResults[index - 1] ?? {
+              data: [{ submitted_at: 'a', dispute_date: 'b' }],
+              count: 7,
+              error: null,
+            },
+          );
         },
       } as never;
     },
@@ -531,5 +693,43 @@ describe('get-admin-attention-counts Supabase ports', () => {
       ['order', 'dispute_date', { ascending: true, nullsFirst: false }],
       ['limit', 1],
     ]);
+  });
+
+  it('fails only the queue whose ordered limit-1 view read errors', async () => {
+    const ok = { data: null, count: 3, error: null };
+    // Calls: disputes head count, disputes oldest row (fails), then verify's two reads.
+    const c = fakeClients(undefined, [
+      ok,
+      { data: null, count: null, error: { message: 'oldest read failed' } },
+      ok,
+      { data: [{ submitted_at: '2026-11-25T00:00:00Z' }], error: null },
+    ]);
+    expect(await c.ports.readView('jwt', 'disputes')).toEqual({
+      count: 3,
+      oldest: null,
+      error: { message: 'oldest read failed' },
+    });
+
+    const failing = fakeClients(undefined, [
+      ok,
+      { data: null, count: null, error: { message: 'oldest read failed' } },
+    ]);
+    const h = harness();
+    const handler = createAdminAttentionCountsHandler({
+      ...h.deps,
+      readView: (token, view) =>
+        view === 'verify'
+          ? h.deps.readView(token, view)
+          : failing.ports.readView(token, view),
+    });
+    const queues = byKey(await queuesOf(await handler(request())));
+    expect(queues.disputes).toEqual({
+      key: 'disputes',
+      count: null,
+      oldest_at: null,
+      error: 'SOURCE_FAILED',
+    });
+    for (const key of ORDER.filter((k) => k !== 'disputes'))
+      expect(queues[key].error).toBeUndefined();
   });
 });
