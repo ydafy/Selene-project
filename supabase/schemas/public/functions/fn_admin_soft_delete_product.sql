@@ -10,6 +10,7 @@ CREATE OR REPLACE FUNCTION public.fn_admin_soft_delete_product (
 DECLARE
   v_auth_user_id UUID;
   v_previous_status public.product_status;
+  v_reason text := btrim(p_reason);
 BEGIN
   v_auth_user_id := (current_setting('request.jwt.claims', true)::json->>'sub')::UUID;
 
@@ -21,6 +22,11 @@ BEGIN
     RAISE EXCEPTION 'UNAUTHORIZED_ADMIN_ONLY';
   END IF;
 
+  -- The audit keeps why a listing was hidden; the modal asks for at least 5 characters.
+  IF v_reason IS NULL OR char_length(v_reason) < 5 THEN
+    RAISE EXCEPTION 'REASON_TOO_SHORT';
+  END IF;
+
   SELECT status INTO v_previous_status
   FROM public.products
   WHERE id = p_product_id
@@ -28,6 +34,12 @@ BEGIN
 
   IF v_previous_status IS NULL THEN
     RETURN false;
+  END IF;
+
+  -- A listing in an order, a dispute or a sale belongs to a money flow; its
+  -- status is owned by that flow, so an admin cannot hide it here.
+  IF v_previous_status IN ('reserved', 'in_dispute', 'sold') THEN
+    RAISE EXCEPTION 'PRODUCT_IN_MONEY_FLOW';
   END IF;
 
   UPDATE public.products
@@ -46,7 +58,7 @@ BEGIN
     v_auth_user_id,
     'PRODUCT_SOFT_DELETE',
     p_product_id,
-    jsonb_build_object('reason', p_reason, 'previous_status', v_previous_status::text)
+    jsonb_build_object('reason', v_reason, 'previous_status', v_previous_status::text)
   );
 
   RETURN true;
