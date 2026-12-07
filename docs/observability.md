@@ -29,7 +29,7 @@ The maintainer configures these rules in the Sentry dashboard. This list exists 
 | One issue receives more than 100 events/hour | Page         |
 | The cron monitor misses a check-in or fails  | Page + email |
 
-In Sentry, the first three rows are two rules, `Page: new or regressed issue` and `Page: high volume`, each connected to the Issue Stream of both `selene-edge-functions` and `selene-mobile`, so one rule covers both apps. The volume rule sends at most one email per hour. The fourth row is `Page: cron monitor`, on `selene-edge-functions` only. Every rule emails the maintainer.
+In Sentry, the first three rows are two rules, `Page: new or regressed issue` and `Page: high volume`, each connected to the Issue Streams of `selene-edge-functions`, `selene-mobile` and `selene-admin-web`, so one rule covers every app. The volume rule sends at most one email per hour. The fourth row is `Page: cron monitor`, on `selene-edge-functions` only. Every rule emails the maintainer.
 
 Everything else waits for the weekly routine.
 
@@ -51,6 +51,8 @@ Production does not share a Sentry project with staging. Sentry groups events in
 
 The mobile app follows the same rule. `apps/frontend/src/shared/lib/sentry.ts` initializes `@sentry/react-native` only when `EXPO_PUBLIC_SENTRY_DSN` is set and `EXPO_PUBLIC_SENTRY_ENVIRONMENT` is exactly `staging` or `production`; otherwise the app runs without reporting. `apps/frontend/eas.json` sets the environment per build profile: `preview` builds report as `staging`, `production` builds as `production`, and development builds set none, so they never report. The DSN comes from the EAS environment of each profile.
 
+The admin-web follows it too. `apps/admin-web/src/shared/lib/sentry.ts` initializes `@sentry/react` only when `VITE_SENTRY_DSN` is set and `VITE_SENTRY_ENVIRONMENT` is exactly `staging` or `production`. Vite inlines both at build time. A worktree's local env file may hold the DSN but never the environment, so the Vite dev server, Playwright and local builds never report; a build reports only when its build env sets the environment. The admin-web has no staging deployment: a staging check is a local production build run with `VITE_SENTRY_ENVIRONMENT=staging` (`docs/go-live.md`, "Crash reporting (Sentry)"). The production deployment sets `production` (#49).
+
 Staging events sent before 2026-12-03 are tagged `production` (SELENE-EDGE-FUNCTIONS-32/33/34). Staging set no `SENTRY_ENVIRONMENT` then, and the code fell back to `production` until #621 removed the fallback. The maintainer set `SENTRY_ENVIRONMENT=staging` on staging on 2026-12-03.
 
 ## One Sentry project per app
@@ -61,13 +63,16 @@ Staging events sent before 2026-12-03 are tagged `production` (SELENE-EDGE-FUNCT
 | Edge Functions, production | `selene-edge-functions-prod` (suggested) | Created at go-live (`docs/go-live.md`).  |
 | Mobile app, staging        | `selene-mobile`                          | Project and alert rules in place (#685). |
 | Mobile app, production     | `selene-mobile-prod` (suggested)         | Created at go-live (`docs/go-live.md`).  |
-| Admin-web                  | None                                     | No reporting. Pending, #828.             |
+| Admin-web, staging         | `selene-admin-web`                       | Project and alert rules in place (#828). |
+| Admin-web, production      | `selene-admin-web-prod` (suggested)      | Created at go-live (`docs/go-live.md`).  |
 
 ## 4xx is the client's fault, 5xx is the server's
 
 - A 4xx answer means the client sent something wrong. It carries a stable error code (such as `CRON_UNAUTHORIZED`) and no internal text. Sentry does not report it.
 - A 5xx answer means the server failed. `withSentry` reports every 5xx answer and every thrown error.
 - A server fault answered with a 4xx is a bug, because Sentry never sees it.
+
+The admin-web applies the same rule on the client (`apps/admin-web/src/shared/lib/query-error-reporting.ts`). It never reports an Edge Function error: `withSentry` already reports the 5xx, and a 4xx is the client's. Postgres has no Sentry of its own, so the admin-web reports an RPC or table error when PostgREST would answer it with a 5xx, or when it is our bug even though PostgREST answers a 4xx: SQLSTATE class `42` (a missing grant, a function or column that does not exist) and PostgREST schema cache codes (`PGRST2xx`). Domain errors (`P0001`, classes `22` and `23`), expired sessions and network failures are not reported. The event is a new `RpcError` named after the code and the query, grouped by `['rpc', code, query]`, without the message or details, which can carry row values.
 
 Today: `withSentry` reports thrown errors and 5xx answers and ignores 2xx to 4xx. Pending: #484 moves server faults out of 4xx answers. It waits for roadmap #644, because it touches money functions.
 
@@ -105,6 +110,7 @@ If the sync fails, the watchdog reports every unhealthy job directly, `http-fail
 
 - `withSentry` initializes the SDK with `sendDefaultPii: false`. Its `beforeSend` drops `event.user` and `event.request`. `withSentry` never attaches bodies, headers, URLs, query strings, user ids, or emails. In place. One exception carries free data: `cron-watchdog` attaches the `context` of each `internal.ops_failures` row as an extra, so code that writes that row keeps personal data out of `context`.
 - The mobile app initializes the SDK with `sendDefaultPii: false`, and its `beforeSend` drops `event.user` and `event.request`, and its `beforeBreadcrumb` drops console breadcrumbs and cuts the query from request URLs, where Supabase filters carry row ids and search text (`apps/frontend/src/shared/lib/sentry.ts`). Native HTTP breadcrumbs from iOS and Android bypass `beforeBreadcrumb`; the device proof (T17) checks what they carry. In place.
+- The admin-web applies the same three rules (`apps/admin-web/src/shared/lib/sentry.ts`), and also cuts the query and fragment from navigation breadcrumbs, where screen searches can carry an email. It never shows the error message to the operator: the error screen shows the event id. It runs no tracing, Session Replay or User Feedback. In place.
 - Sentry infers the client IP at ingest anyway. Turn on the setting **Prevent Storing of IP Addresses**, and keep **Data Scrubber** and **Use Default Scrubbers** on (Settings, Security & Privacy). Advanced Data Scrubbing rules are not needed. In place since 2026-12-03 (organization setting); `docs/go-live.md`, "12. Verification", checks it again at launch.
 
 ## Every deploy is a release
