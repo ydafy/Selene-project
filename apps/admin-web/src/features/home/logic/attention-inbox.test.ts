@@ -323,3 +323,19 @@ describe('copy helpers', () => {
     ]);
   });
 });
+
+describe('Pagos links', () => {
+  it('open the exact tab and Necesita atención chip of each Pagos queue', () => {
+    const hrefs = Object.fromEntries(
+      QUEUES.filter((queue) => queue.href.startsWith('/payments')).map(
+        (queue) => [queue.key, queue.href],
+      ),
+    );
+    expect(hrefs).toEqual({
+      refunds: '/payments?tab=action-required&view=refunds',
+      failed: '/payments?tab=action-required&view=payouts',
+      overdue: '/payments?tab=overdue',
+      ready: '/payments?tab=ready',
+    });
+  });
+});

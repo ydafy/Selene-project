@@ -344,7 +344,7 @@ test('the admin lands on the queues in severity order, with ages and links', asy
   const hrefs = async (rows: Locator) =>
     rows.evaluateAll((links) => links.map((link) => link.getAttribute('href')));
   expect(await hrefs(mainRows(page))).toEqual([
-    '/payments?tab=action-required',
+    '/payments?tab=action-required&view=refunds',
     '/payments?tab=overdue',
     '/disputes',
     '/shipments',
@@ -353,7 +353,7 @@ test('the admin lands on the queues in severity order, with ages and links', asy
     '/payments?tab=ready',
   ]);
   expect(await hrefs(quietRows(page))).toEqual([
-    '/payments?tab=action-required',
+    '/payments?tab=action-required&view=payouts',
     '/shipments',
   ]);
 
@@ -405,6 +405,58 @@ test('a Pagos row opens the screen on its tab', async ({
     ),
   ).toBe(true);
 });
+
+// The two Necesita atención queues open the same tab on different chips.
+for (const { label, query, chip, other, quiet } of [
+  {
+    label: 'Reembolsos con problema',
+    query: 'tab=action-required&view=refunds',
+    chip: 'Reembolsos',
+    other: 'Dispersiones',
+    quiet: false,
+  },
+  {
+    label: 'Pagos con error o detenidos',
+    query: 'tab=action-required&view=payouts',
+    chip: 'Dispersiones',
+    other: 'Reembolsos',
+    quiet: true,
+  },
+]) {
+  test(`"${label}" opens Necesita atención on the ${chip} chip`, async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const backend = await openHome(page, context, baseURL!, {
+      status: 200,
+      queues: busyQueues(),
+    });
+    if (quiet) await page.getByText('Al día · 2 listas sin pendientes').click();
+    await (quiet ? quietRows(page) : mainRows(page))
+      .filter({ hasText: label })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/payments\\?${query}$`));
+    await expect(
+      page.getByRole('tab', { name: /Necesita atención/ }),
+    ).toHaveAttribute('aria-selected', 'true');
+    await expect(
+      page.getByRole('button', { name: new RegExp(`^${chip} \\(`) }),
+    ).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      page.getByRole('button', { name: new RegExp(`^${other} \\(`) }),
+    ).toHaveAttribute('aria-pressed', 'false');
+    // The Pagos reads are denied by the mock: only the tab and chip matter here.
+    expect(
+      backend.unexpected.every((call) =>
+        [
+          '/functions/v1/get-connect-payout-release-queue',
+          '/functions/v1/list-shipment-refund-problems',
+        ].some((path) => call.endsWith(path)),
+      ),
+    ).toBe(true);
+  });
+}
 
 test('a failed request offers a retry, shows "Sin dato" on every list, and keeps the feed', async ({
   page,

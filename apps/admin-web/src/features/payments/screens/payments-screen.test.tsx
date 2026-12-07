@@ -178,6 +178,8 @@ if (process.env.PAYOUT_PAGING_PAGE_CHILD !== '1') {
     OverduePayoutsPanel: () => null,
   }));
   const { PaymentsPage } = await import('./payments-screen');
+  const { ActionRequiredPanel } =
+    await import('../components/action-required-panel');
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { PayoutReleaseWorkbench } =
     await import('../components/payout-release-workbench');
@@ -276,6 +278,24 @@ if (process.env.PAYOUT_PAGING_PAGE_CHILD !== '1') {
       const h = harness();
       expect(selectedTab(h.render())).toEqual([tab]);
       expect(lastOptions.bucket).toBe(tab.replace('payments-tab-', ''));
+      mock.restore();
+    }
+  });
+  it('opens the Necesita atención chip the home inbox links to (&view=)', () => {
+    for (const [search, view] of [
+      ['?tab=action-required&view=refunds', 'refunds'],
+      ['?tab=action-required&view=payouts', 'payouts'],
+      ['?tab=action-required', 'payouts'],
+      ['?tab=action-required&view=unknown', 'payouts'],
+    ]) {
+      urlSearch = search;
+      const h = harness();
+      const tree = h.render();
+      expect(selectedTab(tree)).toEqual(['payments-tab-action-required']);
+      expect(
+        nodes(tree).find((node) => node.type === ActionRequiredPanel)?.props
+          .initialView,
+      ).toBe(view);
       mock.restore();
     }
   });

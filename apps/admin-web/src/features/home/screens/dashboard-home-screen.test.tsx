@@ -141,7 +141,10 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
         ...html.matchAll(
           /<a [^>]*aria-label="([^"]+)"[^>]*href="([^"]+)"|<a [^>]*href="([^"]+)"[^>]*aria-label="([^"]+)"/g,
         ),
-      ].map((match) => [match[1] ?? match[4], match[2] ?? match[3]]);
+      ].map((match) => [
+        match[1] ?? match[4],
+        (match[2] ?? match[3]).replaceAll('&amp;', '&'),
+      ]);
       const open = rows.slice(0, 5);
       expect(open.map(([label]) => label.split(/[,:]/)[0])).toEqual([
         'Pagos con error o detenidos',
@@ -151,7 +154,7 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
         'Pagos listos para liberar',
       ]);
       expect(open.map(([, href]) => href)).toEqual([
-        '/payments?tab=action-required',
+        '/payments?tab=action-required&view=payouts',
         '/disputes',
         '/shipments',
         '/verify',
@@ -160,7 +163,7 @@ if (process.env.ADMIN_HOME_SCREEN_CHILD !== '1') {
       expect(rows.slice(5).map(([label, href]) => [label, href])).toEqual([
         [
           'Reembolsos con problema: sin pendientes. Abrir en Pagos › Necesita atención › Reembolsos',
-          '/payments?tab=action-required',
+          '/payments?tab=action-required&view=refunds',
         ],
         [
           'Pagos vencidos: sin pendientes. Abrir en Pagos › Pagos vencidos',

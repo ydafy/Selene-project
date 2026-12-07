@@ -6,13 +6,15 @@ import {
   useShipmentRefundProblems,
 } from '../hooks/use-shipment-refund-problems';
 
-type ActionRequiredView = 'payouts' | 'refunds';
+export type ActionRequiredView = 'payouts' | 'refunds';
 
 interface ActionRequiredPanelProps {
   /** Action-required payout runs in the current queue read. */
   payoutCount: number;
   /** The existing payout-run workbench; rendered untouched under Dispersiones. */
   children: ReactNode;
+  /** Chip selected on mount (the home inbox links name it); Dispersiones by default. */
+  initialView?: ActionRequiredView;
 }
 
 /**
@@ -23,8 +25,9 @@ interface ActionRequiredPanelProps {
 export const ActionRequiredPanel = ({
   payoutCount,
   children,
+  initialView = 'payouts',
 }: ActionRequiredPanelProps) => {
-  const [view, setView] = useState<ActionRequiredView>('payouts');
+  const [view, setView] = useState<ActionRequiredView>(initialView);
   const refunds = useShipmentRefundProblems();
   const resolver = useResolveShipmentRefund();
 
