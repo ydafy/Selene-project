@@ -220,7 +220,7 @@ test('verification queue shows the open attempt, its proofs and the previous rej
   await expect(listItem).toBeVisible();
   await expect(
     page.getByText(
-      'Al abrir un producto, se aparta para ti: nadie más puede revisarlo al mismo tiempo.',
+      'Al abrir un producto, se aparta para ti por 10 minutos: mientras tanto, nadie más puede revisarlo.',
       { exact: true },
     ),
   ).toBeVisible();
