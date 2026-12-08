@@ -129,7 +129,10 @@ if (process.env.B61C_HOOK_CHILD !== '1') {
     const { resolve } = useResolveLabelReconciliation();
     expect(await resolve(noLabel)).toEqual(resolveResult);
     expect(resolveCalls).toEqual([[noLabel]]);
-    expect(invalidations).toEqual([{ queryKey: ['label-reconciliations'] }]);
+    expect(invalidations).toEqual([
+      { queryKey: ['label-reconciliations'] },
+      { queryKey: ['admin-attention-counts'] },
+    ]);
     expect(toasts).toEqual([
       ['success', 'Envío liberado: el vendedor puede generar la guía de nuevo'],
     ]);

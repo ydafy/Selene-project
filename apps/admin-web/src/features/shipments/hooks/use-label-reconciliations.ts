@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { ADMIN_ATTENTION_COUNTS_KEY } from '@/shared/lib/admin-attention-key';
 import { getErrorCode } from '@/shared/utils/get-error-code';
 import {
   fetchLabelReconciliations,
@@ -36,7 +37,10 @@ export function useResolveLabelReconciliation() {
           ? 'Guía registrada: el envío sigue su curso'
           : 'Envío liberado: el vendedor puede generar la guía de nuevo',
       );
-      await refresh();
+      await Promise.all([
+        refresh(),
+        queryClient.invalidateQueries({ queryKey: ADMIN_ATTENTION_COUNTS_KEY }),
+      ]);
     },
     // Someone else already settled it: the row is stale, so the list is refreshed.
     onError: async (error) => {

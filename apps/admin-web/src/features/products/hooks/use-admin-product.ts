@@ -5,6 +5,7 @@ import {
   keepPreviousData,
 } from '@tanstack/react-query';
 import { supabase } from '@/shared/lib/supabase';
+import { ADMIN_ATTENTION_COUNTS_KEY } from '@/shared/lib/admin-attention-key';
 import { useAuthStore } from '@/shared/store/use-auth-store';
 import { toast } from 'sonner';
 import type { ProductStatus } from '@selene/types';
@@ -107,6 +108,14 @@ export const useAdminProduct = (tab: ProductTab, search: string) => {
     void queryClient.invalidateQueries({ queryKey: ADMIN_PRODUCT_COUNTS_KEY });
   };
 
+  // A product in review that is hidden or restored leaves or rejoins the
+  // home's Verificación count.
+  const refreshAttentionCounts = () => {
+    void queryClient.invalidateQueries({
+      queryKey: ADMIN_ATTENTION_COUNTS_KEY,
+    });
+  };
+
   const showError = (error: unknown) => {
     toast.error(productActionErrorMessage(error));
   };
@@ -134,6 +143,7 @@ export const useAdminProduct = (tab: ProductTab, search: string) => {
       return data;
     },
     onSuccess: () => {
+      refreshAttentionCounts();
       toast.success('Producto ocultado correctamente.');
     },
     onError: showError,
@@ -155,6 +165,7 @@ export const useAdminProduct = (tab: ProductTab, search: string) => {
       return data;
     },
     onSuccess: () => {
+      refreshAttentionCounts();
       toast.success('Producto restaurado correctamente.');
     },
     onError: showError,

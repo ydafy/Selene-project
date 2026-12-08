@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { ADMIN_ATTENTION_COUNTS_KEY } from '@/shared/lib/admin-attention-key';
 import type { ReviewResolution } from '../logic/carrier-reviews';
 import {
   fetchCarrierReviews,
@@ -44,7 +45,10 @@ export function useResolveCarrierReview() {
       } else {
         toast.success('Cancelación cerrada sin reembolso');
       }
-      await queryClient.invalidateQueries({ queryKey: CARRIER_REVIEWS_KEY });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: CARRIER_REVIEWS_KEY }),
+        queryClient.invalidateQueries({ queryKey: ADMIN_ATTENTION_COUNTS_KEY }),
+      ]);
     },
   });
   return {

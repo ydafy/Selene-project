@@ -80,6 +80,7 @@ if (process.env.OVERDUE_HOOK_CHILD !== '1') {
 
   const queue = { queryKey: ['connect-payout-release-queue'] };
   const refundProblems = { queryKey: ['shipment-refund-problems'] };
+  const attentionCounts = { queryKey: ['admin-attention-counts'] };
 
   beforeEach(() => {
     mutationPending = false;
@@ -113,7 +114,7 @@ if (process.env.OVERDUE_HOOK_CHILD !== '1') {
     const { refund } = useRefundOverduePayout();
     expect((await refund('ship-1')).status).toBe('refunded');
     expect(apiCalls).toEqual([['refund', 'ship-1']]);
-    expect(invalidations).toEqual([queue]);
+    expect(invalidations).toEqual([queue, attentionCounts]);
     expect(toasts[0][0]).toBe('success');
   });
 
@@ -121,7 +122,7 @@ if (process.env.OVERDUE_HOOK_CHILD !== '1') {
     refundStatus = 'pending';
     const { refund } = useRefundOverduePayout();
     await refund('ship-1');
-    expect(invalidations).toEqual([queue]);
+    expect(invalidations).toEqual([queue, attentionCounts]);
     expect(toasts).toHaveLength(1);
     expect(toasts[0][0]).toBe('info');
     expect(toasts[0][1]).toContain('pendiente en Stripe');

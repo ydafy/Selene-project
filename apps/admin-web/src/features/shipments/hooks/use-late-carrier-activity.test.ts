@@ -117,7 +117,10 @@ if (process.env.B58B_HOOK_CHILD !== '1') {
     const { acknowledge } = useAcknowledgeLateCarrierActivity();
     expect(await acknowledge('ship-1', 'ok')).toEqual(acknowledgeResult);
     expect(acknowledgeCalls).toEqual([['ship-1', 'ok']]);
-    expect(invalidations).toEqual([{ queryKey: ['late-carrier-activity'] }]);
+    expect(invalidations).toEqual([
+      { queryKey: ['late-carrier-activity'] },
+      { queryKey: ['admin-attention-counts'] },
+    ]);
     expect(toasts).toEqual([['success', 'Caso marcado como revisado']]);
   });
 
