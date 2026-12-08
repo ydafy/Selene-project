@@ -20,8 +20,8 @@ export function formatConnectPayoutReleaseError(
   const available = response.available_amount_cents;
   const amounts =
     typeof required === 'number' && typeof available === 'number'
-      ? ` Required: ${formatMxnCents(required)}. Available: ${formatMxnCents(available)}.`
+      ? ` Se necesitan ${formatMxnCents(required)}; hay ${formatMxnCents(available)} disponibles.`
       : '';
 
-  return `Funds pending/not yet available in Stripe. Retry when available.${amounts}`;
+  return `Los fondos aún no están disponibles en Stripe. Intenta de nuevo cuando lo estén.${amounts}`;
 }

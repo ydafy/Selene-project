@@ -1,4 +1,4 @@
-// Admin "Envíos" -> "Cancelaciones con el carrier" against the LOCAL Supabase stack: real login,
+// Admin "Envíos" -> "Cancelaciones con la paquetería" against the LOCAL Supabase stack: real login,
 // real list-shipment-operation-reviews / resolve-shipment-operation-review functions, real SQL.
 //
 //   supabase start
@@ -146,12 +146,12 @@ test('admin sees the pending carrier review and closes it without refund against
   await page.getByRole('button', { name: 'Envíos', exact: true }).click();
   await expect(page).toHaveURL(/\/shipments$/);
   await expect(
-    page.getByRole('heading', { name: 'Cancelaciones con el carrier' }),
+    page.getByRole('heading', { name: 'Cancelaciones con la paquetería' }),
   ).toBeVisible();
 
   const row = page.getByRole('article').filter({ hasText: trackingNumber });
   await expect(row).toHaveCount(1);
-  await expect(row).toContainText('El carrier rechazó la cancelación');
+  await expect(row).toContainText('La paquetería rechazó la cancelación');
   await expect(row).toContainText('estafeta');
   await expect(row).toContainText('$89');
   await expect(row).toContainText('Esperando');

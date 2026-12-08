@@ -36,9 +36,13 @@ export const Layout = () => {
     { name: 'Usuarios', path: '/users', icon: Users },
     { name: 'Disputas', path: '/disputes', icon: Gavel },
     { name: 'Productos', path: '/products', icon: Package },
-    { name: 'Connect Earnings', path: '/payments', icon: Wallet },
+    { name: 'Pagos', path: '/payments', icon: Wallet },
     { name: 'Envíos', path: '/shipments', icon: Truck },
-    { name: 'Seller Onboarding', path: '/seller-onboarding', icon: BadgeCheck },
+    {
+      name: 'Alta de vendedores',
+      path: '/seller-onboarding',
+      icon: BadgeCheck,
+    },
   ];
 
   return (
@@ -62,7 +66,7 @@ export const Layout = () => {
             SELENE
           </span>
           <p className="text-[11px] text-platinum uppercase tracking-widest mt-1">
-            Admin Panel
+            Panel de administración
           </p>
         </div>
 

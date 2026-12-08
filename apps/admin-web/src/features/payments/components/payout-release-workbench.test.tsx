@@ -659,7 +659,7 @@ it('preserves disabled blocked shipments and prevents release while a mutation i
 it('shows the queue loading state instead of claiming empty or exposing actions', () => {
   const h = harness({ isLoading: true });
   const html = renderToStaticMarkup(h.render());
-  expect(html).toContain('Consultando cola de dispersión en Stripe Connect...');
+  expect(html).toContain('Consultando la cola de pagos en Stripe...');
   expect(html).not.toContain('Liberar');
 });
 it('does not claim money was dispersed when the resolved result is empty', () => {

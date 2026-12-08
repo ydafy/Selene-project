@@ -218,6 +218,12 @@ test('verification queue shows the open attempt, its proofs and the previous rej
 
   const listItem = page.getByRole('button', { name: new RegExp(productName) });
   await expect(listItem).toBeVisible();
+  await expect(
+    page.getByText(
+      'Al abrir un producto, se aparta para ti por 10 minutos: mientras tanto, nadie más puede revisarlo.',
+      { exact: true },
+    ),
+  ).toBeVisible();
   const select = recorded.queueRequests[0].searchParams.get('select') ?? '';
   for (const column of ['evidence', 'last_rejection_note', 'locked_by'])
     expect(select).toContain(column);

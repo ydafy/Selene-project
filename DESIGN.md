@@ -37,7 +37,7 @@ Selene must never look like:
 3. **Layered dark.** `night` background, `state-gray` cards, hairline separators. Depth comes from surface steps and borders, not heavy shadows.
 4. **Status speaks in words and color.** Order and shipment states always pair the status color with its label; never color alone.
 5. **Quiet motion.** Short fades and small translations that explain a change. Respect reduced motion (the admin already does in `index.css`).
-6. **Plain language.** Copy says what happened and what to do next, through i18n in Spanish and English. Technical references (ids, Stripe objects) are secondary and copyable, never the headline.
+6. **Plain language.** Copy says what happened and what to do next. In the app it goes through i18n in Spanish and English. Admin-web is Spanish only, written directly in its screens, because its users are the Selene partners (decided in #911). Technical references (ids, Stripe objects) are secondary and copyable, never the headline.
 7. **Gradients only as scrims.** A gradient may fade content into the background (the existing app usage). Never as decoration.
 
 ## Shared foundation

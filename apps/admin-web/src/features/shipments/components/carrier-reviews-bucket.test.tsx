@@ -19,9 +19,9 @@ const base: CarrierReview = {
   requiredAt: '2026-10-22T10:00:00.000Z',
 };
 const REASON_TEXT = {
-  tracking_unknown: 'No pudimos confirmar el tracking',
-  carrier_refused: 'El carrier rechazó la cancelación',
-  carrier_ambiguous: 'El carrier no dio una respuesta clara',
+  tracking_unknown: 'No pudimos confirmar el número de guía',
+  carrier_refused: 'La paquetería rechazó la cancelación',
+  carrier_ambiguous: 'La paquetería no dio una respuesta clara',
 } as const;
 const REFUND = 'Reembolsar al comprador';
 const CLOSE = 'Cerrar sin reembolso';
@@ -106,7 +106,7 @@ afterEach(() => mock.restore());
 
 it('does not claim empty or show rows while loading', () => {
   const html = harness({ isLoading: true }).html();
-  expect(html).toContain('Consultando cancelaciones con el carrier');
+  expect(html).toContain('Consultando cancelaciones con la paquetería');
   expect(html).not.toContain('Ninguna cancelación pendiente');
   expect(html).not.toContain('TRK-998877');
 });
@@ -115,7 +115,7 @@ it('shows an error state, never empty or partial rows, and wires the retry', () 
   const onRetry = () => undefined;
   const h = harness({ isError: true, onRetry });
   const html = h.html();
-  expect(html).toContain('Error al cargar cancelaciones con el carrier');
+  expect(html).toContain('Error al cargar cancelaciones con la paquetería');
   expect(html).not.toContain('Ninguna cancelación pendiente');
   expect(html).not.toContain('TRK-998877');
   expect(nodes(h.render()).some((n) => n.props.onRetry === onRetry)).toBe(true);
@@ -125,7 +125,7 @@ it('explains that these are the exceptions the carrier did not confirm, not ever
   const html = harness().html();
   expect(html).toContain('Cancelaciones que necesitan tu decisión');
   expect(html).toContain(
-    'Intentamos cancelar la guía, pero el carrier no lo confirmó',
+    'Intentamos cancelar la guía, pero la paquetería no lo confirmó',
   );
   expect(html).toContain('no reembolsamos automáticamente');
   expect(html).not.toContain('El vendedor no preparó el envío a tiempo');
@@ -145,7 +145,7 @@ it('renders the Spanish label of every reason', () => {
 
 it('renders the row fields from integer cents with the waiting time', () => {
   const html = harness().html();
-  expect(html).toContain('Cancelaciones con el carrier');
+  expect(html).toContain('Cancelaciones con la paquetería');
   expect(html).toContain('1,234.56');
   expect(html).toContain('11111111');
   expect(html).toContain('22222222');
@@ -171,7 +171,9 @@ it('says so when the tracking number, carrier or label cost are unknown', () => 
     ],
   }).html();
   expect(html).not.toContain('TRK-998877');
-  expect(html).toContain('Sin tracking');
+  expect(html).toContain('Sin número de guía');
+  expect(html).toContain('Paquetería: ');
+  expect(html).toContain('Sin paquetería');
   expect(html).toContain('Sin dato');
 });
 

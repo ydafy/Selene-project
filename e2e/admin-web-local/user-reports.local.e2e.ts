@@ -121,7 +121,7 @@ test('admin sees the reports against a user with reason, details and status agai
       .locator('xpath=following-sibling::p[1]'),
   ).toHaveText('2');
 
-  await page.getByRole('button', { name: 'Seguridad y Logs' }).click();
+  await page.getByRole('button', { name: 'Seguridad e historial' }).click();
   await expect(page.getByText('Fraude o estafa')).toBeVisible();
   await expect(page.getByText(openDetails)).toBeVisible();
   await expect(page.getByText('Abierta', { exact: true })).toBeVisible();

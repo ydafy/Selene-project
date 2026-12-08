@@ -50,9 +50,9 @@ it('sorts client-side ascending and descending from the sorting state', () => {
 
 it('renders a sort button only for sortable columns', () => {
   const markup = html();
-  expect(markup).toContain('aria-label="Sort by Name"');
-  expect(markup).not.toContain('aria-label="Sort by Qty"');
-  expect(html({ enableSorting: false })).not.toContain('Sort by');
+  expect(markup).toContain('aria-label="Ordenar por Name"');
+  expect(markup).not.toContain('aria-label="Ordenar por Qty"');
+  expect(html({ enableSorting: false })).not.toContain('Ordenar por');
 });
 
 it('does not sort in the table when sorting is handled by the caller', () => {
@@ -69,7 +69,8 @@ it('paginates client-side by the pagination state', () => {
   expect(markup).not.toContain('Charlie');
   expect(markup).not.toContain('Alpha');
   expect(markup).toContain('Mostrando página 2 de 2');
-  expect(markup).toContain('aria-label="Previous page"');
+  expect(markup).toContain('aria-label="Página anterior"');
+  expect(markup).toContain('aria-label="Página siguiente"');
 });
 
 it('hides the pagination footer when everything fits on one page', () => {
@@ -84,8 +85,9 @@ it('shows every row and the caller page count with manual pagination', () => {
   expect(names(markup)).toEqual(['Charlie', 'Alpha', 'Bravo']);
   expect(markup).toContain('Mostrando página 1 de 5');
   expect(markup).toMatch(
-    /disabled=""[^>]*aria-label="Previous page"|aria-label="Previous page"[^>]*disabled=""/,
+    /disabled=""[^>]*aria-label="Página anterior"|aria-label="Página anterior"[^>]*disabled=""/,
   );
+  expect(markup).toContain('aria-label="Página siguiente"');
 });
 
 it('renders the empty message when there is no data', () => {

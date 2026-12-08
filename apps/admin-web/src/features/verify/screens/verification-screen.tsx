@@ -140,8 +140,8 @@ export const VerificationPage = () => {
                   Selecciona un producto de la lista izquierda para auditarlo.
                 </p>
                 <p className="text-xs opacity-50 mt-1">
-                  El candado de seguridad se activará automáticamente en
-                  Postgres.
+                  Al abrir un producto, se aparta para ti por 10 minutos:
+                  mientras tanto, nadie más puede revisarlo.
                 </p>
               </div>
             )}

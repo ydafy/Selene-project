@@ -220,7 +220,7 @@ if (process.env.A65_HOOK_CHILD !== '1') {
       } satisfies ReleaseConnectPayoutResponse;
 
       expect(formatConnectPayoutReleaseError(response)).toBe(
-        'Funds pending/not yet available in Stripe. Retry when available. Required: MXN 100.00. Available: MXN 75.00.',
+        'Los fondos aún no están disponibles en Stripe. Intenta de nuevo cuando lo estén. Se necesitan MXN 100.00; hay MXN 75.00 disponibles.',
       );
     });
 
@@ -501,7 +501,9 @@ if (process.env.A65_HOOK_CHILD !== '1') {
 
       await queue.retryFailedPayout({ retryRunId: 'run-failed' });
 
-      expect(successMessages).toEqual(['Payout retry queued: run-retry-child']);
+      expect(successMessages).toEqual([
+        'Reintento de pago en proceso: run-retry-child',
+      ]);
       expect(invalidationCalls).toEqual([
         { queryKey: CONNECT_PAYOUT_RELEASE_QUEUE_KEY },
         { queryKey: ['admin-attention-counts'] },
@@ -540,7 +542,9 @@ if (process.env.A65_HOOK_CHILD !== '1') {
       expect(
         Object.keys(invokeCalls[0].body as Record<string, unknown>).sort(),
       ).toEqual(['idempotencyKey', 'sellerId', 'shipmentIds']);
-      expect(successMessages).toEqual(['Payout release queued: run-release']);
+      expect(successMessages).toEqual([
+        'Liberación de pago en proceso: run-release',
+      ]);
       expect(invalidationCalls).toEqual([
         { queryKey: CONNECT_PAYOUT_RELEASE_QUEUE_KEY },
         { queryKey: ['admin-attention-counts'] },
@@ -568,7 +572,7 @@ if (process.env.A65_HOOK_CHILD !== '1') {
         queue.retryFailedPayout({ retryRunId: 'run-failed' }),
       ).rejects.toThrow('Network unavailable');
       expect(errorMessages).toEqual([
-        'Payout retry failed: Network unavailable',
+        'No se pudo reintentar el pago: Network unavailable',
       ]);
       expect(successMessages).toEqual([]);
       expect(invalidationCalls).toEqual([]);
