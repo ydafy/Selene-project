@@ -16,7 +16,7 @@ The three outputs follow Google SRE, "Monitoring Distributed Systems".
 
 Email is not an alert feed: only the three rules below, which cover four trigger rows, send mail, and a mail filter moves them out of the inbox into the paging label. On the free Developer plan Sentry notifies by email only; Discord and Slack require the Team plan ("Requires Team Plan or above", checked 2026-12-03). When Selene moves to Team, pages go to the Discord server for Selene, channel `#alerts-prod`, already created, and the cron monitor keeps email as its backup.
 
-Today: the rules below are in place on staging (2026-12-04; mobile connected 2026-12-06, admin-web 2026-12-07). The mail filter is unverified. Pending: launch steps in `docs/go-live.md`, "12. Verification".
+Today: the rules below are in place on staging (2026-12-04; mobile connected 2026-12-06, admin-web 2026-12-07). The mail filter was verified on 2026-12-07: **Send Test Notification** on each of the three rules reached the paging label `Sentry-alertas` with a push notification on the phone. Sentry sends alert mail from `noreply@md.getsentry.com`, with the subject `<issue short id> - <issue title>`, such as `SELENE-ADMIN-WEB-3 - Test Issue`. The filter keys on the sender, because the subject changes with every issue. Pending: launch steps in `docs/go-live.md`, "12. Verification".
 
 ## Sentry alert rules
 
