@@ -1,9 +1,8 @@
 -- fn_cancel_shipment and fn_complete_overdue_payout_refund read the refund records (#648,
 -- P15): their refund guard, the buyer notice and the response's refund_id read
--- public.refunds and public.shipment_refund_resolutions, not the refund_resolved_* columns
--- of shipment_cancellation_operations (docs/specs/money-core.md, "Refund and cancellation
--- records" and "Code path changes"). The refund_* columns are gone (P22d); 76103, 76113 and
--- 76118 still resolve in the old resolution columns, which only the records may override.
+-- public.refunds and public.shipment_refund_resolutions (docs/specs/money-core.md, "Refund and
+-- cancellation records" and "Code path changes"); the operation's refund and resolution columns
+-- are gone (P22d, P23).
 -- The rule for an operation's refunds, whatever their number: one succeeded (the partial
 -- unique index allows at most one live refund) settles the refund; otherwise an admin
 -- resolution settles a cancellation, and settles an overdue payout refund only when the
@@ -40,12 +39,6 @@ begin
     gen_random_uuid(), now() + interval '15 minutes', now(),
     jsonb_build_object('payment_intent', 'pi_test_' || (p_buyer + 100), 'amount', 11000), 300);
 end $$;
--- The old copy of the resolution: the operation's refund_resolved_* columns.
-create function pg_temp.old_resolution(p_buyer integer) returns void language sql as $$
-  update public.shipment_cancellation_operations set
-    refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(76099), refund_resolution_reference = 'old-ref'
-  where shipment_id = pg_temp.mu(p_buyer + 200)
-$$;
 -- The records: a public.refunds row of the operation, and its resolution.
 create function pg_temp.new_refund(p_buyer integer, p_ref text, p_status public.refund_status)
 returns void language sql as $$
@@ -89,8 +82,7 @@ select pg_temp.sale(n, true) from generate_series(76111, 76119) n;
 select pg_temp.new_refund(76101, 're_76101', 'pending');
 -- 76102: a succeeded record.
 select pg_temp.new_refund(76102, 're_76102', 'succeeded');
--- 76103: a failed record resolved only in the old resolution columns.
-select pg_temp.old_resolution(76103);
+-- 76103: a failed record without a resolution.
 select pg_temp.new_refund(76103, 're_76103', 'failed');
 -- 76104: a failed record with a resolution record.
 select pg_temp.new_refund(76104, 're_76104', 'failed');
@@ -108,8 +100,7 @@ select pg_temp.new_refund(76107, 're_76107_b', 'pending');
 select pg_temp.new_refund(76111, 're_76111', 'pending');
 -- 76112: a succeeded record.
 select pg_temp.new_refund(76112, 're_76112', 'succeeded');
--- 76113: a failed record resolved only in the old resolution columns.
-select pg_temp.old_resolution(76113);
+-- 76113: a failed record without a resolution.
 select pg_temp.new_refund(76113, 're_76113', 'failed');
 -- 76114: a failed record with a resolution record.
 select pg_temp.new_refund(76114, 're_76114', 'failed');
@@ -121,8 +112,7 @@ select pg_temp.new_refund(76116, 're_76116_b', 'succeeded');
 select pg_temp.new_refund(76117, 're_76117_a', 'failed');
 select pg_temp.new_refund(76117, 're_76117_b', 'canceled');
 select pg_temp.new_resolution(76117, 're_76117_b');
--- 76118: a resolved failed refund and a pending retry; the old columns are resolved too.
-select pg_temp.old_resolution(76118);
+-- 76118: a resolved failed refund and a pending retry.
 select pg_temp.new_refund(76118, 're_76118_a', 'failed');
 select pg_temp.new_resolution(76118, 're_76118_a');
 select pg_temp.new_refund(76118, 're_76118_b', 'pending');
@@ -136,7 +126,7 @@ select is(pg_temp.cancel(76101), 'false:REFUND_NOT_SUCCEEDED',
   'cancel: a pending refund record refuses');
 select is(pg_temp.cancel(76102), 'true:-', 'cancel: a succeeded refund record cancels');
 select is(pg_temp.cancel(76103), 'false:REFUND_NOT_SUCCEEDED',
-  'cancel: a failed refund resolved only in the old columns refuses: the resolution record decides');
+  'cancel: a failed refund without a resolution record refuses');
 select is(pg_temp.cancel(76104), 'true:-', 'cancel: a failed refund with a resolution record cancels');
 select is(pg_temp.cancel(76105), 'true:-', 'cancel: a failed refund retried with a succeeded one cancels');
 select is(pg_temp.cancel(76106), 'true:-', 'cancel: a resolution record without a refund cancels');
@@ -155,7 +145,7 @@ select is(pg_temp.finish(76111), 'raised:REFUND_NOT_SUCCEEDED',
 select is(pg_temp.finish(76112), 'refunded:re_76112',
   'overdue: a succeeded refund record refunds, and the response names the record');
 select is(pg_temp.finish(76113), 'raised:REFUND_NOT_SUCCEEDED',
-  'overdue: a failed refund resolved only in the old columns refuses');
+  'overdue: a failed refund without a resolution record refuses');
 select is(pg_temp.finish(76114), 'refunded:re_76114', 'overdue: a failed refund with a resolution record refunds');
 select is(pg_temp.finish(76116), 'refunded:re_76116_b',
   'overdue: a failed refund retried with a succeeded one refunds and names the succeeded one');

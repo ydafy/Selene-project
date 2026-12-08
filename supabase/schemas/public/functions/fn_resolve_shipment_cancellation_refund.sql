@@ -13,8 +13,9 @@ DECLARE
   v_shipment_status TEXT;
   v_operation public.shipment_cancellation_operations%ROWTYPE;
   v_refund public.refunds%ROWTYPE;
+  v_escalation public.shipment_refund_escalations%ROWTYPE;
+  v_resolution_reference TEXT;
   v_amount_owed BIGINT;
-  v_now TIMESTAMPTZ;
   v_unrecorded_escalated BOOLEAN;
   v_cancelled BOOLEAN := FALSE;
   v_cancel_success BOOLEAN;
@@ -58,17 +59,20 @@ BEGIN
   SELECT * INTO v_refund FROM public.refunds
     WHERE cancellation_operation_id = p_shipment_id
     ORDER BY recorded_seq DESC LIMIT 1;
-  -- Escalation markers stay as history: this function never clears them.
-  v_unrecorded_escalated := v_refund.id IS NULL AND v_operation.recovery_escalated_at IS NOT NULL;
+  -- The escalation row stays as history: this function never removes it.
+  SELECT * INTO v_escalation FROM public.shipment_refund_escalations WHERE shipment_id = p_shipment_id;
+  v_unrecorded_escalated := v_refund.id IS NULL AND v_escalation.shipment_id IS NOT NULL;
   IF NOT v_unrecorded_escalated AND v_refund.id IS NULL THEN
     RAISE EXCEPTION 'REFUND_NOT_RESOLVABLE';
   END IF;
   v_amount_owed := (v_operation.refund_request->>'amount')::BIGINT;
 
   -- Idempotent: a second resolve never overwrites the first admin or reference.
-  IF v_operation.refund_resolved_at IS NOT NULL THEN
+  SELECT reference INTO v_resolution_reference
+    FROM public.shipment_refund_resolutions WHERE shipment_id = p_shipment_id;
+  IF FOUND THEN
     RETURN jsonb_build_object('resolved', FALSE, 'shipment_cancelled', FALSE,
-      'amount_owed_cents', v_amount_owed, 'reference', v_operation.refund_resolution_reference);
+      'amount_owed_cents', v_amount_owed, 'reference', v_resolution_reference);
   END IF;
 
   IF NOT v_unrecorded_escalated AND v_refund.status NOT IN ('failed', 'canceled') THEN
@@ -89,16 +93,8 @@ BEGIN
     RAISE EXCEPTION 'SHIPMENT_STATUS_UNEXPECTED: %', v_shipment_status;
   END IF;
 
-  -- Until the operation columns are dropped (#648), both copies get the same
-  -- reference, admin and time.
-  v_now := clock_timestamp();
-  UPDATE public.shipment_cancellation_operations
-    SET refund_resolved_at = v_now,
-        refund_resolved_by = p_admin_id,
-        refund_resolution_reference = v_reference
-    WHERE shipment_id = p_shipment_id;
-  INSERT INTO public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by, resolved_at)
-    VALUES (p_shipment_id, v_refund.id, v_reference, p_admin_id, v_now);
+  INSERT INTO public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
+    VALUES (p_shipment_id, v_refund.id, v_reference, p_admin_id);
 
   INSERT INTO public.admin_audit_logs (admin_id, action_type, target_id, details)
   VALUES (p_admin_id, 'SHIPMENT_REFUND_RESOLVED', p_shipment_id,
@@ -108,8 +104,8 @@ BEGIN
       'amount_owed_cents', v_amount_owed,
       'reference', v_reference,
       'shipment_status_before', v_shipment_status)
-    || CASE WHEN v_operation.recovery_escalation_reason IS NULL THEN '{}'::JSONB
-            ELSE jsonb_build_object('escalation_reason', v_operation.recovery_escalation_reason) END);
+    || CASE WHEN v_escalation.reason IS NULL THEN '{}'::JSONB
+            ELSE jsonb_build_object('escalation_reason', v_escalation.reason) END);
 
   IF v_operation.source = 'admin_overdue_payout' THEN
     -- The completion of a succeeded overdue refund: refunded, loss, run

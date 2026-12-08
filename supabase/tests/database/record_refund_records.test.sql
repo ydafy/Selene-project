@@ -5,11 +5,11 @@
 -- recorded_seq) and its resolution from public.shipment_refund_resolutions. Every other report
 -- goes through internal.fn_append_refund_event, so an event id of another refund is refused even
 -- when the status changes nothing. P22d dropped the refund_* columns, and with them case 3 (a
--- refund only there); case 8 still resolves only in the old resolution columns. No time is
--- compared across copies (#847).
+-- refund only there); P23 dropped the escalation and resolution columns, and with them case 8
+-- (a resolution only there).
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(26);
+select plan(25);
 \ir ../fixtures/money.psql
 
 -- Users: 79300 seller, 79399 admin; case n is bought by n, order n + 100, shipment n + 200.
@@ -59,15 +59,9 @@ select pg_temp.new_refund(79302, 're_79302', 'pending');
 select pg_temp.new_refund(79305, 're_79305', 'pending');                 -- another operation's refund
 select pg_temp.new_refund(79306, 're_79306', 'pending');
 select pg_temp.new_refund(79307, 're_79307', 'failed');
--- 79308: resolved in the records after a failed refund; the old resolution columns are empty.
+-- 79308: resolved in the records after a failed refund.
 insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
 values (pg_temp.mu(79508), pg_temp.new_refund(79308, 're_79308', 'failed'), 'spei-79308', pg_temp.mu(79399));
--- 79309: escalated and resolved only in the old resolution columns; a pending refund recorded.
-select pg_temp.new_refund(79309, 're_79309', 'pending');
-update public.shipment_cancellation_operations
-  set recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found', refund_resolved_at = now(),
-      refund_resolved_by = pg_temp.mu(79399), refund_resolution_reference = 'old-79309'
-where shipment_id = pg_temp.mu(79509);
 -- 79310: resolved without a refund only in the records.
 insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
 values (pg_temp.mu(79510), null, 'spei-79310', pg_temp.mu(79399));
@@ -106,13 +100,11 @@ select is(pg_temp.rec(79307, 're_79307', 'succeeded'), pg_temp.out('re_79307', '
 select is(pg_temp.state(79307), 're_79307:failed:card_lost 0',
   '6: the backward report appended nothing');
 
--- 7-9. The resolution comes from public.shipment_refund_resolutions.
+-- 7 and 9. The resolution comes from public.shipment_refund_resolutions.
 select is(pg_temp.rec(79308, 're_79308', 'failed', 'evt_79308'), pg_temp.out('re_79308', 'failed', 'card_lost', false),
   '7: a report on an operation resolved in the records returns the recorded refund, changed false');
 select is(pg_temp.state(79308) || ' ' || (select count(*) from internal.refund_events where stripe_event_id = 'evt_79308'),
   're_79308:failed:card_lost 0 0', '7: the report on the resolved operation appended nothing');
-select is(pg_temp.rec(79309, 're_79309', 'succeeded'), pg_temp.out('re_79309', 'succeeded', null, true),
-  '8: a resolution only in the old columns does not stop a transition');
 select is(pg_temp.rec(79310, 're_79310', 'succeeded', 'evt_79310'), pg_temp.out(null, null, null, false),
   '9: an operation resolved without a refund in the records returns no refund id (L33), changed false');
 select is(pg_temp.state(79310) || ' ' || (select count(*) from internal.refund_events where stripe_event_id = 'evt_79310'),

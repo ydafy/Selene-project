@@ -118,10 +118,11 @@ $$;
 create function pg_temp.resolution_state() returns text language sql as $$
   select (select string_agg(s.id::text || ':' || s.status || ':' || coalesce(s.stripe_transfer_id, '-') || ':'
       || coalesce((select r.status::text from public.refunds r where r.cancellation_operation_id = o.shipment_id
-        order by r.recorded_seq desc limit 1), '-') || ':' || coalesce(o.refund_resolved_at::text, '-') || ':'
-      || coalesce(o.refund_resolution_reference, '-') || ':' || coalesce(o.label_cost_loss_cents::text, '-'),
+        order by r.recorded_seq desc limit 1), '-') || ':' || coalesce(x.resolved_at::text, '-') || ':'
+      || coalesce(x.reference, '-') || ':' || coalesce(o.label_cost_loss_cents::text, '-'),
       ',' order by s.id)
     from public.shipments s left join public.shipment_cancellation_operations o on o.shipment_id = s.id
+    left join public.shipment_refund_resolutions x on x.shipment_id = s.id
     where s.id in (select pg_temp.mu(n) from generate_series(9101, 9125) as n)) || '|' ||
     (select string_agg(m.id::text || ':' || m.status, ',' order by m.id) from public.connect_payout_run_shipments m
      where m.shipment_id in (select pg_temp.mu(n) from generate_series(9101, 9125) as n)) || '|' ||
@@ -474,11 +475,12 @@ select is((select value from resolved_9114),
 select is(pg_temp.status(9114) || ':' || (select status::text from public.orders where id = pg_temp.mu(9214)),
   'refunded:refunded', 'the manual repayment refunds the shipment and its order');
 select is(
-  (select row(r.status::text, o.refund_resolved_by, o.refund_resolution_reference, o.label_cost_loss_cents)::text
+  (select row(r.status::text, x.resolved_by, x.reference, o.label_cost_loss_cents)::text
    from public.shipment_cancellation_operations o
-   join public.refunds r on r.cancellation_operation_id = o.shipment_id where o.shipment_id = pg_temp.mu(9114)),
+   join public.refunds r on r.cancellation_operation_id = o.shipment_id
+   join public.shipment_refund_resolutions x on x.shipment_id = o.shipment_id where o.shipment_id = pg_temp.mu(9114)),
   row('failed', pg_temp.mu(9010), 'SPEI 7781', 15000)::text,
-  'the operation keeps the failed refund and records the admin, the reference and the lost label');
+  'the failed refund stays, the resolution records the admin and the reference, the operation the lost label');
 select is((select cancellation_loss_cents from public.orders where id = pg_temp.mu(9214)), 300::bigint,
   'the Stripe fee loss is recorded on the order');
 select is(
@@ -509,10 +511,7 @@ select throws_ok($$select pg_temp.claim(9010, 9114)$$, 'P0001', 'SHIPMENT_ALREAD
   'a repaid shipment cannot be claimed again');
 
 -- Defense in depth: a resolution without a failed Stripe refund never refunds the shipment.
-update public.shipment_cancellation_operations
-set refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(9010), refund_resolution_reference = 'SPEI 0000'
-where shipment_id = pg_temp.mu(9123);
--- The resolution record, as fn_resolve_shipment_cancellation_refund writes it with the columns (#648 P19).
+-- The resolution record, as fn_resolve_shipment_cancellation_refund writes it (#648 P19, P23).
 insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
 values (pg_temp.mu(9123),
   (select id from public.refunds where cancellation_operation_id = pg_temp.mu(9123) order by recorded_seq desc limit 1),

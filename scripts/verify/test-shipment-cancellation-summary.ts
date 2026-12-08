@@ -267,11 +267,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         records.refund('failed', 'now()', 'lost_or_stolen_card'),
       );
       assert.equal(await stateFor(tx), 'delayed');
-      await set(
-        tx,
-        `refund_resolved_at = now(), refund_resolved_by = '${ids.admin}', refund_resolution_reference = 'SPEI-1'`,
-        records.resolution('SPEI-1'),
-      );
+      await set(tx, '', records.resolution('SPEI-1'));
       assert.equal(await stateFor(tx), 'refunded');
     },
   ],
@@ -286,17 +282,12 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
         }
       });
       await thenUndo(tx, async () => {
-        await set(
-          tx,
-          `recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found'`,
-          records.escalation('refund_not_found'),
-        );
+        await set(tx, '', records.escalation('refund_not_found'));
         assert.equal(await stateFor(tx), 'delayed');
       });
       await set(
         tx,
-        `recovery_escalated_at = NULL, recovery_escalation_reason = NULL,
-        review_reason = 'tracking_unknown', review_required_at = now()`,
+        `review_reason = 'tracking_unknown', review_required_at = now()`,
         records.review('tracking_unknown'),
       );
       assert.equal(await stateFor(tx), 'delayed');

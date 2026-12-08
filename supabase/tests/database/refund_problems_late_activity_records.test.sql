@@ -1,11 +1,11 @@
 -- fn_list_shipment_refund_problems and fn_list_shipment_late_carrier_activity read the refund and
 -- cancellation records (#648, P19): public.refunds, public.shipment_refund_escalations,
 -- public.shipment_refund_resolutions and public.shipment_late_carrier_activities, not the
--- recovery_escalation_*, refund_resolved_* and late_carrier_activity_* columns of
--- shipment_cancellation_operations (docs/specs/money-core.md, "Refund and cancellation records" and
--- "Code path changes"). The fixtures that still have an old copy make it disagree with the records,
--- so only a function that reads the records gets every answer right; P22d dropped the refund_*
--- columns, so the refunds exist only as records. An operation's refund is its newest one, the one recorded last (recorded_seq,
+-- late_carrier_activity_* columns of shipment_cancellation_operations (docs/specs/money-core.md,
+-- "Refund and cancellation records" and "Code path changes"). The fixtures that still have an old
+-- copy make it disagree with the records, so only a function that reads the records gets every
+-- answer right; P22d and P23 dropped the refund, escalation and resolution columns, so those exist
+-- only as records. An operation's refund is its newest one, the one recorded last (recorded_seq,
 -- refund_newest_order.test.sql); dispute refunds of the same shipment are not the operation's.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
@@ -38,12 +38,7 @@ begin
     case when p_started then 300 end);
 end $$;
 
--- The old copy: the operation's recovery_escalation_* and late_carrier_activity_* columns.
-create function pg_temp.old_escalation(p_case integer, p_reason text, p_hours integer) returns void language sql as $$
-  update public.shipment_cancellation_operations
-  set recovery_escalated_at = pg_temp.t(p_hours), recovery_escalation_reason = p_reason
-  where shipment_id = pg_temp.mu(82200 + p_case)
-$$;
+-- The old copy: the operation's late_carrier_activity_* columns.
 create function pg_temp.old_activity(p_case integer, p_hours integer, p_acknowledged boolean default false)
 returns void language sql as $$
   update public.shipment_cancellation_operations
@@ -91,18 +86,16 @@ select pg_temp.op(11, false);
 select pg_temp.new_refund(1, 're_new_1', 'failed', 1);
 -- 2: the newest refund was canceled.
 select pg_temp.new_refund(2, 're_new_2', 'canceled', 2);
--- 3: escalated refund_ambiguous with no refund; the old copy has nothing.
+-- 3: escalated refund_ambiguous with no refund.
 select pg_temp.new_escalation(3, 'refund_ambiguous', 3);
--- 4: escalated refund_not_found; the old copy says refund_ambiguous at another time.
-select pg_temp.old_escalation(4, 'refund_ambiguous', -5);
+-- 4: escalated refund_not_found.
 select pg_temp.new_escalation(4, 'refund_not_found', 4);
 -- 5: a failed refund that is resolved.
 select pg_temp.new_refund(5, 're_new_5', 'failed', 5);
 select pg_temp.new_resolution(5);
 -- 6: the newest refund succeeded.
 select pg_temp.new_refund(6, 're_new_6', 'succeeded', 6);
--- 7: escalated, then a pending refund; the old copy has the escalation only.
-select pg_temp.old_escalation(7, 'refund_not_found', -6);
+-- 7: escalated, then a pending refund.
 select pg_temp.new_escalation(7, 'refund_not_found', -6);
 select pg_temp.new_refund(7, 're_new_7', 'pending', 7);
 -- 8: a failed refund, then a succeeded one recorded last.
@@ -154,7 +147,7 @@ select is(pg_temp.problem(2), row('refund_canceled', 're_new_2', null, pg_temp.t
 select is(pg_temp.problem(3), row('refund_ambiguous', null, null, pg_temp.t(3))::text,
   'problems: an escalation record without a refund is a problem dated by the escalation');
 select is(pg_temp.problem(4), row('refund_not_found', null, null, pg_temp.t(4))::text,
-  'problems: the kind and time come from the escalation record, not the old columns');
+  'problems: the kind and time come from the escalation record');
 select is((select count(*) from pg_temp.problems where shipment_id = pg_temp.mu(82205)), 0::bigint,
   'problems: a resolution record closes a failed refund');
 select is((select count(*) from pg_temp.problems where shipment_id = pg_temp.mu(82206)), 0::bigint,

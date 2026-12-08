@@ -1,13 +1,11 @@
--- Escalation and resolution history (#648, P10): fn_escalate_shipment_cancellation and
--- fn_resolve_shipment_cancellation_refund keep writing the escalation and resolution
--- columns of shipment_cancellation_operations and also write
--- public.shipment_refund_escalations and public.shipment_refund_resolutions, with the
--- same values and times. A resolution stores the operation's newest refund in
+-- Escalation and resolution history (#648, P10, P23): fn_escalate_shipment_cancellation and
+-- fn_resolve_shipment_cancellation_refund write public.shipment_refund_escalations and
+-- public.shipment_refund_resolutions. A resolution stores the operation's newest refund in
 -- public.refunds, or none for an escalated operation without one. A repeated or refused
 -- call writes nothing (docs/specs/money-core.md, "Escalation and manual repayment").
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(37);
+select plan(35);
 \ir ../fixtures/money.psql
 
 -- Users: 70001 seller, 70002 buyer, 70003 and 70004 admins.
@@ -48,21 +46,12 @@ create function pg_temp.resolve(p_n integer, p_admin integer, p_reference text) 
   select public.fn_resolve_shipment_cancellation_refund(pg_temp.mu(p_n), pg_temp.mu(p_admin), p_reference)
 $$;
 
--- The operation's escalation columns and its escalation row: reason|time, or '-'.
-create function pg_temp.old_escalation(p_n integer) returns text language sql as $$
-  select coalesce(o.recovery_escalation_reason || '|' || o.recovery_escalated_at::text, '-')
-  from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_n)
-$$;
+-- The operation's escalation row: reason|time, or '-'.
 create function pg_temp.new_escalation(p_n integer) returns text language sql as $$
   select coalesce((select e.reason || '|' || e.escalated_at::text
     from public.shipment_refund_escalations e where e.shipment_id = pg_temp.mu(p_n)), '-')
 $$;
--- The operation's resolution columns and its resolution row: reference|admin|time, or '-'.
-create function pg_temp.old_resolution(p_n integer) returns text language sql as $$
-  select coalesce(o.refund_resolution_reference || '|' || o.refund_resolved_by::text || '|'
-    || o.refund_resolved_at::text, '-')
-  from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_n)
-$$;
+-- The operation's resolution row: reference|admin|time, or '-'.
 create function pg_temp.new_resolution(p_n integer) returns text language sql as $$
   select coalesce((select x.reference || '|' || x.resolved_by::text || '|' || x.resolved_at::text
     from public.shipment_refund_resolutions x where x.shipment_id = pg_temp.mu(p_n)), '-')
@@ -75,8 +64,7 @@ create function pg_temp.resolution_refund(p_n integer) returns text language sql
 $$;
 -- Everything the two RPCs write for shipment p_n, to prove a call changed nothing.
 create function pg_temp.state(p_n integer) returns text language sql as $$
-  select pg_temp.old_escalation(p_n) || ' ' || pg_temp.new_escalation(p_n) || ' '
-    || pg_temp.old_resolution(p_n) || ' ' || pg_temp.new_resolution(p_n) || ' '
+  select pg_temp.new_escalation(p_n) || ' ' || pg_temp.new_resolution(p_n) || ' '
     || pg_temp.resolution_refund(p_n) || ' '
     || (select s.status::text from public.shipments s where s.id = pg_temp.mu(p_n))
 $$;
@@ -122,12 +110,10 @@ select ok(
    from pg_get_functiondef('public.fn_resolve_shipment_cancellation_refund(uuid, uuid, text)'::regprocedure) d),
   'resolve: locks the shipment, then the operation, then reads the refund and writes the resolution row');
 
--- 2. Escalation writes both copies once ------------------------------------------------
+-- 2. Escalation writes its row once ------------------------------------------------------
 select is(pg_temp.escalate(70101, 'refund_not_found'), '{"escalated": true}'::jsonb,
   'escalate: a first escalation returns escalated true');
-select ok(pg_temp.old_escalation(70101) like 'refund_not_found|%', 'escalate: the operation keeps its escalation columns');
-select is(pg_temp.new_escalation(70101), pg_temp.old_escalation(70101),
-  'escalate: the escalation row has the same reason and time as the operation columns');
+select ok(pg_temp.new_escalation(70101) like 'refund_not_found|%', 'escalate: the escalation row has the reason and a time');
 
 create table pg_temp.before (n integer primary key, v text);
 insert into pg_temp.before values (70101, pg_temp.state(70101));
@@ -136,7 +122,7 @@ select is(pg_temp.escalate(70101, 'refund_ambiguous'), '{"escalated": false}'::j
   'escalate: a repeat returns escalated false');
 select is(pg_temp.state(70101) || ' ' || pg_temp.totals(),
   (select v from pg_temp.before where n = 70101) || ' ' || (select v from pg_temp.totals_before),
-  'escalate: a repeat keeps the first reason and time in both copies and adds no row');
+  'escalate: a repeat keeps the first reason and time and adds no row');
 
 -- 3. Refused escalations write nothing -----------------------------------------------
 select throws_ok($$select pg_temp.escalate(70102, 'refund_lost')$$, 'P0001', 'INVALID_ESCALATION_REASON',
@@ -152,21 +138,18 @@ select throws_ok($$select pg_temp.escalate(70102, 'refund_not_found')$$, 'P0001'
   'escalate: a caller without the service_role claim is refused');
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 select is(pg_temp.state(70102) || ' ' || pg_temp.state(70107) || ' ' || pg_temp.totals(),
-  '- - - - - paid - - - - - paid ' || (select v from pg_temp.totals_before),
-  'escalate: the refused calls wrote neither copy');
+  '- - - paid - - - paid ' || (select v from pg_temp.totals_before),
+  'escalate: the refused calls wrote nothing');
 
 -- 4. Resolving an escalated operation without a refund -------------------------------
 create table pg_temp.escalation_before as select pg_temp.new_escalation(70101) as v;
 select is(pg_temp.resolve(70101, 70003, '  SPEI-70101 '),
   '{"resolved": true, "shipment_cancelled": true, "amount_owed_cents": 11000, "reference": "SPEI-70101"}'::jsonb,
   'resolve: an escalated operation without a refund is resolved and its cancellation completed');
-select ok(pg_temp.old_resolution(70101) like 'SPEI-70101|' || pg_temp.mu(70003) || '|%',
-  'resolve: the operation keeps its resolution columns');
-select is(pg_temp.new_resolution(70101), pg_temp.old_resolution(70101),
-  'resolve: the resolution row has the same reference, admin and time as the operation columns');
+select ok(pg_temp.new_resolution(70101) like 'SPEI-70101|' || pg_temp.mu(70003) || '|%',
+  'resolve: the resolution row has the trimmed reference, the admin and a time');
 select is(pg_temp.resolution_refund(70101), 'none', 'resolve: without a recorded refund the resolution has no refund');
-select is(pg_temp.new_escalation(70101) || ' ' || pg_temp.old_escalation(70101),
-  (select v || ' ' || v from pg_temp.escalation_before),
+select is(pg_temp.new_escalation(70101), (select v from pg_temp.escalation_before),
   'resolve: the escalation row stays as history');
 
 update pg_temp.before set v = pg_temp.state(70101) where n = 70101;
@@ -177,24 +160,25 @@ select is(pg_temp.resolve(70101, 70004, 'SPEI-OTHER'),
   'resolve: a repeat returns the first reference');
 select is(pg_temp.state(70101) || ' ' || pg_temp.totals(),
   (select v from pg_temp.before where n = 70101) || ' ' || (select v from pg_temp.totals_before),
-  'resolve: a repeat keeps the first admin, reference and time in both copies and adds no row or audit');
+  'resolve: a repeat keeps the first admin, reference and time and adds no row or audit');
 
 -- 5. Resolving a failed refund stores the refund ------------------------------------
 select pg_temp.rec(70103, 're_70103', 'pending');
 select pg_temp.rec(70103, 're_70103', 'failed');
 select is(pg_temp.resolve(70103, 70003, 'SPEI-70103')->>'resolved', 'true', 'resolve: a failed refund is resolved');
-select is(pg_temp.new_resolution(70103), pg_temp.old_resolution(70103),
-  'resolve: both copies of the failed refund''s resolution agree');
+select ok(pg_temp.new_resolution(70103) like 'SPEI-70103|' || pg_temp.mu(70003) || '|%',
+  'resolve: the failed refund''s resolution row has the reference, the admin and a time');
 select is(pg_temp.resolution_refund(70103), 're_70103', 'resolve: the resolution stores the operation''s refund');
 
 select pg_temp.escalate(70104, 'refund_ambiguous');
 select pg_temp.rec(70104, 're_70104', 'canceled');
 select is(pg_temp.resolve(70104, 70003, 'SPEI-70104')->>'resolved', 'true',
   'resolve: an escalated operation whose refund was canceled is resolved');
-select is(pg_temp.new_resolution(70104) || ' ' || pg_temp.resolution_refund(70104),
-  pg_temp.old_resolution(70104) || ' re_70104', 'resolve: both copies agree and the resolution stores the refund');
-select is(pg_temp.new_escalation(70104), pg_temp.old_escalation(70104),
-  'resolve: the escalation row and columns still agree after the resolution');
+select ok(pg_temp.new_resolution(70104) || ' ' || pg_temp.resolution_refund(70104)
+    like 'SPEI-70104|' || pg_temp.mu(70003) || '|% re_70104',
+  'resolve: the resolution row has the reference and the admin and stores the refund');
+select ok(pg_temp.new_escalation(70104) like 'refund_ambiguous|%',
+  'resolve: the escalation row stays after the resolution');
 select is((select details->>'escalation_reason' from public.admin_audit_logs
     where target_id = pg_temp.mu(70104) and action_type = 'SHIPMENT_REFUND_RESOLVED'),
   'refund_ambiguous', 'resolve: the audit row still names the escalation reason');
@@ -227,19 +211,17 @@ select throws_ok($$select pg_temp.resolve(70105, 70002, 'SPEI-70105')$$, 'P0001'
 select throws_ok($$select pg_temp.resolve(70107, 70003, 'SPEI-70107')$$, 'P0001', 'REFUND_NOT_RESOLVABLE',
   'resolve: a claimed-only operation is refused');
 select is(pg_temp.state(70105) || ' ' || pg_temp.state(70107) || ' ' || pg_temp.totals(),
-  (select v from pg_temp.before where n = 70105) || ' - - - - - paid ' || (select v from pg_temp.totals_before),
-  'resolve: the refused calls wrote neither copy and no audit');
+  (select v from pg_temp.before where n = 70105) || ' - - - paid ' || (select v from pg_temp.totals_before),
+  'resolve: the refused calls wrote no resolution and no audit');
 
 -- 8. No escalation once a refund is recorded ------------------------------------------
 -- A recovery caller can read an operation without a refund, then escalate after a webhook
 -- recorded one. The design keeps no escalation row once the refund is recorded
 -- (docs/specs/money-core.md, the walkthrough's step 3), and escalated: false sends no alert.
-select is(pg_temp.escalate(70105, 'refund_not_found')->>'escalated' || ' ' || pg_temp.old_escalation(70105)
-    || ' ' || pg_temp.new_escalation(70105),
-  'false - -', 'escalate: an operation with a recorded refund is not escalated');
-select is(pg_temp.escalate(70103, 'refund_ambiguous')->>'escalated' || ' ' || pg_temp.old_escalation(70103)
-    || ' ' || pg_temp.new_escalation(70103),
-  'false - -', 'escalate: a resolved operation is not escalated');
+select is(pg_temp.escalate(70105, 'refund_not_found')->>'escalated' || ' ' || pg_temp.new_escalation(70105),
+  'false -', 'escalate: an operation with a recorded refund is not escalated');
+select is(pg_temp.escalate(70103, 'refund_ambiguous')->>'escalated' || ' ' || pg_temp.new_escalation(70103),
+  'false -', 'escalate: a resolved operation is not escalated');
 
 select * from finish();
 rollback;
