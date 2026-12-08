@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
+import { captureError } from '@/shared/lib/sentry';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -8,7 +9,8 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   hasError: boolean;
-  error: Error | null;
+  /** Sentry event id of the reported error; null when reporting is off. */
+  eventId: string | null;
 }
 
 export class ErrorBoundary extends Component<
@@ -17,15 +19,17 @@ export class ErrorBoundary extends Component<
 > {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false, eventId: null };
   }
 
-  static getDerivedStateFromError(error: Error) {
-    return { hasError: true, error };
+  static getDerivedStateFromError(): Partial<ErrorBoundaryState> {
+    return { hasError: true };
   }
 
+  // The message can carry row values (a Postgres detail, an email), so the
+  // operator sees only the report id and Sentry gets the error.
   componentDidCatch(error: Error) {
-    console.error('[ErrorBoundary]', error.message);
+    this.setState({ eventId: captureError(error) });
   }
 
   render() {
@@ -42,10 +46,19 @@ export class ErrorBoundary extends Component<
             </div>
             <p className="text-fire font-bold text-lg">Algo salió mal</p>
             <p className="text-blue-light text-sm leading-relaxed">
-              {this.state.error?.message || 'Error inesperado en la interfaz.'}
+              Error inesperado en la pantalla. Reintentá; si vuelve a pasar,
+              avisá al equipo.
             </p>
+            {this.state.eventId && (
+              <p className="text-blue-light text-xs">
+                ID de reporte:{' '}
+                <span className="font-mono select-all">
+                  {this.state.eventId}
+                </span>
+              </p>
+            )}
             <button
-              onClick={() => this.setState({ hasError: false, error: null })}
+              onClick={() => this.setState({ hasError: false, eventId: null })}
               className="px-6 py-2.5 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-platinum font-semibold text-sm transition-all active:scale-95"
             >
               Reintentar
