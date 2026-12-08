@@ -232,12 +232,12 @@ select pg_temp.make_shipment(502, 604, 1, 'paid', array[303]);
 -- The Stripe refund is recorded as succeeded before the cancellation.
 insert into public.shipment_cancellation_operations (
   shipment_id, order_id, source, actor_id, reason, claim_token, claim_expires_at,
-  external_started_at, refund_id, refund_status, refund_status_updated_at
+  external_started_at
 )
 select pg_temp.u(s), pg_temp.u(501), 'buyer', pg_temp.u(3), 'test cancellation',
-  gen_random_uuid(), now(), now(), 're_test_' || s, 'succeeded', now()
+  gen_random_uuid(), now(), now()
 from unnest(array[601, 602]) as s;
--- The refund record, as fn_record_shipment_cancellation_refund writes it with the columns (#648 P15).
+-- The succeeded refund record (#648).
 insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
   cancellation_operation_id, status, status_updated_at)
 select 're_test_' || s, 'pi_test_' || s, 10000, 'cancellation', pg_temp.u(s), pg_temp.u(s), 'succeeded', now()

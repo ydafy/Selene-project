@@ -1,14 +1,12 @@
 -- fn_escalate_shipment_cancellation and fn_resolve_shipment_cancellation_refund read the
 -- operation's refund from public.refunds (#648, P22a), not from the refund_* columns of
--- shipment_cancellation_operations, which P22d drops (docs/specs/money-core.md, "Refund and
--- cancellation records"). Each fixture makes the two copies disagree, so only a function that
--- reads the records gets every answer right; the writers keep both copies equal until P22c,
--- and the escalation and resolution history tests cover that case. The escalation and
--- resolution columns stay both written and read until P23. No time is compared across copies
--- (#847).
+-- shipment_cancellation_operations, which P22d dropped (docs/specs/money-core.md, "Refund and
+-- cancellation records"), and with them the case of a refund only there (78405). The
+-- escalation and resolution columns stay both written and read until P23. No time is compared
+-- across copies (#847).
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(14);
+select plan(12);
 \ir ../fixtures/money.psql
 
 -- Users: 78400 seller of every sale, 78499 admin; case n is bought by n, whose order is
@@ -17,7 +15,7 @@ select pg_temp.money_user(78400);
 select pg_temp.money_user(78499, 'admin');
 select pg_temp.money_user(n) from generate_series(78401, 78407) n;
 
--- A paid sale with a started operation and no refund in either copy.
+-- A paid sale with a started operation and no refund.
 create function pg_temp.sale(p_buyer integer) returns void language plpgsql as $$
 begin
   perform pg_temp.money_shipment(p_buyer + 100, p_buyer + 200, 78400, p_buyer, 'paid');
@@ -28,13 +26,7 @@ begin
     gen_random_uuid(), now() + interval '15 minutes', now(),
     jsonb_build_object('payment_intent', 'pi_test_' || (p_buyer + 100), 'amount', 11000), 300);
 end $$;
--- The old copy: the operation's refund_* columns.
-create function pg_temp.old_refund(p_buyer integer, p_status text) returns void language sql as $$
-  update public.shipment_cancellation_operations
-    set refund_id = 're_old_' || p_buyer, refund_status = p_status, refund_status_updated_at = now()
-  where shipment_id = pg_temp.mu(p_buyer + 200)
-$$;
--- The new copy: a public.refunds row of the operation.
+-- A public.refunds row of the operation.
 create function pg_temp.new_refund(p_buyer integer, p_ref text, p_status public.refund_status)
 returns void language sql as $$
   insert into public.refunds (
@@ -76,20 +68,16 @@ create function pg_temp.resolved_refund(p_buyer integer) returns text language s
   where a.target_id = pg_temp.mu(p_buyer + 200) and a.action_type = 'SHIPMENT_REFUND_RESOLVED'
 $$;
 
-select pg_temp.sale(n) from generate_series(78401, 78407) n;
--- 78401: only the old copy has a refund.
-select pg_temp.old_refund(78401, 'failed');
--- 78402: only the record has a refund.
+select pg_temp.sale(n) from generate_series(78401, 78407) n where n <> 78405;
+-- 78401: no refund.
+-- 78402: a failed refund.
 select pg_temp.new_refund(78402, 're_78402', 'failed');
--- 78403: escalated; only the record has a refund, failed.
+-- 78403: escalated; a failed refund.
 select pg_temp.escalated(78403);
 select pg_temp.new_refund(78403, 're_78403', 'failed');
--- 78404: the old copy says failed, the record succeeded.
-select pg_temp.old_refund(78404, 'failed');
+-- 78404: a succeeded refund.
 select pg_temp.new_refund(78404, 're_78404', 'succeeded');
--- 78405: not escalated; only the old copy has a refund, failed.
-select pg_temp.old_refund(78405, 'failed');
--- 78406: escalated; only the record has a refund, still pending.
+-- 78406: escalated; a refund still pending.
 select pg_temp.escalated(78406);
 select pg_temp.new_refund(78406, 're_78406', 'pending');
 -- 78407: escalated; two failed refunds in the record, recorded in order a, b.
@@ -101,7 +89,7 @@ select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 
 -- Escalation: "no refund recorded" means no public.refunds row of the operation.
 select is(pg_temp.escalate(78401) ->> 'escalated', 'true',
-  'escalate: an operation whose refund exists only in the old columns escalates');
+  'escalate: an operation without a refund record escalates');
 select is((select e.reason from public.shipment_refund_escalations e where e.shipment_id = pg_temp.mu(78601))
   || '|' || (select o.recovery_escalation_reason from public.shipment_cancellation_operations o
     where o.shipment_id = pg_temp.mu(78601)),
@@ -124,12 +112,8 @@ select is(pg_temp.written(78403), 'spei-78403|1|1|cancelled',
   'resolve: both resolution copies, one audit row, and the paid shipment is cancelled');
 
 select throws_ok($$ select pg_temp.resolve(78404) $$, 'P0001', 'REFUND_NOT_RESOLVABLE',
-  'resolve: a recorded succeeded refund is not resolvable, whatever the old columns say');
+  'resolve: a recorded succeeded refund is not resolvable');
 select is(pg_temp.written(78404), '-|0|0|paid', 'resolve: the refused call writes nothing');
-
-select throws_ok($$ select pg_temp.resolve(78405) $$, 'P0001', 'REFUND_NOT_RESOLVABLE',
-  'resolve: a refund only in the old columns of an operation not escalated is not resolvable');
-select is(pg_temp.written(78405), '-|0|0|paid', 'resolve: the refused call writes nothing');
 
 select throws_ok($$ select pg_temp.resolve(78406) $$, 'P0001', 'REFUND_NOT_RESOLVABLE',
   'resolve: an escalated operation whose recorded refund is pending is not resolvable');

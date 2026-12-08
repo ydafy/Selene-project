@@ -96,10 +96,7 @@ select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 select pg_temp.money_shipment(65150 + n, 65100 + n, 65001, 65002, 'paid') from generate_series(1, 12) n;
 select pg_temp.start_cancel(65100 + n) from generate_series(1, 12) n where n <> 7;
 select pg_temp.start_cancel(65107, 'buyer', 0, false);
-update public.shipment_cancellation_operations
-  set refund_id = 're_65107', refund_status = 'failed', refund_status_updated_at = now()
-  where shipment_id = pg_temp.mu(65107);
--- The refund record, as fn_record_shipment_cancellation_refund writes it with the columns (#648 P19).
+-- The failed refund record, written by hand (#648).
 insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
   cancellation_operation_id, status, status_updated_at)
 values ('re_65107', 'pi_test_65157', 11000, 'cancellation', pg_temp.mu(65107), pg_temp.mu(65107), 'failed', now());

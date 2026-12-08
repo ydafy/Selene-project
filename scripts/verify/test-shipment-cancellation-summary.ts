@@ -123,12 +123,14 @@ const records = {
 };
 
 /** Direct row edits put the operation into each state the cancellation RPCs can leave it in,
- * in the columns and in the records, as the writers write both. */
+ * in the columns and in the records, as the writers write both. A refund has no column since
+ * P22d (#648), so an empty assignment writes only the records. */
 async function set(tx: Tx, assignments: string, ...recordWrites: string[]) {
   await asOwnerFor(tx, async () => {
-    await tx.unsafe(
-      `UPDATE public.shipment_cancellation_operations SET ${assignments} WHERE shipment_id = '${ids.shipment}'`,
-    );
+    if (assignments !== '')
+      await tx.unsafe(
+        `UPDATE public.shipment_cancellation_operations SET ${assignments} WHERE shipment_id = '${ids.shipment}'`,
+      );
     for (const statement of recordWrites) await tx.unsafe(statement);
   });
 }
@@ -234,11 +236,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       assert.equal(await stateFor(tx), 'processing');
       await thenUndo(tx, async () => {
         for (const status of ['pending', 'requires_action']) {
-          await set(
-            tx,
-            `refund_id = 're_b55', refund_status = '${status}', refund_status_updated_at = '2026-01-02T03:04:05Z'`,
-            records.refund(status, `'2026-01-02T03:04:05Z'`),
-          );
+          await set(tx, '', records.refund(status, `'2026-01-02T03:04:05Z'`));
           assert.equal(await stateFor(tx), 'processing');
           const [row] = await summary(tx, 'seller');
           assert.equal(
@@ -249,8 +247,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       });
       await set(
         tx,
-        `refund_id = NULL, refund_status = NULL, refund_status_updated_at = NULL,
-        review_reason = 'carrier_refused', review_required_at = now(), review_resolution = 'refund_approved',
+        `review_reason = 'carrier_refused', review_required_at = now(), review_resolution = 'refund_approved',
         review_resolved_at = now(), review_resolved_by = '${ids.admin}', review_resolution_note = 'approved'`,
         records.review('carrier_refused'),
         records.reviewResolution('refund_approved', 'approved'),
@@ -262,15 +259,11 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     'refunded: succeeded; a failed refund an admin marked resolved',
     async (tx) => {
       await claim(tx);
-      await set(
-        tx,
-        `refund_id = 're_b55', refund_status = 'succeeded', refund_status_updated_at = now()`,
-        records.refund('succeeded'),
-      );
+      await set(tx, '', records.refund('succeeded'));
       assert.equal(await stateFor(tx), 'refunded');
       await set(
         tx,
-        `refund_status = 'failed', refund_failure_reason = 'lost_or_stolen_card'`,
+        '',
         records.refund('failed', 'now()', 'lost_or_stolen_card'),
       );
       assert.equal(await stateFor(tx), 'delayed');
@@ -288,19 +281,14 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       await claim(tx);
       await thenUndo(tx, async () => {
         for (const status of ['failed', 'canceled']) {
-          await set(
-            tx,
-            `refund_id = 're_b55', refund_status = '${status}', refund_status_updated_at = now()`,
-            records.refund(status),
-          );
+          await set(tx, '', records.refund(status));
           assert.equal(await stateFor(tx), 'delayed');
         }
       });
       await thenUndo(tx, async () => {
         await set(
           tx,
-          `refund_id = NULL, refund_status = NULL, refund_status_updated_at = NULL,
-        recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found'`,
+          `recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found'`,
           records.escalation('refund_not_found'),
         );
         assert.equal(await stateFor(tx), 'delayed');
@@ -371,12 +359,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     'reading writes nothing: the operation row and its records are unchanged',
     async (tx) => {
       await claim(tx);
-      await set(
-        tx,
-        `refund_id = 're_b55', refund_status = 'failed', refund_status_updated_at = now()`,
-        records.refund('failed'),
-        records.resolution('SPEI-1'),
-      );
+      await set(tx, '', records.refund('failed'), records.resolution('SPEI-1'));
       const read = () =>
         asOwnerFor(tx, async () => [
           ...(await tx`SELECT * FROM public.shipment_cancellation_operations WHERE shipment_id = ${ids.shipment}`),

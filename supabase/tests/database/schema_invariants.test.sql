@@ -2,11 +2,12 @@
 -- schema objects, the legacy wallet is gone, client roles hold no TRUNCATE,
 -- REFERENCES or TRIGGER, every order link names its shipment, the admin payout
 -- view's integer cents, and the client grants on notifications,
--- shipment_tracking_events and shipments. scripts/guards/migration-secrets.ts
--- scans the migration files and seed.sql for the same secret patterns.
+-- shipment_tracking_events and shipments, and the dropped cancellation refund
+-- columns. scripts/guards/migration-secrets.ts scans the migration files and
+-- seed.sql for the same secret patterns.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(33);
+select plan(38);
 
 -- Same patterns as scripts/guards/migration-secrets.ts: a JWT, Stripe secret,
 -- restricted and webhook keys, and a Supabase secret key.
@@ -212,6 +213,19 @@ select hasnt_column('public', 'system_settings', 'auto_cancel_preparing_running'
   'system_settings.auto_cancel_preparing_running is gone (lease since B3)');
 select hasnt_column('public', 'system_settings', 'checkout_recovery_running',
   'system_settings.checkout_recovery_running is gone (lease since BL13)');
+
+-- Cancellation refunds live only in public.refunds and internal.refund_events (#648, P22d).
+
+select hasnt_column('public', 'shipment_cancellation_operations', 'refund_id',
+  'shipment_cancellation_operations.refund_id is gone (public.refunds holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'refund_status',
+  'shipment_cancellation_operations.refund_status is gone (public.refunds holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'refund_failure_reason',
+  'shipment_cancellation_operations.refund_failure_reason is gone (public.refunds holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'refund_status_updated_at',
+  'shipment_cancellation_operations.refund_status_updated_at is gone (public.refunds holds it)');
+select hasnt_index('public', 'shipment_cancellation_operations', 'shipment_cancellation_operations_refund_id_key',
+  'the unique index on shipment_cancellation_operations.refund_id is gone');
 
 select * from finish();
 rollback;
