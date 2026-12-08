@@ -5,7 +5,7 @@
 -- the private note under the calling admin's id.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(17);
+select plan(19);
 
 \ir ../fixtures/money.psql
 
@@ -51,6 +51,14 @@ select is(
   (select count(*) from public.admin_user_notes where user_id = pg_temp.mu(8704)),
   2::bigint,
   'an admin reads every note about the user, their own and another admin''s');
+-- The 42501 below comes from the missing table privilege, not from RLS
+-- (RLS without a policy filters rows silently), so pin the privilege too.
+select ok(
+  not has_table_privilege('authenticated', 'public.admin_user_notes', 'UPDATE'),
+  'authenticated has no UPDATE privilege on admin_user_notes');
+select ok(
+  not has_table_privilege('authenticated', 'public.admin_user_notes', 'DELETE'),
+  'authenticated has no DELETE privilege on admin_user_notes');
 select throws_ok(
   format($$update public.admin_user_notes set content = 'edited' where id = %L$$, pg_temp.mu(9701)),
   '42501', null, 'an admin cannot update a note');
