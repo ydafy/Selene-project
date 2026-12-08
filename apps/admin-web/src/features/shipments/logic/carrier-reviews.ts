@@ -39,9 +39,9 @@ export interface ResolveReviewResult {
 }
 
 export const REVIEW_REASON_LABELS: Record<ReviewReason, string> = {
-  tracking_unknown: 'No pudimos confirmar el tracking',
-  carrier_refused: 'El carrier rechazó la cancelación',
-  carrier_ambiguous: 'El carrier no dio una respuesta clara',
+  tracking_unknown: 'No pudimos confirmar el número de guía',
+  carrier_refused: 'La paquetería rechazó la cancelación',
+  carrier_ambiguous: 'La paquetería no dio una respuesta clara',
 };
 
 /** Same rule as the server: trimmed, 1 to 500 characters. */

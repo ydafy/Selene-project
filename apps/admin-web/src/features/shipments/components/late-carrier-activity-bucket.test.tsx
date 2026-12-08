@@ -118,7 +118,7 @@ it('shows the title and a dash instead of a count while loading, never rows or e
   const h = harness({ isLoading: true });
   const html = h.html();
   expect(html).toContain('Paquetes que se movieron después de cancelar');
-  expect(html).toContain('Consultando actividad del carrier');
+  expect(html).toContain('Consultando actividad de la paquetería');
   expect(html).not.toContain('Ningún caso pendiente');
   expect(html).not.toContain('TRK-998877');
   expect(h.chip()).toBe('—');
@@ -128,7 +128,7 @@ it('shows an error state with a dash, never empty or partial rows, and wires the
   const onRetry = () => undefined;
   const h = harness({ isError: true, onRetry });
   const html = h.html();
-  expect(html).toContain('Error al cargar la actividad del carrier');
+  expect(html).toContain('Error al cargar la actividad de la paquetería');
   expect(html).not.toContain('Ningún caso pendiente');
   expect(html).not.toContain('TRK-998877');
   expect(h.chip()).toBe('—');
@@ -172,8 +172,9 @@ it('says so when the tracking number, carrier or refund state are unknown', () =
     ],
   }).html();
   expect(html).not.toContain('TRK-998877');
-  expect(html).toContain('Sin tracking');
-  expect(html).toContain('Sin carrier');
+  expect(html).toContain('Sin número de guía');
+  expect(html).toContain('Paquetería: ');
+  expect(html).toContain('Sin paquetería');
   expect(html).toContain('Sin dato');
 });
 

@@ -321,17 +321,19 @@ test('Envíos lists carrier cancellations under an active sidebar entry and a cl
     page.getByRole('heading', { name: 'Envíos', level: 1 }),
   ).toBeVisible();
   await expect(
-    page.getByRole('heading', { name: 'Cancelaciones con el carrier' }),
+    page.getByRole('heading', { name: 'Cancelaciones con la paquetería' }),
   ).toBeVisible();
 
   const cards = page.getByRole('article');
   await expect(cards).toHaveCount(2);
   const refused = cards.filter({ hasText: 'TRK-001' });
-  await expect(refused).toContainText('El carrier rechazó la cancelación');
+  await expect(refused).toContainText('La paquetería rechazó la cancelación');
   await expect(refused).toContainText('1,234.56');
   await expect(refused).toContainText('Esperando: 3 h');
-  const unknown = cards.filter({ hasText: 'No pudimos confirmar el tracking' });
-  await expect(unknown).toContainText('Sin tracking');
+  const unknown = cards.filter({
+    hasText: 'No pudimos confirmar el número de guía',
+  });
+  await expect(unknown).toContainText('Sin número de guía');
   await expect(unknown).toContainText('Sin dato');
 
   await refused.getByRole('button', { name: 'Cerrar sin reembolso' }).click();
@@ -348,7 +350,7 @@ test('Envíos lists carrier cancellations under an active sidebar entry and a cl
   await page.getByRole('button', { name: 'Confirmar cierre' }).click();
 
   await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText('No pudimos confirmar el tracking');
+  await expect(cards).toContainText('No pudimos confirmar el número de guía');
   expect(mock.resolveBodies).toEqual([
     {
       shipment_id: review(1).shipment_id,
@@ -437,7 +439,7 @@ test('Envíos lists carrier activity after the cancellation refund started and a
   await expect(delivered).toContainText('Reembolsado');
   await expect(delivered).toContainText('Hace 2 h');
   const sparse = cards.filter({ hasText: 'En tránsito' });
-  await expect(sparse).toContainText('Sin tracking');
+  await expect(sparse).toContainText('Sin número de guía');
   await expect(sparse).toContainText('Sin dato');
 
   await delivered.getByRole('button', { name: 'Marcar revisado' }).click();
@@ -506,7 +508,7 @@ test('the carrier activity bucket shows a dash and an error, never an empty stat
   await openShipments(page, context, baseURL!, mock);
 
   await expect(
-    page.getByText('Error al cargar la actividad del carrier'),
+    page.getByText('Error al cargar la actividad de la paquetería'),
   ).toBeVisible();
   await expect(page.getByTestId('late-carrier-activity-count')).toHaveText('—');
   await expect(page.getByText('Ningún caso pendiente')).toHaveCount(0);

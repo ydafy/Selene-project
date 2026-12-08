@@ -75,15 +75,15 @@ export const CarrierReviewsBucket = ({
         role="status"
         className="rounded-3xl border border-white/5 bg-state-gray p-10 text-center text-sm text-blue-light"
       >
-        Consultando cancelaciones con el carrier...
+        Consultando cancelaciones con la paquetería...
       </p>
     );
   }
   if (isError) {
     return (
       <ErrorState
-        title="Error al cargar cancelaciones con el carrier"
-        message="No pudimos cargar las cancelaciones con el carrier. Actualiza antes de registrar una decisión."
+        title="Error al cargar cancelaciones con la paquetería"
+        message="No pudimos cargar las cancelaciones con la paquetería. Actualiza antes de registrar una decisión."
         onRetry={onRetry}
       />
     );
@@ -94,7 +94,7 @@ export const CarrierReviewsBucket = ({
         icon={PackageCheck}
         tone="forest"
         title="Ninguna cancelación pendiente"
-        description="No hay cancelaciones de envíos que el carrier haya dejado sin confirmar."
+        description="No hay cancelaciones de envíos que la paquetería haya dejado sin confirmar."
       />
     );
   }
@@ -148,8 +148,8 @@ export const CarrierReviewsBucket = ({
           id="carrier-reviews-title"
           className="flex items-center gap-2 text-lg font-bold text-platinum"
         >
-          <Truck size={20} className="text-amber-400" /> Cancelaciones con el
-          carrier
+          <Truck size={20} className="text-amber-400" /> Cancelaciones con la
+          paquetería
         </h2>
         <p className="mt-0.5 text-xs text-blue-light">
           {reviews.length}{' '}
@@ -163,7 +163,7 @@ export const CarrierReviewsBucket = ({
             Cancelaciones que necesitan tu decisión.
           </span>{' '}
           Estos envíos pasaron el tiempo límite sin que el vendedor los
-          entregara. Intentamos cancelar la guía, pero el carrier no lo
+          entregara. Intentamos cancelar la guía, pero la paquetería no lo
           confirmó, así que no reembolsamos automáticamente: puede que el
           paquete ya esté en camino. Revisa el caso y decide.
         </p>
@@ -204,10 +204,10 @@ export const CarrierReviewsBucket = ({
               <div>
                 <dt className="inline">Guía: </dt>
                 <dd className="inline font-mono">
-                  {review.trackingNumber ?? 'Sin tracking'}
+                  {review.trackingNumber ?? 'Sin número de guía'}
                 </dd>
-                <dt className="inline"> · Carrier: </dt>
-                <dd className="inline">{review.carrier ?? 'Sin carrier'}</dd>
+                <dt className="inline"> · Paquetería: </dt>
+                <dd className="inline">{review.carrier ?? 'Sin paquetería'}</dd>
               </div>
               <div>
                 <dt className="inline">Costo de la guía: </dt>
@@ -290,7 +290,7 @@ export const CarrierReviewsBucket = ({
                 rows={3}
                 disabled={busy}
                 onChange={(event) => setNote(event.target.value)}
-                placeholder="Ej. el carrier confirmó por teléfono que no escaneó el paquete"
+                placeholder="Ej. la paquetería confirmó por teléfono que no escaneó el paquete"
                 className={`mt-1 w-full rounded-xl border border-white/10 bg-night px-3 py-2 text-sm text-platinum disabled:opacity-40 ${workbenchFocus}`}
               />
             </label>

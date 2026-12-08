@@ -126,12 +126,12 @@ export const LateCarrierActivityBucket = ({
           role="status"
           className="rounded-3xl border border-white/5 bg-state-gray p-10 text-center text-sm text-blue-light"
         >
-          Consultando actividad del carrier...
+          Consultando actividad de la paquetería...
         </p>
       ) : isError ? (
         <ErrorState
-          title="Error al cargar la actividad del carrier"
-          message="No pudimos cargar los casos de actividad del carrier. Actualiza antes de registrar una revisión."
+          title="Error al cargar la actividad de la paquetería"
+          message="No pudimos cargar los casos de actividad de la paquetería. Actualiza antes de registrar una revisión."
           onRetry={onRetry}
         />
       ) : cases.length === 0 ? (
@@ -175,10 +175,10 @@ export const LateCarrierActivityBucket = ({
                 <div>
                   <dt className="inline">Guía: </dt>
                   <dd className="inline font-mono">
-                    {item.trackingNumber ?? 'Sin tracking'}
+                    {item.trackingNumber ?? 'Sin número de guía'}
                   </dd>
-                  <dt className="inline"> · Carrier: </dt>
-                  <dd className="inline">{item.carrier ?? 'Sin carrier'}</dd>
+                  <dt className="inline"> · Paquetería: </dt>
+                  <dd className="inline">{item.carrier ?? 'Sin paquetería'}</dd>
                 </div>
                 <div>
                   <dt className="inline">Estado del envío: </dt>

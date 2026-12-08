@@ -157,7 +157,7 @@ test('user detail lists the reports against that user with reason, details and s
       .locator('xpath=following-sibling::p[1]'),
   ).toHaveText('2');
 
-  await page.getByRole('button', { name: 'Seguridad y Logs' }).click();
+  await page.getByRole('button', { name: 'Seguridad e historial' }).click();
   await expect(page.getByText('Fraude o estafa')).toBeVisible();
   await expect(
     page.getByText('Pidió el pago por transferencia fuera de la app'),

@@ -248,7 +248,7 @@ export const UserDetailPage = () => {
         {[
           { id: 'overview', label: 'Resumen Operativo', icon: Package },
           { id: 'finance', label: 'Finanzas y Pagos', icon: CreditCard },
-          { id: 'security', label: 'Seguridad y Logs', icon: ShieldAlert },
+          { id: 'security', label: 'Seguridad e historial', icon: ShieldAlert },
         ].map((tab) => (
           <button
             key={tab.id}
