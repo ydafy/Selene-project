@@ -3,6 +3,8 @@ import { afterEach, expect, it, mock, spyOn } from 'bun:test';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PayoutRunsWorkbench } from './payout-runs-workbench';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactState } from '@/shared/lib/user-contacts';
 import type { ReleaseQueueActionRequiredRun } from '../logic/connect-payout-release-queue';
 
 const run: ReleaseQueueActionRequiredRun = {
@@ -824,4 +826,23 @@ it('marks a run that holds an overdue held payout, in the list and in its detail
   expect(html).toContain('30 días o más');
   const single = harness({ runs: [{ ...run, overdueShipmentCount: 1 }] });
   expect(renderToStaticMarkup(single.render())).toContain('1 envío vencido');
+});
+
+it('shows the seller to contact in the detail of a run that needs attention', () => {
+  const state: ContactState = {
+    status: 'ready',
+    contact: { id: 'seller-a', name: 'Aurora', email: 'aurora@mail.mx' },
+  };
+  const asked: (string | null | undefined)[] = [];
+  const h = harness({
+    contactFor: (id: string | null | undefined) => {
+      asked.push(id);
+      return state;
+    },
+  });
+  expect(nodes(h.render()).some((n) => n.type === ContactLine)).toBe(false);
+  h.openDetail();
+  const lines = nodes(h.render()).filter((n) => n.type === ContactLine);
+  expect(lines.map((n) => n.props)).toEqual([{ role: 'seller', state }]);
+  expect(asked).toContain('seller-a');
 });

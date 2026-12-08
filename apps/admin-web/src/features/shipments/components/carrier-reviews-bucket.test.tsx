@@ -2,6 +2,8 @@ import { afterEach, expect, it, mock, spyOn } from 'bun:test';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CarrierReviewsBucket } from './carrier-reviews-bucket';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactState } from '@/shared/lib/user-contacts';
 import {
   resolveCarrierReviewErrorMessage,
   type CarrierReview,
@@ -65,6 +67,7 @@ function harness(overrides: Record<string, unknown> = {}) {
   const resolved: Array<[string, string, string]> = [];
   const props = {
     reviews: [base],
+    contactFor,
     isLoading: false,
     isError: false,
     isResolving: false,
@@ -324,4 +327,19 @@ it('maps each stable code and falls back to a generic message', async () => {
   h.type('nota');
   await h.click(CONFIRM_REFUND);
   expect(h.html()).toContain(resolveCarrierReviewErrorMessage(null));
+});
+
+const contactFor = (id: string | null | undefined): ContactState =>
+  id
+    ? {
+        status: 'ready',
+        contact: { id, name: `name-${id}`, email: `${id}@mail.mx` },
+      }
+    : { status: 'missing' };
+
+it('shows the seller to contact on each card', () => {
+  const lines = nodes(harness().render()).filter((n) => n.type === ContactLine);
+  expect(lines.map((n) => n.props)).toEqual([
+    { role: 'seller', state: contactFor(base.sellerId) },
+  ]);
 });

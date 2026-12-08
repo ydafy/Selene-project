@@ -4,6 +4,8 @@ import { ErrorState } from '@/shared/ui/error-state';
 import { Modal } from '@/shared/ui/modal';
 import { BucketEmptyState } from '@/shared/ui/bucket-empty-state';
 import { workbenchFocus } from '@/shared/ui/workbench-focus';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactLookup } from '@/shared/lib/user-contacts';
 import { centsToMoney } from '@/shared/utils/cents-to-money';
 import { formatCurrency } from '@/shared/utils/format-currency';
 import { formatTime } from '@/shared/utils/format-date';
@@ -37,6 +39,8 @@ interface LabelReconciliationsBucketProps {
   isLoading: boolean;
   isError: boolean;
   isResolving: boolean;
+  /** The seller and buyer to contact for each case; read by the panel in one batch. */
+  contactFor: ContactLookup;
   onRetry: () => void;
   /** Rejects with the server's stable error code on failure. */
   onResolve: (input: ResolveLabelReconciliationInput) => Promise<unknown>;
@@ -56,6 +60,7 @@ export const LabelReconciliationsBucket = ({
   isLoading,
   isError,
   isResolving,
+  contactFor,
   onRetry,
   onResolve,
 }: LabelReconciliationsBucketProps) => {
@@ -280,6 +285,10 @@ export const LabelReconciliationsBucket = ({
                   </dd>
                 </div>
               </dl>
+              <div className="mt-3 space-y-1">
+                <ContactLine role="seller" state={contactFor(item.sellerId)} />
+                <ContactLine role="buyer" state={contactFor(item.buyerId)} />
+              </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"

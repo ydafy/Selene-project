@@ -3,6 +3,8 @@ import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OverduePayoutsBucket } from './overdue-payouts-bucket';
 import { OverduePayoutCard } from './overdue-payout-card';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactState } from '@/shared/lib/user-contacts';
 import type { OverduePayout } from '../logic/connect-payout-release-queue';
 import {
   holdNoteErrorMessage,
@@ -97,6 +99,7 @@ function harness(overrides: Record<string, unknown> = {}) {
   const refunds: string[] = [];
   const props = {
     payouts: [rejected, disabled],
+    contactFor,
     isLoading: false,
     onRecordHoldNote: async (shipmentId: string, note: string) => {
       notes.push([shipmentId, note]);
@@ -483,4 +486,20 @@ it('disables both actions while another overdue action is running', () => {
   for (const text of ['Seguir reteniendo', 'Reembolsar al comprador'])
     for (const found of h.buttons(text))
       expect(found.props.disabled).toBe(true);
+});
+
+const contactFor = (id: string | null | undefined): ContactState =>
+  id
+    ? {
+        status: 'ready',
+        contact: { id, name: `name-${id}`, email: `${id}@mail.mx` },
+      }
+    : { status: 'missing' };
+
+it('shows the seller to contact on each overdue card', () => {
+  const lines = nodes(harness().render()).filter((n) => n.type === ContactLine);
+  expect(lines.map((n) => n.props)).toEqual([
+    { role: 'seller', state: contactFor('seller-1') },
+    { role: 'seller', state: contactFor('seller-2') },
+  ]);
 });

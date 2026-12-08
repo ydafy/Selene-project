@@ -8,6 +8,8 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { Modal } from '@/shared/ui/modal';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactLookup } from '@/shared/lib/user-contacts';
 import { CopyableReference } from './copyable-reference';
 import { SelectionActionSummary } from './selection-action-summary';
 import { centsToMoney } from '@/shared/utils/cents-to-money';
@@ -37,6 +39,8 @@ interface PayoutRunsWorkbenchProps {
   onSelectAll?: () => Promise<ReleaseQueueActionRequiredRun[]>;
   onBusyChange?: (busy: boolean) => void;
   isLoading?: boolean;
+  /** The seller to contact about a run that needs attention; read by the page in one batch. */
+  contactFor?: ContactLookup;
   isRetrying: boolean;
   isReleasing: boolean;
   onRetryFailedPayout: (
@@ -89,6 +93,7 @@ export const PayoutRunsWorkbench = ({
   onRetryFailedPayout,
   onBusyChange,
   isLoading = false,
+  contactFor,
 }: PayoutRunsWorkbenchProps) => {
   const [focusedRunId, setFocusedRunId] = useState<string | null>(null);
   const [review, setReviewState] = useState<
@@ -326,6 +331,11 @@ export const PayoutRunsWorkbench = ({
         <h3 className="break-words text-xl font-bold text-platinum">
           {sellerLabel(run)}
         </h3>
+        {mode === 'action-required' && contactFor ? (
+          <div className="mt-2">
+            <ContactLine role="seller" state={contactFor(run.sellerId)} />
+          </div>
+        ) : null}
         <p className="mt-4 text-3xl font-bold tabular-nums text-platinum">
           {money(run.amountCents)}{' '}
           <span className="text-xs font-medium text-blue-light">MXN</span>

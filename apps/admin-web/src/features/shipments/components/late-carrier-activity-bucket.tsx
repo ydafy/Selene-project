@@ -4,6 +4,8 @@ import { ErrorState } from '@/shared/ui/error-state';
 import { Modal } from '@/shared/ui/modal';
 import { BucketEmptyState } from '@/shared/ui/bucket-empty-state';
 import { workbenchFocus } from '@/shared/ui/workbench-focus';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactLookup, ContactState } from '@/shared/lib/user-contacts';
 import { formatTime } from '@/shared/utils/format-date';
 import { getErrorCode } from '@/shared/utils/get-error-code';
 import { formatWaiting } from '../logic/carrier-reviews';
@@ -24,6 +26,10 @@ interface LateCarrierActivityBucketProps {
   isLoading: boolean;
   isError: boolean;
   isAcknowledging: boolean;
+  /** The seller to contact for each case; read by the panel in one batch. */
+  contactFor: ContactLookup;
+  /** The buyer of the case's order; the list does not carry the buyer id. */
+  buyerContactFor: (orderId: string) => ContactState;
   onRetry: () => void;
   /** Rejects with the server's stable error code on failure. */
   onAcknowledge: (shipmentId: string, note: string) => Promise<unknown>;
@@ -39,6 +45,8 @@ export const LateCarrierActivityBucket = ({
   isLoading,
   isError,
   isAcknowledging,
+  contactFor,
+  buyerContactFor,
   onRetry,
   onAcknowledge,
 }: LateCarrierActivityBucketProps) => {
@@ -201,6 +209,13 @@ export const LateCarrierActivityBucket = ({
                   </dd>
                 </div>
               </dl>
+              <div className="mt-3 space-y-1">
+                <ContactLine role="seller" state={contactFor(item.sellerId)} />
+                <ContactLine
+                  role="buyer"
+                  state={buyerContactFor(item.orderId)}
+                />
+              </div>
               <div className="mt-3">
                 <button
                   type="button"

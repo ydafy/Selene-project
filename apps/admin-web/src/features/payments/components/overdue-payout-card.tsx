@@ -1,4 +1,6 @@
 import { formatTime } from '@/shared/utils/format-date';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactState } from '@/shared/lib/user-contacts';
 import type { OverduePayout } from '../logic/connect-payout-release-queue';
 import {
   daysHeldLabel,
@@ -16,6 +18,8 @@ import {
 interface OverduePayoutCardProps {
   payout: OverduePayout;
   busy: boolean;
+  /** The seller to contact about the held payout. */
+  contact: ContactState;
   onHold: () => void;
   onRefund: () => void;
 }
@@ -24,6 +28,7 @@ interface OverduePayoutCardProps {
 export const OverduePayoutCard = ({
   payout,
   busy,
+  contact,
   onHold,
   onRefund,
 }: OverduePayoutCardProps) => (
@@ -74,6 +79,9 @@ export const OverduePayoutCard = ({
         </div>
       ) : null}
     </dl>
+    <div className="mt-3">
+      <ContactLine role="seller" state={contact} />
+    </div>
     <div className="mt-3 rounded-xl border border-white/5 bg-night/30 p-3 text-xs">
       <p className="font-semibold text-platinum">Última nota</p>
       {payout.latestHoldNote ? (

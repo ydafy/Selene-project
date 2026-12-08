@@ -50,6 +50,10 @@ if (process.env.B24_PANEL_CHILD !== '1') {
     since: '2026-10-22T10:00:00.000Z',
   };
   let refunds: Record<string, unknown>;
+  // Contacts are read by their own query; these pages are checked without one.
+  mock.module('@/shared/hooks/use-user-contacts', () => ({
+    useUserContacts: () => () => ({ status: 'missing' }),
+  }));
   mock.module('../hooks/use-shipment-refund-problems', () => ({
     useShipmentRefundProblems: () => refunds,
     useResolveShipmentRefund: () => ({
