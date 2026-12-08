@@ -62,7 +62,7 @@ function contactDetails(contact: UserContact) {
 
 /** The buyer or seller to contact from a queue card: name, email, copy and a link to the user. */
 export const ContactLine = ({ role, state }: ContactLineProps) => (
-  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-blue-light">
+  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-blue-text">
     <span>{ROLE_LABELS[role]}:</span>
     {state.status === 'ready' ? (
       contactDetails(state.contact)
