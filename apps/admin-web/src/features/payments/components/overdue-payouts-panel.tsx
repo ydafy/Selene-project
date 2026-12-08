@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { OverduePayoutsBucket } from './overdue-payouts-bucket';
+import { useUserContacts } from '@/shared/hooks/use-user-contacts';
 import {
   useRecordPayoutHoldNote,
   useRefundOverduePayout,
@@ -22,6 +23,9 @@ export const OverduePayoutsPanel = ({
 }: OverduePayoutsPanelProps) => {
   const holdNote = useRecordPayoutHoldNote();
   const refund = useRefundOverduePayout();
+  const contactFor = useUserContacts(
+    props.payouts.map((payout) => payout.sellerId),
+  );
   const busy = holdNote.isPending || refund.isPending;
   useEffect(() => {
     onBusyChange(busy);
@@ -32,6 +36,7 @@ export const OverduePayoutsPanel = ({
     <OverduePayoutsBucket
       {...props}
       isBusy={busy}
+      contactFor={contactFor}
       onRecordHoldNote={holdNote.record}
       onRefund={refund.refund}
     />

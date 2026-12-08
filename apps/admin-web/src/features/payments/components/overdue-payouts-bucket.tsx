@@ -3,6 +3,7 @@ import { CalendarClock, ShieldCheck, Undo2 } from 'lucide-react';
 import { Modal } from '@/shared/ui/modal';
 import { BucketEmptyState } from '@/shared/ui/bucket-empty-state';
 import { workbenchFocus } from '@/shared/ui/workbench-focus';
+import type { ContactLookup } from '@/shared/lib/user-contacts';
 import { getErrorCode } from '@/shared/utils/get-error-code';
 import { PayoutPagination } from './payout-workbench-layout';
 import { OverduePayoutCard } from './overdue-payout-card';
@@ -37,6 +38,8 @@ interface OverduePayoutsBucketProps {
   isLoading: boolean;
   /** Another overdue action is running; both actions wait for it. */
   isBusy?: boolean;
+  /** The seller to contact for each payout; read by the panel in one batch. */
+  contactFor: ContactLookup;
   /** Rejects with the server's stable error code on failure. */
   onRecordHoldNote: (shipmentId: string, note: string) => Promise<unknown>;
   /** Rejects with the server's stable error code on failure. */
@@ -54,6 +57,7 @@ export const OverduePayoutsBucket = ({
   onPageChange,
   isLoading,
   isBusy = false,
+  contactFor,
   onRecordHoldNote,
   onRefund,
 }: OverduePayoutsBucketProps) => {
@@ -198,6 +202,7 @@ export const OverduePayoutsBucket = ({
             key={payout.shipmentId}
             payout={payout}
             busy={busy}
+            contact={contactFor(payout.sellerId)}
             onHold={() => setHolding(payout)}
             onRefund={() => setRefunding(payout)}
           />

@@ -105,6 +105,10 @@ if (process.env.PAYOUT_PAGING_PAGE_CHILD !== '1') {
       Object.defineProperty(globalThis, 'location', originalLocation);
     else Reflect.deleteProperty(globalThis, 'location');
   });
+  // Contacts are read by their own query; these pages are checked without one.
+  mock.module('@/shared/hooks/use-user-contacts', () => ({
+    useUserContacts: () => () => ({ status: 'missing' }),
+  }));
   mock.module('@/shared/hooks/use-debounce', () => ({
     useDebounce: (value: string) => value,
   }));

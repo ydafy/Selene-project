@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { RefundProblemsBucket } from './refund-problems-bucket';
 import { workbenchFocus } from '@/shared/ui/workbench-focus';
+import { useUserContacts } from '@/shared/hooks/use-user-contacts';
 import {
   useResolveShipmentRefund,
   useShipmentRefundProblems,
@@ -30,6 +31,9 @@ export const ActionRequiredPanel = ({
   const [view, setView] = useState<ActionRequiredView>(initialView);
   const refunds = useShipmentRefundProblems();
   const resolver = useResolveShipmentRefund();
+  const buyerContactFor = useUserContacts(
+    refunds.problems.map((problem) => problem.buyerId),
+  );
 
   const chips: Array<{ id: ActionRequiredView; label: string; count: string }> =
     [
@@ -68,6 +72,7 @@ export const ActionRequiredPanel = ({
           isLoading={refunds.isLoading}
           isError={refunds.isError}
           isResolving={resolver.isPending}
+          contactFor={buyerContactFor}
           onRetry={() => void refunds.refetch()}
           onResolve={resolver.resolve}
         />

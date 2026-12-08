@@ -75,6 +75,52 @@ const overdueRows = () => [
   overdueRow(47, 'payouts_disabled', 'Stripe sigue revisando la cuenta.'),
 ];
 
+// Queue cards read who to contact from admin_user_directory_view by id (#919).
+const contactOf = (id: string) => ({
+  id,
+  username: `usuario_${id}`,
+  email: `${id}@correo.mx`,
+});
+// Vendedor 048 has a failed payout run under Necesita atención.
+const actionRequiredRow: ConnectPayoutReleaseQueueRow = {
+  ...rows[0],
+  ineligible_reason: 'payout_run_failed',
+  is_eligible: false,
+  order_id: 'order-48-1',
+  payout_run_amount_cents: 75000,
+  payout_run_failed_at: '2026-11-10T15:00:00.000Z',
+  payout_run_failure_reason: 'BANK_REJECTED',
+  payout_run_id: 'run-failed-48',
+  payout_run_status: 'failed',
+  seller_id: 'seller-48',
+  seller_name: sellerName(48),
+  seller_payout_block_reason: null,
+  shipment_id: 'shipment-48-1',
+};
+const refundProblem = {
+  shipmentId: 'shipment-49-1',
+  orderId: 'order-49-1',
+  buyerId: 'buyer-49',
+  shipmentStatus: 'cancelled',
+  kind: 'refund_failed',
+  refundId: 're_failed_49',
+  refundFailureReason: 'expired_or_canceled_card',
+  amountOwedCents: 45000,
+  paymentIntentId: 'pi_49',
+  since: '2026-11-10T15:00:00.000Z',
+};
+interface QueueStub {
+  /** Serve Vendedor 048's failed run under Necesita atención. */
+  actionRequired?: boolean;
+  /** Serve one buyer refund problem under Necesita atención > Reembolsos. */
+  refundProblems?: boolean;
+  /** Answer the contacts read with this error status. */
+  contactsStatus?: number;
+  /** Ids the directory does not return. */
+  missingContacts?: string[];
+}
+const REFUND_PROBLEMS_PATH = '/functions/v1/list-shipment-refund-problems';
+
 type StubbedAnswer = { status: number; json: Record<string, unknown> };
 interface OverdueStub {
   holdNote?: (body: Record<string, unknown>) => StubbedAnswer;
@@ -99,8 +145,10 @@ async function openPayments(
   baseURL: string,
   failSelection = false,
   overdue: OverdueStub = {},
+  queues: QueueStub = {},
 ) {
   const reads: QueueRead[] = [];
+  const contactReads: string[][] = [];
   const mutations: string[] = [];
   const unexpected: string[] = [];
   const actions: Array<{ path: string; body: Record<string, unknown> }> = [];
@@ -149,6 +197,20 @@ async function openPayments(
       return;
     }
     if (
+      queues.refundProblems &&
+      url.origin === mockOrigin &&
+      url.pathname === REFUND_PROBLEMS_PATH
+    ) {
+      if (request.method() === 'OPTIONS')
+        await route.fulfill({ status: 204, headers: cors });
+      else
+        await route.fulfill({
+          headers: cors,
+          json: { problems: [refundProblem] },
+        });
+      return;
+    }
+    if (
       url.pathname.startsWith('/functions/v1/') &&
       url.pathname !== '/functions/v1/get-connect-payout-release-queue'
     ) {
@@ -177,6 +239,28 @@ async function openPayments(
       ].includes(url.pathname)
     ) {
       await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    const contactIds = profileRead
+      ? url.searchParams.get('id')?.match(/^in\.\((.*)\)$/)?.[1]
+      : undefined;
+    if (contactIds !== undefined) {
+      const ids = contactIds.split(',').map((id) => id.replaceAll('"', ''));
+      contactReads.push(ids);
+      if (queues.contactsStatus) {
+        await route.fulfill({
+          status: queues.contactsStatus,
+          headers: cors,
+          json: { message: 'simulated contacts failure' },
+        });
+        return;
+      }
+      await route.fulfill({
+        headers: cors,
+        json: ids
+          .filter((id) => !queues.missingContacts?.includes(id))
+          .map(contactOf),
+      });
       return;
     }
     if (profileRead) {
@@ -213,12 +297,17 @@ async function openPayments(
       const overdueIds = [
         ...new Set(overdueMatched.map((row) => row.seller_id)),
       ];
+      const actionRequiredRows = queues.actionRequired
+        ? [actionRequiredRow]
+        : [];
       const groups =
         body.bucket === 'ready'
           ? matchingIds.length
           : body.bucket === 'overdue'
             ? overdueIds.length
-            : 0;
+            : body.bucket === 'action-required'
+              ? actionRequiredRows.length
+              : 0;
       const totalPages = Math.max(1, Math.ceil(groups / 20));
       const currentPage =
         body.scope === 'selection' ? 0 : Math.min(body.page, totalPages - 1);
@@ -250,12 +339,14 @@ async function openPayments(
               ? matched.filter((row) => chosenIds.includes(row.seller_id))
               : body.bucket === 'overdue'
                 ? overdueMatched
-                : [],
+                : body.bucket === 'action-required'
+                  ? actionRequiredRows
+                  : [],
           counts: {
             ready: matchingIds.length,
             overdue: overdueIds.length,
             processing: 0,
-            'action-required': 0,
+            'action-required': actionRequiredRows.length,
             history: 0,
           },
           bucket: body.bucket,
@@ -313,7 +404,7 @@ async function openPayments(
       exact: true,
     }),
   ).toBeVisible();
-  return { reads, mutations, unexpected, actions };
+  return { reads, mutations, unexpected, actions, contactReads };
 }
 
 const sellerCards = (page: Page) =>
@@ -879,4 +970,131 @@ test('points a failed Stripe refund to the manual repayment and offers no retry'
   });
   expect(audit.actions).toHaveLength(1);
   expect(audit.mutations).toEqual([]);
+});
+
+const contactLink = (scope: ReturnType<Page['locator']>, id: string) =>
+  scope
+    .getByRole('link', { name: 'Ver usuario' })
+    .and(scope.locator(`a[href="/users/${id}"]`));
+
+test('shows the seller to contact on each overdue payout card, read in one batch', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const audit = await openPayments(page, context, baseURL!);
+  await overdueTab(page).click();
+  for (const seller of [46, 47]) {
+    const card = overdueCard(page, seller);
+    await expect(card).toContainText(`usuario_seller-${seller}`);
+    await expect(card.getByText('Vendedor:', { exact: true })).toBeVisible();
+    await expect(card).toContainText(`seller-${seller}@correo.mx`);
+    await expect(contactLink(card, `seller-${seller}`)).toBeVisible();
+    await expect(
+      card.getByRole('button', {
+        name: `Copiar correo de usuario_seller-${seller}`,
+      }),
+    ).toBeVisible();
+  }
+  expect(audit.contactReads).toContainEqual(['seller-46', 'seller-47']);
+  expect(audit.mutations).toEqual([]);
+  expect(audit.unexpected).toEqual([]);
+});
+
+test('copies the seller email from an overdue payout card', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], {
+    origin: baseURL!,
+  });
+  const audit = await openPayments(page, context, baseURL!);
+  await overdueTab(page).click();
+  await overdueCard(page, 46)
+    .getByRole('button', { name: 'Copiar correo de usuario_seller-46' })
+    .click();
+  await expect(page.getByText('Correo copiado', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    'seller-46@correo.mx',
+  );
+  expect(audit.mutations).toEqual([]);
+  expect(audit.unexpected).toEqual([]);
+});
+
+test('keeps the overdue cards when the contacts cannot load', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await openPayments(
+    page,
+    context,
+    baseURL!,
+    false,
+    {},
+    { contactsStatus: 500 },
+  );
+  await overdueTab(page).click();
+  const card = overdueCard(page, 46);
+  await expect(card).toContainText('$2,510');
+  await expect(card).toContainText('No se pudo cargar el contacto');
+  await expect(card.getByRole('link', { name: 'Ver usuario' })).toHaveCount(0);
+});
+
+test('says a seller the directory does not return has no contact data', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await openPayments(
+    page,
+    context,
+    baseURL!,
+    false,
+    {},
+    {
+      missingContacts: ['seller-47'],
+    },
+  );
+  await overdueTab(page).click();
+  await expect(overdueCard(page, 46)).toContainText('seller-46@correo.mx');
+  await expect(overdueCard(page, 47)).toContainText('Sin datos de contacto');
+});
+
+test('shows the seller of a failed payout and the buyer of a refund problem under Necesita atención', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const audit = await openPayments(
+    page,
+    context,
+    baseURL!,
+    false,
+    {},
+    {
+      actionRequired: true,
+      refundProblems: true,
+    },
+  );
+  await page.getByRole('tab', { name: /Necesita atención/ }).click();
+  await page.getByRole('button', { name: /@Vendedor 048/ }).click();
+  const detail = page.getByRole('dialog', { name: 'Detalle de dispersión' });
+  await expect(detail).toContainText('usuario_seller-48');
+  await expect(detail.getByText('Vendedor:', { exact: true })).toBeVisible();
+  await expect(detail).toContainText('seller-48@correo.mx');
+  await expect(contactLink(detail, 'seller-48')).toBeVisible();
+  await detail.getByRole('button', { name: 'Cerrar detalle' }).click();
+
+  await page.getByRole('button', { name: /^Reembolsos \(/ }).click();
+  const refund = page.locator('article', { hasText: 're_failed_49' });
+  await expect(refund).toContainText('usuario_buyer-49');
+  await expect(refund.getByText('Comprador:', { exact: true })).toBeVisible();
+  await expect(refund).toContainText('buyer-49@correo.mx');
+  await expect(contactLink(refund, 'buyer-49')).toBeVisible();
+  expect(audit.contactReads).toContainEqual(['seller-48']);
+  expect(audit.contactReads).toContainEqual(['buyer-49']);
+  expect(audit.mutations).toEqual([]);
+  expect(audit.unexpected).toEqual([]);
 });

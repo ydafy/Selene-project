@@ -12,6 +12,7 @@ import {
 import { toast } from 'sonner';
 import { useConnectPayoutReleaseQueue } from '../hooks/use-connect-payout-release-queue';
 import { useDebounce } from '@/shared/hooks/use-debounce';
+import { useUserContacts } from '@/shared/hooks/use-user-contacts';
 import {
   getSelectedEligibleShipmentIds,
   type ReleaseQueueBatch,
@@ -368,6 +369,13 @@ export const PaymentsPage = () => {
         ? actionRequiredRuns
         : historyRuns;
 
+  // Only runs that need attention show who to contact (#919).
+  const sellerContactFor = useUserContacts(
+    activeTab === 'action-required'
+      ? actionRequiredRuns.map((run) => run.sellerId)
+      : [],
+  );
+
   const runsWorkbench =
     activeTab === 'ready' || activeTab === 'overdue' ? null : (
       <PayoutRunsWorkbench
@@ -396,6 +404,7 @@ export const PaymentsPage = () => {
           return complete.actionRequiredRuns;
         }}
         isLoading={queueUnresolved || isQueueError}
+        contactFor={sellerContactFor}
         isReleasing={isReleasing}
         isRetrying={isRetrying}
         onBusyChange={setWorkbenchBusy}
