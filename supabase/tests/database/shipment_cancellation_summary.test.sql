@@ -103,18 +103,10 @@ select pg_temp.op_ins(n, 'paid_timeout') from unnest(array[9105, 9106, 9107, 910
 select pg_temp.refund(9105, 'succeeded');
 select pg_temp.refund(n, 'failed') from unnest(array[9106, 9107]) n;
 select pg_temp.refund(9108, 'canceled');
-update public.shipment_cancellation_operations
-set refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(9004), refund_resolution_reference = 'SPEI-9106'
-where shipment_id = pg_temp.mu(9106);
 insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
 select pg_temp.mu(9106), r.id, 'SPEI-9106', pg_temp.mu(9004) from public.refunds r where r.stripe_refund_id = 're_test_9106';
-update public.shipment_cancellation_operations
-set recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found'
-where shipment_id = pg_temp.mu(9109);
--- The escalation record, as fn_escalate_shipment_cancellation writes it with the columns (#648 P18).
-insert into public.shipment_refund_escalations (shipment_id, reason, escalated_at)
-select shipment_id, recovery_escalation_reason, recovery_escalated_at
-from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(9109);
+-- The escalation record, as fn_escalate_shipment_cancellation writes it (#648 P18, P23).
+insert into public.shipment_refund_escalations (shipment_id, reason) values (pg_temp.mu(9109), 'refund_not_found');
 select pg_temp.op_ins(9114, 'paid_timeout');
 update public.shipment_cancellation_operations set order_id = pg_temp.mu(9215) where shipment_id = pg_temp.mu(9114);
 

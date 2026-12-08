@@ -165,8 +165,8 @@ select is(pg_temp.rec(65105, 're_65105', 'succeeded', null, 'evt_65105_1'),
   '{"refund_id": null, "refund_status": null, "refund_failure_reason": null, "changed": false}'::jsonb,
   'record: an operation escalated and resolved without a refund returns changed false');
 select is(pg_temp.state(65105) || ' ' || pg_temp.totals()
-    || ' ' || (select o.refund_resolution_reference from public.shipment_cancellation_operations o
-      where o.shipment_id = pg_temp.mu(65105)),
+    || ' ' || (select x.reference from public.shipment_refund_resolutions x
+      where x.shipment_id = pg_temp.mu(65105)),
   (select v from pg_temp.before where n = 65105) || ' ' || (select v from pg_temp.totals_before) || ' SPEI-65105',
   'record: the report on the resolved operation recorded no refund, no event and kept the resolution');
 

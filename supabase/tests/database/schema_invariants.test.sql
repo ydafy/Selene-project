@@ -7,7 +7,7 @@
 -- seed.sql for the same secret patterns.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(38);
+select plan(43);
 
 -- Same patterns as scripts/guards/migration-secrets.ts: a JWT, Stripe secret,
 -- restricted and webhook keys, and a Supabase secret key.
@@ -226,6 +226,19 @@ select hasnt_column('public', 'shipment_cancellation_operations', 'refund_status
   'shipment_cancellation_operations.refund_status_updated_at is gone (public.refunds holds it)');
 select hasnt_index('public', 'shipment_cancellation_operations', 'shipment_cancellation_operations_refund_id_key',
   'the unique index on shipment_cancellation_operations.refund_id is gone');
+
+-- Escalations and resolutions live only in their records (#648, P23).
+
+select hasnt_column('public', 'shipment_cancellation_operations', 'recovery_escalated_at',
+  'shipment_cancellation_operations.recovery_escalated_at is gone (public.shipment_refund_escalations holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'recovery_escalation_reason',
+  'shipment_cancellation_operations.recovery_escalation_reason is gone (public.shipment_refund_escalations holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'refund_resolved_at',
+  'shipment_cancellation_operations.refund_resolved_at is gone (public.shipment_refund_resolutions holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'refund_resolved_by',
+  'shipment_cancellation_operations.refund_resolved_by is gone (public.shipment_refund_resolutions holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'refund_resolution_reference',
+  'shipment_cancellation_operations.refund_resolution_reference is gone (public.shipment_refund_resolutions holds it)');
 
 select * from finish();
 rollback;

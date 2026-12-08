@@ -1,22 +1,20 @@
 -- fn_close_account reads the refund records (#648, P14): the pending_refunds blocker of a
 -- started shipment cancellation reads public.refunds and public.shipment_refund_resolutions,
--- not the refund_resolved_* columns of shipment_cancellation_operations
 -- (docs/specs/money-core.md, "Refund and cancellation records" and "Code path changes").
--- The refund_* columns are gone (P22d); 75110 still resolves only in the old resolution
--- columns, so only a closure that reads the resolution record gets it right.
+-- The operation's refund and resolution columns are gone (P22d, P23).
 -- An operation's refund is settled when one of its refunds succeeded; it is unsettled
 -- when it has refunds and none succeeded (a live pending or requires_action refund, or
 -- only failed and canceled ones), until an admin records a resolution.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(14);
+select plan(13);
 \ir ../fixtures/money.psql
 
 -- Users: 75000 seller of every sale, 75099 admin; each case n closes buyer n (or seller
 -- 75120), whose order is n + 100 and shipment n + 200.
 select pg_temp.money_user(75000);
 select pg_temp.money_user(75099, 'admin');
-select pg_temp.money_user(n) from generate_series(75101, 75110) n;
+select pg_temp.money_user(n) from generate_series(75101, 75109) n;
 select pg_temp.money_user(75120);
 select pg_temp.money_user(75121);
 
@@ -33,12 +31,6 @@ begin
   values (pg_temp.mu(p_buyer + 200), pg_temp.mu(p_buyer + 100), 'preparing_timeout', 'closure test',
     gen_random_uuid(), now() + interval '15 minutes', now());
 end $$;
--- The old copy of the resolution: the operation's refund_resolved_* columns.
-create function pg_temp.old_resolution(p_buyer integer) returns void language sql as $$
-  update public.shipment_cancellation_operations set
-    refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(75099), refund_resolution_reference = 'old-ref'
-  where shipment_id = pg_temp.mu(p_buyer + 200)
-$$;
 -- One public.refunds row of the operation.
 create function pg_temp.new_refund(p_buyer integer, p_ref text, p_status public.refund_status)
 returns void language sql as $$
@@ -59,7 +51,6 @@ create function pg_temp.close(p_user integer) returns text language sql as $$
 $$;
 
 select pg_temp.sale(n, 'cancelled') from generate_series(75101, 75108) n;
-select pg_temp.sale(75110, 'cancelled');
 select pg_temp.sale(75109, 'completed');
 select pg_temp.sale(75121, 'cancelled', 75120);
 
@@ -81,9 +72,6 @@ select pg_temp.new_refund(75107, 're_75107_b', 'succeeded');
 select pg_temp.new_refund(75108, 're_75108_a', 'failed');
 select pg_temp.new_refund(75108, 're_75108_b', 'pending');
 -- 75109: a completed shipment whose cancellation started and has no refund.
--- 75110: a failed record resolved only in the old resolution columns.
-select pg_temp.old_resolution(75110);
-select pg_temp.new_refund(75110, 're_75110', 'failed');
 -- 75120: the seller side of 75121, whose only refund is a pending record.
 select pg_temp.new_refund(75121, 're_75121', 'pending');
 
@@ -99,8 +87,6 @@ select is(pg_temp.close(75107), 'closed:-', 'a failed refund retried with a succ
 select is(pg_temp.close(75108), 'blocked:pending_refunds', 'a failed refund retried with a pending one blocks');
 select is(pg_temp.close(75109), 'blocked:pending_refunds',
   'a started cancellation without a refund blocks while its shipment is not cancelled');
-select is(pg_temp.close(75110), 'blocked:pending_refunds',
-  'a failed refund resolved only in the old columns blocks: the resolution record decides');
 select is(pg_temp.close(75120), 'blocked:pending_refunds', 'a pending refund record blocks the seller');
 select is(pg_temp.close(75121), 'blocked:pending_refunds', 'and the buyer of that sale');
 
@@ -108,9 +94,9 @@ select is(
   (select string_agg(right(p.id::text, 5) || ':' || (p.deleted_at is not null)::text || ':'
      || exists (select 1 from internal.account_closures c where c.user_id = p.id)::text, ' ' order by p.id)
    from public.profiles p
-   where p.id in (select pg_temp.mu(n) from unnest(array[75101, 75102, 75103, 75104, 75108, 75109, 75110, 75120, 75121]) n)),
+   where p.id in (select pg_temp.mu(n) from unnest(array[75101, 75102, 75103, 75104, 75108, 75109, 75120, 75121]) n)),
   '75101:false:false 75102:false:false 75103:false:false 75104:false:false 75108:false:false '
-    || '75109:false:false 75110:false:false 75120:false:false 75121:false:false',
+    || '75109:false:false 75120:false:false 75121:false:false',
   'a blocked closure changes nothing');
 select is(
   (select string_agg(right(p.id::text, 5) || ':' || (p.deleted_at is not null)::text || ':'
