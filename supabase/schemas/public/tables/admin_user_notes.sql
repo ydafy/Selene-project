@@ -18,8 +18,13 @@ CREATE INDEX ix_admin_user_notes_admin_id ON public.admin_user_notes USING btree
 
 CREATE INDEX ix_admin_user_notes_user_id ON public.admin_user_notes USING btree (user_id);
 
-CREATE POLICY "admin_user_notes_all" ON "public"."admin_user_notes"
-  FOR ALL
+CREATE POLICY "admin_user_notes_insert" ON "public"."admin_user_notes"
+  FOR INSERT
+  TO "authenticated"
+  WITH CHECK ((( SELECT public.is_admin() AS is_admin) AND (admin_id = ( SELECT auth.uid() AS uid))));
+
+CREATE POLICY "admin_user_notes_select" ON "public"."admin_user_notes"
+  FOR SELECT
   TO "authenticated"
   USING (( SELECT public.is_admin() AS is_admin));
 
