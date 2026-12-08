@@ -18,13 +18,13 @@ Roadmap #864, item 10. PR 1 covers the Usuarios reads that do not touch orders, 
 
 ## Tasks
 
-- T1. S7. SQL writer. `fix(db)`: split the `admin_user_notes` policies, WITH CHECK, pgTAP. Own commit, native review escalated (item 2). Commit: pending.
-- T2. S1, S2. SQL writer. `test(db)`: per-role read tests for the PR 1 sources. Commit: pending.
-- T3. S3, S9. Frontend writer. `fix(admin-web)`: escape the user search, tests for search, filter, sort and pagination. Commit: pending.
-- T4. S2, S3, S4, S5, S8. Frontend writer. `refactor(admin-web)`: PR 1 reads in `use-user-detail.ts` with explicit columns, visible errors, inventory count, bounded reviews; Finanzas without the raw Stripe ID; tests. Commit: pending.
-- T5. S6. Frontend writer. `fix(admin-web)`: refresh home counts after a suspension (#912). Commit: pending.
-- T7. S11. SQL writer. `fix(db)`: seller counts in `admin_user_directory_view`, per-role test, types; admin-web test that "Más ventas" orders by `sold_count` and the card shows the rank. Commit: pending.
-- T6. S3. Frontend writer. `test(e2e)`: Playwright spec for the kept tabs and the search. Commit: pending.
+- T1. S7. SQL writer. `fix(db)`: split the `admin_user_notes` policies, WITH CHECK, pgTAP. Own commit, native review escalated (item 2). Commit: 0201b710 (native review approved, lineage review-83a77a9fb9b9b605).
+- T2. S1, S2. SQL writer. `test(db)`: per-role read tests for the PR 1 sources. Commit: 7acd4224.
+- T3. S3, S9. Frontend writer. `fix(admin-web)`: escape the user search, tests for search, filter, sort and pagination. Commit: 460244c5.
+- T4. S2, S3, S4, S5, S8. Frontend writer. `refactor(admin-web)`: PR 1 reads in `use-user-detail.ts` with explicit columns, visible errors, inventory count, bounded reviews; Finanzas without the raw Stripe ID; tests. Commit: 2d4de638 (about 1,170 lines; hook, screen and components must land together).
+- T5. S6. Frontend writer. `fix(admin-web)`: refresh home counts after a suspension (#912). Commit: 29bfc29e (Part of #912: the REFUND_FAILED path stays open).
+- T7. S11. SQL writer. `fix(db)`: seller counts in `admin_user_directory_view`, per-role test, types; admin-web test that "Más ventas" orders by `sold_count` and the card shows the rank. Commit: 23bc3bac (native review approved, lineage review-33e3c82c8a017d5c); advisory fixed in the next commit (id tiebreaker for list pages).
+- T6. S3. Frontend writer. `test(e2e)`: Playwright spec for the kept tabs and the search. Commit: 76ba7e43.
 
 ## Log
 
@@ -33,3 +33,5 @@ Roadmap #864, item 10. PR 1 covers the Usuarios reads that do not touch orders, 
 - L3. Maintainer (2026-12-07): "si a todo master, dale." Decisions: 1a no new RPC, reads proven per role; 2a keep Finanzas without the raw Stripe ID; 3a bundle #912; 4a fix the notes policy in PR 1 in its own commit with native review.
 - L4. Finding from T3: "Más ventas" orders by `sold_count`, which `admin_user_directory_view` never had (PostgREST 42703), and `UserCard` reads `sold_count`, `verified_count`, `processed_count` from it, so every card shows the lowest rank. The review average comes from `profiles.average_rating` (kept by `internal.fn_refresh_seller_stats`), no new SQL.
 - L5. Maintainer (2026-12-07): "a ya enetndi, me gusta ese filtro master, digo, suena a un cambio chico, mas no se que opines. Si aplicarlo require mucho mas cmbios, los quitamos, si no, agregalo". Cost measured: one view change (join `seller_trust_stats`, three columns), one migration, types, one pgTAP test, about 100 lines. Decision: add it (T7).
+- L6. T1 native review approved with one advisory: the UPDATE/DELETE 42501 assertions depend on the missing table privileges; 7acd4224 pins them with `has_table_privilege`. Findings opened or noted: #922 (Disputas search has the same unescaped filter); a reporter cannot read their own report (only admins select `reports`), not in scope.
+- L7. T7 native review approved with one advisory: the list sorts had no unique tiebreaker, so range pagination could repeat or skip users with equal `sold_count`. Fixed by ordering by `id` after every sort. Live check on the local stack: admin gets 200 with counts, a buyer 200 with null counts, anon 401 (42501). Slice: about 2,500 authored lines over 9 commits, past the ~400-line target; the delivery shape is the maintainer's choice when publishing.
