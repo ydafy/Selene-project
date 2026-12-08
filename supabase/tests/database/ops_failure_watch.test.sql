@@ -16,7 +16,7 @@
 -- Both tables are emptied inside the transaction, which is rolled back.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(39);
+select plan(44);
 
 delete from internal.ops_failures;
 delete from internal.ops_failure_watch;
@@ -210,6 +210,21 @@ select throws_ok(
 select throws_ok(
   $$select public.fn_ops_failures_mark_reported('[{"source": "fn_bulk", "code": "P0001", "subject": "", "failure_count": 1, "reported_at": "soon"}]')$$,
   '22023', null, 'a reported_at that is not a timestamp');
+
+select throws_ok(
+  $$select public.fn_ops_failures_mark_reported('[{"source": "fn_bulk", "code": "P0001", "subject": "shipment_id:2", "failure_count": 1, "reported_at": null},
+                                                {"source": "fn_bulk", "code": "P0001", "subject": "shipment_id:2", "failure_count": 1, "reported_at": null}]')$$,
+  '22023', null, 'a failure listed twice');
+select throws_ok(
+  $$select public.fn_ops_failures_mark_reported('[{"source": "fn_bulk", "code": "P0001", "subject": "shipment_id:2", "failure_count": 1, "reported_at": null},
+                                                {"source": "fn_bulk", "code": "P0001", "subject": "shipment_id:3", "failure_count": 1.5, "reported_at": null}]')$$,
+  '22023', null, 'a failure_count that is not a whole number, after a valid element');
+select is((select reported_at from internal.ops_failure_watch where source = 'fn_bulk' and subject = 'shipment_id:2'), null,
+  'the valid element before an invalid one is not recorded');
+select throws_ok($$select public.fn_ops_failures_mark_reported('["fn_bulk"]')$$, '22023', null, 'an element that is not an object');
+select is(public.fn_ops_failures_mark_reported(
+    '[{"source": "fn_bulk", "code": "P0001", "subject": "shipment_id:2", "failure_count": 1.0, "reported_at": null}]'),
+  1, 'a whole failure_count written as 1.0 is accepted');
 
 select * from finish();
 rollback;

@@ -100,7 +100,8 @@ BEGIN
     SELECT e.value ->> 'source' AS source,
       e.value ->> 'code' AS code,
       e.value ->> 'subject' AS subject,
-      (e.value ->> 'failure_count')::integer AS failure_count,
+      -- Through numeric: a whole number written as 1.0 passed the check above.
+      (e.value ->> 'failure_count')::numeric::integer AS failure_count,
       (e.value ->> 'reported_at')::timestamp with time zone AS reported_at
     FROM jsonb_array_elements(p_reports) AS e (value)
   ) AS m
