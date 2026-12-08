@@ -299,6 +299,12 @@ The app reports crashes and render errors to Sentry only from `preview` (environ
 - Production: create a separate project (suggested `selene-mobile-prod`), for the same reason as the Edge Functions, and set its DSN in the EAS `production` environment. The plugin in `apps/frontend/app.json` names `selene-mobile`, so make the production build upload its source maps to the production project (`SENTRY_PROJECT` in the EAS `production` environment) and check on the first production build that its events show a readable stack trace. Connect its Issue Stream to the production issue rules ("12. Verification", Sentry step 2).
 - Check: a test crash from a `preview` build appears in Sentry with environment `staging`, a readable stack trace, and no user or request data; the error screen shows its event id as the report id.
 
+The admin-web reports render errors, unhandled errors and the RPC faults `docs/observability.md` lists, only from builds whose build env sets `VITE_SENTRY_ENVIRONMENT` to `staging` or `production`:
+
+- Staging: the Sentry project `selene-admin-web` (platform React, organization `selene-ze`), connected to the issue rules. The admin-web has no staging deployment, so a staging check runs a local production build: put `VITE_SENTRY_DSN` and `SENTRY_AUTH_TOKEN` in the worktree's admin-web local env file (never the environment), then run `VITE_SENTRY_ENVIRONMENT=staging bunx vite build` and `bunx vite preview` in `apps/admin-web`. With `SENTRY_AUTH_TOKEN` the build uploads hidden source maps and deletes them from the build output; without it the build makes no source maps and uploads nothing.
+- Production (#49): create `selene-admin-web-prod` and connect it to the production issue rules ("12. Verification", Sentry step 2). In the deployment's production build env set `VITE_SENTRY_DSN` to its DSN, `VITE_SENTRY_ENVIRONMENT=production`, `SENTRY_PROJECT=selene-admin-web-prod`, and `SENTRY_AUTH_TOKEN` as a sensitive variable. Preview deployments set no `VITE_SENTRY_ENVIRONMENT`.
+- Check: an error from the production build appears in `selene-admin-web-prod` with environment `production`, a readable stack trace, and no user or request data; the site serves no `.map` file; the error screen shows its event id as the report id.
+
 ## 12. Verification
 
 1. `get_advisors` security and performance: no new findings.
