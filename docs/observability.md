@@ -14,7 +14,7 @@ The three outputs follow Google SRE, "Monitoring Distributed Systems".
 | Ticket | Act within days          | A GitHub issue (`bun run issue:new`) and the weekly routine (`docs/maintenance.md`, Sentry step).  |
 | Log    | Nobody needs to look now | Sentry events and Supabase logs.                                                                   |
 
-Email is not an alert feed: only the four rules below send mail, and a mail filter moves them out of the inbox into the paging label. On the free Developer plan Sentry notifies by email only; Discord and Slack require the Team plan ("Requires Team Plan or above", checked 2026-12-03). When Selene moves to Team, pages go to the Discord server for Selene, channel `#alerts-prod`, already created, and the cron monitor keeps email as its backup.
+Email is not an alert feed: only the three rules below, which cover four trigger rows, send mail, and a mail filter moves them out of the inbox into the paging label. On the free Developer plan Sentry notifies by email only; Discord and Slack require the Team plan ("Requires Team Plan or above", checked 2026-12-03). When Selene moves to Team, pages go to the Discord server for Selene, channel `#alerts-prod`, already created, and the cron monitor keeps email as its backup.
 
 Today: the rules below are in place on staging (2026-12-04; mobile connected 2026-12-06, admin-web 2026-12-07). The mail filter is unverified. Pending: launch steps in `docs/go-live.md`, "12. Verification".
 
@@ -30,6 +30,8 @@ The maintainer configures these rules in the Sentry dashboard. This list exists 
 | The cron monitor misses a check-in or fails  | Page + email |
 
 In Sentry, the first three rows are two rules, `Page: new or regressed issue` and `Page: high volume`, each connected to the Issue Streams of `selene-edge-functions`, `selene-mobile` and `selene-admin-web`, so one rule covers every app. The volume rule sends at most one email per hour. The fourth row is `Page: cron monitor`, on `selene-edge-functions` only. Every rule emails the maintainer.
+
+**Send Test Notification** on a rule proves that its mail reaches the paging label: delivery and the mail filter. It does not prove when the rule fires. Run it on every paging rule after any change to a rule or to the mail filter. The monthly routine runs it too (`docs/maintenance.md`, "G. Slow-moving risks", Sentry).
 
 Everything else waits for the weekly routine.
 
