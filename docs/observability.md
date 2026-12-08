@@ -1,6 +1,6 @@
 # Observability contract
 
-How Selene reports errors and decides who must look at them. Every Sentry change is checked against this file: #782, #620, #621, #685, #732, and #484. Each section says what is in place today and which issue delivers the rest. Decided with the maintainer on 2026-12-03 (`odd/tasks/sentry-observability.md`, T8).
+How Selene reports errors and decides who must look at them. Every Sentry change is checked against this file: #782, #620, #621, #685, #732, #901, and #484. Each section says what is in place today and which issue delivers the rest. Decided with the maintainer on 2026-12-03 (`odd/tasks/sentry-observability.md`, T8).
 
 The code is the source of truth for what runs today: `supabase/functions/_shared/sentry.ts`, `supabase/functions/cron-watchdog/`, and `supabase/functions/_shared/cancellation/cancellation-alerts.ts`.
 
@@ -100,6 +100,27 @@ Today: `cron-watchdog` keeps one row per active cron job in `internal.cron_job_w
 Each `pg_net` HTTP failure (`http-failed`) goes through the same row (#858). The watchdog names a failure by its `pg_net` request id and time, and `fn_cron_watch_mark_reported` records it after Sentry accepts it; from then on the sync does not report it again. Two runs that overlap may both send a failure before either marks it. When more than one call failed since the last report, the message ends with `(N failed calls since the last report)`. A failure is reported only while it is younger than 60 minutes, checked on every run: one that Sentry rejected is retried on each run until then (at least 3 more tries, since a run normally sees it under 15 minutes old), and dropped after that.
 
 If the sync fails, the watchdog reports every unhealthy job directly, `http-failed` included, except a job that never ran and that the watchdog has not seen yet: it stays silent until a sync succeeds. Two cases repeat on every run: a jobname shared by two active pg_cron jobs, which stays out of the sync, and the sync failure itself. The deploy that adds `jobid` (#852) empties the table, so every job's grace restarts and each lasting condition is reported once more.
+
+## Keep within the error quota
+
+The free Developer plan accepts 5,000 errors a month for the whole organization `selene-ze`, shared by every project: about 166 a day. It sells no extra volume. Once the quota is used up, Sentry drops every new error until the monthly reset, so a noisy reporter blinds every project for the rest of the month. The Sentry MCP shows the drops: `find_dropped_events` with dataset `errors` lists them as outcome `rate_limited`, reason `error_usage_exceeded`.
+
+The quota is kept by the code, not by the dashboard. Three rules above do it:
+
+- Only deployed projects report. A local stack never reports.
+- A lasting condition is reported once, and again once a day while it lasts.
+- Events are grouped by identifiers, so a repeated fault adds events to one issue instead of opening new ones.
+
+Before a new reporter merges, count its worst case per day. A reporter that can fire on every request or every cron run must report a lasting condition once, like `cron-watchdog`.
+
+The free plan adds two protections, both on without setup:
+
+- Spike protection, per project (**Organization Settings > Spike Protection**). It drops events when a project's volume jumps far above its recent baseline. It does not catch steady noise, because the baseline follows it within days.
+- Quota emails. Sentry emails the owner at 80% of the monthly quota and when it is used up. The used-up email reached the maintainer on 2026-12-03.
+
+These tools need the Business plan, so Selene does not use them: per-key (DSN) rate limits, inbound filters by error message or release, and **Delete and discard future events** (Sentry docs, "Manage Your Error Quota"). Ignoring or resolving an issue saves no quota: its new events still count.
+
+Today: since #621 and #858, staging sends about 50 to 115 errors a day (2026-12-05 to 2026-12-07; read it with `search_errors`, fields `environment` and `count()`, period `7d`). The history is in `odd/tasks/sentry-observability.md`, L47 and L48. Pending: #902 adds the dropped events to the weekly routine. At go-live, production shares this quota with staging (`docs/go-live.md`, "12. Verification", Sentry step).
 
 ## Keep personal data out
 
