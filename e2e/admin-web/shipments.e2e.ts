@@ -62,6 +62,21 @@ const labelCase = (n: number, overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+// Queue cards read who to contact from admin_user_directory_view by id (#919),
+// and the late carrier activity reads its buyers from the orders first.
+const contactOf = (id: string) => ({
+  id,
+  username: `usuario_${id.slice(0, 8)}`,
+  email: `${id.slice(0, 8)}@correo.mx`,
+});
+const buyerOfOrder = (orderId: string) => `bbbbbbb${orderId.slice(7)}`;
+const inIds = (url: URL, column: string) =>
+  url.searchParams
+    .get(column)
+    ?.match(/^in\.\((.*)\)$/)?.[1]
+    ?.split(',')
+    .map((id) => id.replaceAll('"', ''));
+
 interface Mock {
   pending: Array<ReturnType<typeof review>>;
   resolveStatus: number;
@@ -76,6 +91,9 @@ interface Mock {
   labelResolveStatus?: number;
   labelResolveError?: string;
   labelResolveBodies?: unknown[];
+  /** Answer the contacts read with this error status. */
+  contactsStatus?: number;
+  contactReads?: string[][];
 }
 
 // Deny-by-default boundary installed BEFORE navigation or session setup.
@@ -101,6 +119,36 @@ async function openShipments(
     const isMock = url.origin === mockOrigin;
     if (isMock && request.method() === 'OPTIONS') {
       await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    const contactIds =
+      isMock &&
+      request.method() === 'GET' &&
+      url.pathname === '/rest/v1/admin_user_directory_view'
+        ? inIds(url, 'id')
+        : undefined;
+    if (contactIds) {
+      mock.contactReads?.push(contactIds);
+      if (mock.contactsStatus) {
+        await route.fulfill({
+          status: mock.contactsStatus,
+          headers: cors,
+          json: { message: 'simulated contacts failure' },
+        });
+        return;
+      }
+      await route.fulfill({ headers: cors, json: contactIds.map(contactOf) });
+      return;
+    }
+    const orderIds =
+      isMock && request.method() === 'GET' && url.pathname === '/rest/v1/orders'
+        ? inIds(url, 'id')
+        : undefined;
+    if (orderIds) {
+      await route.fulfill({
+        headers: cors,
+        json: orderIds.map((id) => ({ id, buyer_id: buyerOfOrder(id) })),
+      });
       return;
     }
     if (
@@ -717,5 +765,90 @@ test('the stuck labels bucket shows its empty state with a zero count', async ({
 
   await expect(page.getByText('Ninguna guía por revisar')).toBeVisible();
   await expect(page.getByTestId('label-reconciliations-count')).toHaveText('0');
+  expect(mock.unexpected).toEqual([]);
+});
+
+const expectContact = async (
+  card: ReturnType<Page['locator']>,
+  role: 'Vendedor' | 'Comprador',
+  id: string,
+) => {
+  const { username, email } = contactOf(id);
+  const link = card.locator(`a[href="/users/${id}"]`);
+  await expect(link).toHaveText('Ver usuario');
+  // The innermost block holding the link is the contact line itself.
+  const line = card
+    .locator('div')
+    .filter({ has: card.page().locator(`a[href="/users/${id}"]`) })
+    .last();
+  await expect(line).toContainText(`${role}:`);
+  await expect(line).toContainText(username);
+  await expect(line).toContainText(email);
+  await expect(
+    line.getByRole('button', { name: `Copiar correo de ${username}` }),
+  ).toBeVisible();
+};
+
+test('each shipment queue card shows who to contact, read in one batch per list', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const mock: Mock = {
+    pending: [review(1)],
+    resolveStatus: 200,
+    resolveBodies: [],
+    unexpected: [],
+    late: [lateCase(1)],
+    labels: [labelCase(1)],
+    contactReads: [],
+  };
+  await openShipments(page, context, baseURL!, mock);
+  const cards = page.getByRole('article');
+
+  const cancellation = cards.filter({ hasText: 'TRK-001' });
+  await expectContact(cancellation, 'Vendedor', review(1).seller_id);
+
+  const late = cards.filter({ hasText: 'LATE-001' });
+  await expectContact(late, 'Vendedor', lateCase(1).seller_id);
+  await expectContact(late, 'Comprador', buyerOfOrder(lateCase(1).order_id));
+
+  const label = cards.filter({ hasText: 'vendedor_1' });
+  await expectContact(label, 'Vendedor', labelCase(1).seller_id);
+  await expectContact(label, 'Comprador', labelCase(1).buyer_id);
+
+  expect(mock.contactReads).toContainEqual([review(1).seller_id]);
+  expect(mock.contactReads).toContainEqual(
+    [lateCase(1).seller_id, buyerOfOrder(lateCase(1).order_id)].sort(),
+  );
+  expect(mock.contactReads).toContainEqual(
+    [labelCase(1).seller_id, labelCase(1).buyer_id].sort(),
+  );
+  expect(mock.unexpected).toEqual([]);
+});
+
+test('a failed contacts read keeps every shipment queue card and says so', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const mock: Mock = {
+    pending: [review(1)],
+    resolveStatus: 200,
+    resolveBodies: [],
+    unexpected: [],
+    labels: [labelCase(1)],
+    contactsStatus: 500,
+  };
+  await openShipments(page, context, baseURL!, mock);
+  const cancellation = page.getByRole('article').filter({ hasText: 'TRK-001' });
+  await expect(cancellation).toContainText('No se pudo cargar el contacto');
+  await expect(
+    cancellation.getByRole('button', { name: 'Cerrar sin reembolso' }),
+  ).toBeVisible();
+  const label = page.getByRole('article').filter({ hasText: 'vendedor_1' });
+  await expect(
+    label.getByText('No se pudo cargar el contacto', { exact: true }),
+  ).toHaveCount(2);
   expect(mock.unexpected).toEqual([]);
 });
