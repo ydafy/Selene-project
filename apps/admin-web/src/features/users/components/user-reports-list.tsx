@@ -49,7 +49,7 @@ const ReportRows = ({ rows }: { rows: UserReport[] }) => (
           <span className="text-[10px] font-bold text-lion uppercase flex items-center gap-1">
             <User size={10} /> Por: @{r.reporter?.username || 'Anónimo'}
           </span>
-          <span className="text-[9px] text-blue-light font-mono">
+          <span className="text-[9px] text-blue-text font-mono">
             {new Date(r.created_at).toLocaleDateString()}
           </span>
         </div>

@@ -44,7 +44,7 @@ export const UserReviewsList = ({ reviews: section, avgRating }: Props) => {
           <div>
             <h3 className="font-bold text-platinum">Reseñas de Clientes</h3>
             {section.ok && (
-              <p className="text-[10px] text-blue-light uppercase tracking-widest font-bold">
+              <p className="text-[10px] text-blue-text uppercase tracking-widest font-bold">
                 {section.data.total} comentarios totales
               </p>
             )}

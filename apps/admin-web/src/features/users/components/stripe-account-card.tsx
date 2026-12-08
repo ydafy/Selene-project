@@ -10,7 +10,7 @@ interface Props {
 }
 
 const Title = () => (
-  <span className="text-sm font-medium text-blue-light">Cuenta de Stripe</span>
+  <span className="text-sm font-medium text-blue-text">Cuenta de Stripe</span>
 );
 
 /** The seller's Stripe onboarding status. The account id stays off screen (S5). */
