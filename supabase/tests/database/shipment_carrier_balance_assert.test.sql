@@ -1,15 +1,13 @@
 -- Carrier balance rules (#648 T2, docs/specs/money-core.md "Carrier
 -- cancellation, review, and late carrier activity"):
--- internal.fn_assert_shipment_carrier_balance holds the two rules of the
--- operation's carrier_balance_consistent and carrier_balance_no_loss CHECKs
--- across the operation, its carrier row and its reviews. It raises
+-- internal.fn_assert_shipment_carrier_balance holds the two rules the dropped
+-- carrier_balance_consistent and carrier_balance_no_loss CHECKs held, across the
+-- operation, its carrier row and its reviews. It raises
 -- CARRIER_BALANCE_CONSISTENT when a label loss has no accepted carrier
 -- outcome, no approved review and not the overdue payout source, and
 -- CARRIER_BALANCE_NO_LOSS when a returned balance has a label loss other than 0
--- or NULL (SQLSTATE 23514). No writer calls it yet, so it is called directly as
--- postgres. The operation's own carrier columns say accepted with no balance
--- returned, so its CHECKs pass whatever the loss; the helper reads only the
--- new tables.
+-- or NULL (SQLSTATE 23514). It is called directly as postgres; the writers that
+-- call it are tested in their own files.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
 select plan(11);
@@ -26,11 +24,10 @@ returns void language plpgsql as $$
 begin
   perform pg_temp.money_shipment(p_n + 1000, p_n, 68001, 68002, 'preparing');
   insert into public.shipment_cancellation_operations (
-    shipment_id, order_id, source, actor_id, reason, claim_token, claim_expires_at,
-    carrier_cancellation_outcome, carrier_cancellation_recorded_at, carrier_balance_returned, label_cost_loss_cents)
+    shipment_id, order_id, source, actor_id, reason, claim_token, claim_expires_at, label_cost_loss_cents)
   values (pg_temp.mu(p_n), pg_temp.mu(p_n + 1000), p_source,
     case when p_source = 'admin_overdue_payout' then pg_temp.mu(68003) end, 'Timeout',
-    gen_random_uuid(), now() + interval '15 minutes', 'accepted', now(), false, p_loss);
+    gen_random_uuid(), now() + interval '15 minutes', p_loss);
 end $$;
 
 -- A carrier row written directly as the owner.

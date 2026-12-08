@@ -380,16 +380,14 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     'an operation whose external call already started is rejected and the row is unchanged',
     async (tx) => {
       const token = await claim(tx);
-      await outcomeRpc(tx, token, 'accepted', true, returnedAt);
       await asOwnerFor(
         tx,
-        () => tx`UPDATE public.shipment_cancellation_operations SET carrier_cancellation_outcome = NULL,
-          carrier_cancellation_recorded_at = NULL, carrier_balance_returned = NULL,
-          carrier_balance_returned_at = NULL, label_cost_loss_cents = NULL,
-          external_started_at = clock_timestamp() WHERE shipment_id = ${ids.shipment}`,
+        () => tx`UPDATE public.shipment_cancellation_operations
+          SET external_started_at = clock_timestamp() WHERE shipment_id = ${ids.shipment}`,
       );
       const before = await operation(tx);
       assert.ok(before.external_started_at);
+      assert.equal(before.carrier_cancellation_outcome, null);
       await rejects(
         tx,
         (sp) => outcomeRpc(sp, token, 'accepted', true, returnedAt),

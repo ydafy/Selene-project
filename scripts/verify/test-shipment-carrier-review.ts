@@ -171,13 +171,12 @@ async function list(tx: Tx) {
 
 // The operation with its carrier and review fields read from their records (#648), under
 // the names fn_get_shipment_carrier_cancellation returns; the operation's own copies of
-// those columns are left out until the writers stop writing them.
+// the review columns are left out until the writers stop writing them.
 async function operation(tx: Tx, shipmentId = ids.shipment) {
   const [row] = await asOwnerFor(
     tx,
     () =>
-      tx`SELECT to_jsonb(o) - ARRAY['carrier_cancellation_outcome', 'carrier_cancellation_recorded_at',
-          'carrier_balance_returned', 'carrier_balance_returned_at', 'review_reason', 'review_required_at',
+      tx`SELECT to_jsonb(o) - ARRAY['review_reason', 'review_required_at',
           'review_resolution', 'review_resolved_at', 'review_resolved_by', 'review_resolution_note']
         || jsonb_build_object(
           'carrier_cancellation_outcome', c.outcome, 'carrier_cancellation_recorded_at', c.recorded_at,
@@ -743,36 +742,6 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     },
   ],
   [
-    'the label loss is still forbidden without an accepted outcome or an approved refund (CHECK)',
-    async (tx) => {
-      const token = await claim(tx);
-      await outcomeRpc(tx, token, 'refused');
-      await asOwnerFor(tx, () =>
-        rejects(
-          tx,
-          (sp) =>
-            sp`UPDATE public.shipment_cancellation_operations SET label_cost_loss_cents = 100 WHERE shipment_id = ${ids.shipment}`,
-          'shipment_cancellation_operations_carrier_balance_consistent',
-        ),
-      );
-      await mark(tx, token, 'carrier_refused');
-      await asOwnerFor(tx, async () => {
-        await rejects(
-          tx,
-          (sp) =>
-            sp`UPDATE public.shipment_cancellation_operations SET label_cost_loss_cents = 100 WHERE shipment_id = ${ids.shipment}`,
-          'shipment_cancellation_operations_carrier_balance_consistent',
-        );
-        await rejects(
-          tx,
-          (sp) =>
-            sp`UPDATE public.shipment_cancellation_operations SET review_resolution = 'refund_approved' WHERE shipment_id = ${ids.shipment}`,
-          'review',
-        );
-      });
-    },
-  ],
-  [
     'an accepted outcome marked for review cannot start the refund while pending or after closed_no_refund, with the live token',
     async (tx) => {
       const token = await claim(tx);
@@ -811,39 +780,9 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     },
   ],
   [
-    'direct writes that break the carrier and review invariants are rejected by constraints',
+    'a direct write that breaks the review invariants is rejected by a constraint',
     async (tx) => {
-      const token = await claim(tx);
-      await tx`RESET ROLE`;
-      await rejects(
-        tx,
-        (sp) => sp`UPDATE public.shipment_cancellation_operations
-          SET carrier_balance_returned = true, carrier_balance_returned_at = clock_timestamp()
-          WHERE shipment_id = ${ids.shipment}`,
-        'shipment_cancellation_operations_carrier_balance_consistent',
-      );
-      // The operation keeps only its claim after this block.
-      await rolledBack(tx, async (sp) => {
-        await asService(sp);
-        await outcomeRpc(sp, token, 'refused');
-        await mark(sp, token, 'carrier_refused');
-        await sp`RESET ROLE`;
-        await rejects(
-          sp,
-          (inner) =>
-            inner`UPDATE public.shipment_cancellation_operations SET label_cost_loss_cents = 100 WHERE shipment_id = ${ids.shipment}`,
-          'shipment_cancellation_operations_carrier_balance_consistent',
-        );
-        await asService(sp);
-        await resolve(sp, 'closed_no_refund', 'no refund');
-        await sp`RESET ROLE`;
-        await rejects(
-          sp,
-          (inner) =>
-            inner`UPDATE public.shipment_cancellation_operations SET label_cost_loss_cents = 100 WHERE shipment_id = ${ids.shipment}`,
-          'shipment_cancellation_operations_carrier_balance_consistent',
-        );
-      });
+      await claim(tx);
       await tx`RESET ROLE`;
       await rejects(
         tx,
