@@ -1,12 +1,12 @@
--- Carrier cancellation history (#648, P11): fn_record_shipment_carrier_cancellation keeps
--- writing the carrier columns of shipment_cancellation_operations and also writes one row
--- of public.shipment_carrier_cancellations with the same outcome, balance and recorded
--- time. A repeated or refused call writes nothing. After the write, still under the
+-- Carrier cancellation history (#648, P11, P24): fn_record_shipment_carrier_cancellation
+-- writes one row of public.shipment_carrier_cancellations with the outcome, balance and
+-- recorded time, and the label loss on the operation. A repeated or refused call writes
+-- nothing. After the write, still under the
 -- operation lock, it calls internal.fn_assert_shipment_carrier_balance (docs/specs/money-core.md,
 -- "Carrier cancellation, review, and late carrier activity").
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(30);
+select plan(25);
 \ir ../fixtures/money.psql
 
 -- Users: 72001 seller, 72002 buyer.
@@ -34,12 +34,7 @@ create function pg_temp.rec(p_ship integer, p_outcome text, p_returned boolean d
     (select t from pg_temp.tok where n = p_ship), p_outcome, p_returned, p_returned_at)
 $$;
 
--- The operation's carrier columns and the carrier row: outcome|recorded|returned|date, or '-'.
-create function pg_temp.old_carrier(p_ship integer) returns text language sql as $$
-  select coalesce(o.carrier_cancellation_outcome || '|' || o.carrier_cancellation_recorded_at::text || '|'
-    || coalesce(o.carrier_balance_returned::text, '-') || '|' || coalesce(o.carrier_balance_returned_at::text, '-'), '-')
-  from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_ship)
-$$;
+-- The carrier row: outcome|recorded|returned|date, or '-'.
 create function pg_temp.new_carrier(p_ship integer) returns text language sql as $$
   select coalesce((select c.outcome || '|' || c.recorded_at::text || '|'
     || coalesce(c.balance_returned::text, '-') || '|' || coalesce(c.balance_returned_at::text, '-')
@@ -47,7 +42,7 @@ create function pg_temp.new_carrier(p_ship integer) returns text language sql as
 $$;
 -- Everything the RPC writes for shipment p_ship, to prove a call changed nothing.
 create function pg_temp.state(p_ship integer) returns text language sql as $$
-  select pg_temp.old_carrier(p_ship) || ' ' || pg_temp.new_carrier(p_ship) || ' '
+  select pg_temp.new_carrier(p_ship) || ' '
     || coalesce((select o.label_cost_loss_cents::text from public.shipment_cancellation_operations o
       where o.shipment_id = pg_temp.mu(p_ship)), '-')
 $$;
@@ -84,7 +79,7 @@ select ok(
    from pg_get_functiondef('public.fn_record_shipment_carrier_cancellation(uuid, uuid, text, boolean, timestamptz)'::regprocedure) d),
   'locks the shipment, then the operation, writes the carrier row, then asserts the balance rules');
 
--- 2. A record writes both copies with the same values --------------------------------
+-- 2. A record writes the carrier row ----------------------------------------------------
 create table pg_temp.res (n integer primary key, r jsonb);
 insert into pg_temp.res values
   (72101, pg_temp.rec(72101, 'accepted', true, '2026-10-23 10:00:00+00')),
@@ -92,8 +87,6 @@ insert into pg_temp.res values
   (72103, pg_temp.rec(72103, 'refused')),
   (72104, pg_temp.rec(72104, 'ambiguous'));
 
-select is(pg_temp.new_carrier(n), pg_temp.old_carrier(n), 'record ' || n || ': the carrier row matches the operation columns')
-from generate_series(72101, 72104) n;
 select is(pg_temp.new_carrier(72101), 'accepted|' || (select r->>'carrier_cancellation_recorded_at' from pg_temp.res where n = 72101)::timestamptz::text
     || '|true|2026-10-23 10:00:00+00',
   'record: the carrier row stores the outcome, the response time, the balance and its date');
@@ -151,13 +144,13 @@ select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 select is(
   (select string_agg(b.n || ' ' || pg_temp.state(b.n), ' / ' order by b.n) from pg_temp.before b),
   (select string_agg(b.n || ' ' || b.s, ' / ' order by b.n) from pg_temp.before b),
-  'repeated and refused calls left both copies and the label loss unchanged');
+  'repeated and refused calls left the carrier row and the label loss unchanged');
 select is(pg_temp.total(), 4::bigint, 'repeated and refused calls added no carrier row');
 
 -- 4. The balance assert fires from the writer -----------------------------------------
 -- The writer derives the label loss from its own outcome, so the operation and the
 -- carrier row it writes always pass both rules. To reach the assert, a test-only trigger
--- makes the carrier row disagree with the operation columns the old CHECKs still read.
+-- makes the carrier row disagree with the outcome the writer computed the loss from.
 create function public.pg_temp_p11_skew_carrier() returns trigger language plpgsql as $$
 begin
   if current_setting('p11.skew', true) = 'consistent' then
@@ -180,10 +173,9 @@ select set_config('p11.skew', '', true);
 drop trigger p11_skew on public.shipment_carrier_cancellations;
 drop function public.pg_temp_p11_skew_carrier();
 
-select is(pg_temp.state(72109) || ' / ' || pg_temp.state(72110), '- - - / - - -',
-  'assert: a refused write leaves neither copy nor a label loss');
+select is(pg_temp.state(72109) || ' / ' || pg_temp.state(72110), '- - / - -',
+  'assert: a refused write leaves neither a carrier row nor a label loss');
 select is(pg_temp.rec(72109, 'accepted', false)->>'changed', 'true', 'assert: the same call passes without the skew');
-select is(pg_temp.new_carrier(72109), pg_temp.old_carrier(72109), 'assert: and both copies agree');
 select is(pg_temp.total(), 5::bigint, 'the passing call added one carrier row');
 
 select * from finish();

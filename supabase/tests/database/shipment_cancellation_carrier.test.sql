@@ -7,7 +7,7 @@
 -- fn_start_shipment_cancellation is unreachable for every client role.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(49);
+select plan(47);
 \ir ../fixtures/money.psql
 
 -- Users: 7001 seller, 7002 buyer.
@@ -73,12 +73,15 @@ create function pg_temp.op(p_ship integer) returns text language sql as $$
   select row_to_json(o)::text from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_ship)
 $$;
 
--- outcome|recorded|balance returned|balance date|label loss of an operation.
+-- outcome|recorded|balance returned|balance date of the carrier row, then the label loss of
+-- the operation.
 create function pg_temp.carrier(p_ship integer) returns text language sql as $$
-  select coalesce(o.carrier_cancellation_outcome, '-') || '|' || (o.carrier_cancellation_recorded_at is not null)::text
-    || '|' || coalesce(o.carrier_balance_returned::text, '-') || '|' || coalesce(o.carrier_balance_returned_at::text, '-')
+  select coalesce(c.outcome, '-') || '|' || (c.recorded_at is not null)::text
+    || '|' || coalesce(c.balance_returned::text, '-') || '|' || coalesce(c.balance_returned_at::text, '-')
     || '|' || coalesce(o.label_cost_loss_cents::text, '-')
-  from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_ship)
+  from public.shipment_cancellation_operations o
+  left join public.shipment_carrier_cancellations c on c.shipment_id = o.shipment_id
+  where o.shipment_id = pg_temp.mu(p_ship)
 $$;
 
 -- The Stripe refund params fn_start_shipment_cancellation_refund accepts for an operation.
@@ -237,11 +240,11 @@ select is(
 -- 5. Reading the outcome ----------------------------------------------------------------
 select is(public.fn_get_shipment_carrier_cancellation(pg_temp.mu(7102)),
   (select jsonb_build_object('carrier_cancellation_outcome', 'accepted',
-     'carrier_cancellation_recorded_at', carrier_cancellation_recorded_at, 'carrier_balance_returned', false,
+     'carrier_cancellation_recorded_at', recorded_at, 'carrier_balance_returned', false,
      'carrier_balance_returned_at', null, 'label_cost_loss_cents', 8900, 'review_reason', null,
      'review_required_at', null, 'review_resolution', null, 'review_resolved_at', null, 'review_resolved_by', null,
      'review_resolution_note', null)
-   from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(7102)),
+   from public.shipment_carrier_cancellations where shipment_id = pg_temp.mu(7102)),
   'get: returns the outcome, balance, label loss and the empty review fields');
 select is(pg_temp.err($$select public.fn_get_shipment_carrier_cancellation(gen_random_uuid())$$), 'SHIPMENT_NOT_FOUND',
   'get: an unknown shipment is SHIPMENT_NOT_FOUND');
@@ -272,14 +275,14 @@ select is(pg_temp.start(7102),
   'start: an accepted outcome starts the refund and returns the frozen request');
 select is(
   (select (external_started_at is not null)::text || '|' || (refund_request = pg_temp.req(7102))::text || '|'
-     || cancellation_loss_cents || '|' || carrier_cancellation_outcome || '|' || label_cost_loss_cents
+     || cancellation_loss_cents || '|' || pg_temp.carrier(7102)
    from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(7102)),
-  'true|true|0|accepted|8900', 'start: the start fence and the request are stored and the carrier outcome and label loss stay');
+  'true|true|0|accepted|true|false|-|8900', 'start: the start fence and the request are stored and the carrier outcome and label loss stay');
 select is(pg_temp.err($$select pg_temp.start(7115)$$), 'ok', 'start: a paid_timeout refund start does not need a carrier outcome');
 select is(
-  (select (external_started_at is not null)::text || '|' || coalesce(carrier_cancellation_outcome, '-')
+  (select (external_started_at is not null)::text || '|' || pg_temp.carrier(7115)
    from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(7115)),
-  'true|-', 'start: the paid_timeout start is stored without a carrier outcome');
+  'true|-|false|-|-|-', 'start: the paid_timeout start is stored without a carrier outcome');
 
 -- 7. Constraints on the carrier columns ------------------------------------------------------
 create function pg_temp.upd(p_set text) returns text language sql as $$
@@ -292,10 +295,6 @@ select is(pg_temp.upd($$carrier_cancellation_outcome = 'refused'$$),
   'shipment_cancellation_operations_carrier_outcome_recorded', 'check: an outcome needs its recorded time');
 select is(pg_temp.upd($$carrier_cancellation_recorded_at = now()$$),
   'shipment_cancellation_operations_carrier_outcome_recorded', 'check: a recorded time needs an outcome');
-select is(pg_temp.upd($$carrier_cancellation_outcome = 'accepted', carrier_cancellation_recorded_at = now()$$),
-  'shipment_cancellation_operations_carrier_balance_consistent', 'check: an accepted outcome needs the balance flag');
-select is(pg_temp.upd($$carrier_cancellation_outcome = 'refused', carrier_cancellation_recorded_at = now(), carrier_balance_returned = false$$),
-  'shipment_cancellation_operations_carrier_balance_consistent', 'check: a refused outcome has no balance flag');
 select is(pg_temp.upd($$carrier_cancellation_outcome = 'accepted', carrier_cancellation_recorded_at = now(), carrier_balance_returned = false, carrier_balance_returned_at = now()$$),
   'shipment_cancellation_operations_carrier_balance_date', 'check: a balance date needs the balance returned');
 select is(pg_temp.upd($$carrier_cancellation_outcome = 'accepted', carrier_cancellation_recorded_at = now(), carrier_balance_returned = true, label_cost_loss_cents = 8900$$),

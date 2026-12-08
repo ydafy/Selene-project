@@ -26,11 +26,6 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
   CONSTRAINT "shipment_cancellation_operat_carrier_cancellation_outcome_check"
     CHECK ((carrier_cancellation_outcome = ANY (ARRAY['accepted'::text, 'refused'::text, 'ambiguous'::text]))),
   CONSTRAINT "shipment_cancellation_operations_cancellation_loss_cents_check" CHECK ((cancellation_loss_cents >= 0)),
-  CONSTRAINT "shipment_cancellation_operations_carrier_balance_consistent"
-    CHECK
-    ((((carrier_cancellation_outcome IS DISTINCT FROM 'accepted'::text) AND (carrier_balance_returned IS NULL) AND (carrier_balance_returned_at IS NULL) AND ((label_cost_loss_cents
-    IS NULL) OR (NOT (review_resolution IS DISTINCT FROM 'refund_approved'::text)) OR (source = 'admin_overdue_payout'::text))) OR
-    ((NOT (carrier_cancellation_outcome IS DISTINCT FROM 'accepted'::text)) AND (carrier_balance_returned IS NOT NULL)))),
   CONSTRAINT "shipment_cancellation_operations_carrier_balance_date" CHECK (((carrier_balance_returned_at IS NULL) OR (carrier_balance_returned IS TRUE))),
   CONSTRAINT "shipment_cancellation_operations_carrier_balance_no_loss" CHECK (((carrier_balance_returned IS NOT TRUE) OR (label_cost_loss_cents = 0))),
   CONSTRAINT "shipment_cancellation_operations_carrier_outcome_recorded" CHECK (((carrier_cancellation_outcome IS NULL) = (carrier_cancellation_recorded_at IS NULL))),
