@@ -86,13 +86,13 @@ Today: one exception. `supabase/functions/_shared/cancellation/cancellation-aler
 
 Tags use one vocabulary. New code reuses these keys before it adds one:
 
-| Key                                           | Set by                                        |
-| --------------------------------------------- | --------------------------------------------- |
-| `edge_function`                               | `withSentry` and most `reportMessage` calls   |
-| `http.method`, `sb.region`, `sb.execution_id` | `withSentry`                                  |
-| `cron.job`, `cron.reason`                     | `cron-watchdog`, unhealthy jobs               |
-| `ops.source`, `ops.code`                      | `cron-watchdog`, `internal.ops_failures` rows |
-| `shipment_id`, `refund_id`                    | The shipment cancellation reporter above      |
+| Key                                           | Set by                                      |
+| --------------------------------------------- | ------------------------------------------- |
+| `edge_function`                               | `withSentry` and most `reportMessage` calls |
+| `http.method`, `sb.region`, `sb.execution_id` | `withSentry`                                |
+| `cron.job`, `cron.reason`                     | `cron-watchdog`, unhealthy jobs             |
+| `ops.source`, `ops.code`                      | `cron-watchdog`, `internal.ops_failures`    |
+| `shipment_id`, `refund_id`                    | The shipment cancellation reporter above    |
 
 A few calls also set local keys: `code` (`dispatch-push`, `account-closure-cleanup`), `step` and `capped` (`account-closure-cleanup`).
 
@@ -116,6 +116,7 @@ The quota is kept by the code, not by the dashboard. Two rules above do it:
 
 - Only deployed projects report. A local stack never reports.
 - A lasting condition is reported once, and again once a day while it lasts.
+- A failure that repeats is reported once, and again once a day with a count. `cron-watchdog` folds `internal.ops_failures` rows of the same source, code and subject (the first of `shipment_id`, `dispute_id`, `order_id`, `seller_id`, `product_id`, `target_id` in their context) into one failure (`fn_ops_failures_sync`, #913). A failure is reported when it is first seen. While rows keep coming, it is reported again 24 hours after the last report, with the number of rows since then. A failure that sent no row for a day after its last report is forgotten, so a later row is reported at once. An hourly writer that fails for the same shipment sends 1 event a day, not 24.
 
 Grouping by identifiers keeps the issue list readable, but it saves no quota: every event counts, whatever issue it joins.
 

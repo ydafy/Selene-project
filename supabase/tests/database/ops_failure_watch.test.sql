@@ -16,7 +16,7 @@
 -- Both tables are emptied inside the transaction, which is rolled back.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(44);
+select plan(46);
 
 delete from internal.ops_failures;
 delete from internal.ops_failure_watch;
@@ -42,7 +42,9 @@ create function pg_temp.fail(p_source text, p_context jsonb, p_code text default
   insert into internal.ops_failures (source, code, context) values (p_source, p_code, p_context)
 $$;
 
--- Shape and privileges.
+-- Shape and privileges. The drain RPCs it replaced are gone.
+select hasnt_function('public', 'fn_list_ops_failures', array['integer'], 'fn_list_ops_failures is dropped');
+select hasnt_function('public', 'fn_delete_ops_failures', array['bigint[]'], 'fn_delete_ops_failures is dropped');
 select has_table('internal', 'ops_failure_watch', 'internal.ops_failure_watch exists');
 select is((select relrowsecurity from pg_class where oid = 'internal.ops_failure_watch'::regclass), true,
   'RLS is on');
