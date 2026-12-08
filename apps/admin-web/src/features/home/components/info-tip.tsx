@@ -1,6 +1,7 @@
 import { Info } from 'lucide-react';
 import { useEffect, useId, useReducer, useRef, type ReactNode } from 'react';
 import {
+  closedTip,
   createOpenTipRegistry,
   isTipOpen,
   tipReducer,
@@ -40,7 +41,7 @@ type Props = {
  */
 export function InfoTip({ name, text, children, after }: Props) {
   const id = useId();
-  const [state, dispatch] = useReducer(tipReducer, 'closed');
+  const [state, dispatch] = useReducer(tipReducer, closedTip);
   const open = isTipOpen(state);
   const tipRef = useRef<HTMLSpanElement>(null);
 

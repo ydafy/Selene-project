@@ -48,7 +48,8 @@ function AreaPanelCard({
       aria-busy={panel.rows.some((row) => row.kind === 'loading')}
       className={`@container ${PANEL} ${RAISE_WITH_OPEN_TIP} ${className}`}
     >
-      <header className="relative flex items-center justify-between gap-3 rounded-t-[inherit] border-b border-white/5 bg-white/5 px-4 py-4 @min-[340px]:px-6 @min-[340px]:py-5">
+      {/* It wraps: a status that does not fit beside the title moves below it. */}
+      <header className="relative flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-t-[inherit] border-b border-white/5 bg-white/5 px-4 py-4 @min-[340px]:px-6 @min-[340px]:py-5">
         <InfoTip name={`${COPY.areaInfo} ${area.title}`} text={area.about}>
           <h2
             id={headingId}

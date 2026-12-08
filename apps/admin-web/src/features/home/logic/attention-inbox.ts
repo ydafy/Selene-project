@@ -110,8 +110,10 @@ export function queueAge(
   now: number,
 ): QueueAge | null {
   if (!oldestAt) return null;
-  const hours = Math.max(0, Math.floor((now - Date.parse(oldestAt)) / HOUR_MS));
-  return { text: ageText(hours), stale: hours > STALE_HOURS };
+  const elapsed = now - Date.parse(oldestAt);
+  const hours = Math.max(0, Math.floor(elapsed / HOUR_MS));
+  // The mark compares milliseconds, so it shows right past 48 h, not at 49 h.
+  return { text: ageText(hours), stale: elapsed > STALE_HOURS * HOUR_MS };
 }
 
 export const unitFor = (queue: QueueDefinition, count: number) =>

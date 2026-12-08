@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  closedTip,
   createOpenTipRegistry,
   isTipOpen,
   tipReducer,
@@ -7,7 +8,7 @@ import {
 } from './info-tip-state';
 
 const run = (events: Parameters<typeof tipReducer>[1][]) =>
-  events.reduce<TipState>(tipReducer, 'closed');
+  events.reduce<TipState>(tipReducer, closedTip);
 
 describe('info tip state', () => {
   it('opens on hover and closes when the pointer leaves', () => {
@@ -18,6 +19,25 @@ describe('info tip state', () => {
   it('opens on keyboard focus and closes on blur', () => {
     expect(isTipOpen(run(['focus']))).toBe(true);
     expect(isTipOpen(run(['focus', 'blur']))).toBe(false);
+  });
+
+  it('tracks hover and keyboard focus apart, open while either lasts', () => {
+    // The pointer rests on the button when keyboard focus arrives: leaving
+    // must not close the explanation of a still-focused button.
+    expect(isTipOpen(run(['enter', 'focus', 'leave']))).toBe(true);
+    expect(isTipOpen(run(['focus', 'enter', 'leave']))).toBe(true);
+    // Tabbing away while the pointer still rests on it keeps it open too.
+    expect(isTipOpen(run(['focus', 'enter', 'blur']))).toBe(true);
+    expect(isTipOpen(run(['enter', 'focus', 'blur']))).toBe(true);
+    // It closes once both end, in either order.
+    expect(isTipOpen(run(['enter', 'focus', 'leave', 'blur']))).toBe(false);
+    expect(isTipOpen(run(['focus', 'enter', 'blur', 'leave']))).toBe(false);
+    // An explicit dismissal closes it while hover or focus lasts.
+    for (const dismissal of ['escape', 'outside', 'superseded'] as const)
+      expect(isTipOpen(run(['enter', 'focus', dismissal]))).toBe(false);
+    expect(
+      isTipOpen(run(['enter', 'focus', 'toggle', 'toggle', 'leave'])),
+    ).toBe(false);
   });
 
   it('opens with a tap or click and closes with the next one', () => {

@@ -4,8 +4,19 @@
  * it from anywhere, and opening another tip closes it ('superseded'). A click
  * pins it, so a mouse click on a hovered button keeps it open and the next
  * click (or a second tap) closes it.
+ *
+ * Hover and focus are tracked apart: the explanation stays open while either
+ * lasts, so a pointer that leaves a keyboard-focused button does not close it.
+ * An explicit dismissal (Escape, a press outside, another tip, the closing
+ * click) closes it while they last, until hover, focus or a click opens it
+ * again.
  */
-export type TipState = 'closed' | 'hover' | 'focus' | 'pinned';
+export type TipState = {
+  hover: boolean;
+  focus: boolean;
+  pinned: boolean;
+  dismissed: boolean;
+};
 export type TipEvent =
   | 'enter'
   | 'leave'
@@ -16,25 +27,37 @@ export type TipEvent =
   | 'outside'
   | 'superseded';
 
+export const closedTip: TipState = {
+  hover: false,
+  focus: false,
+  pinned: false,
+  dismissed: false,
+};
+
 export function tipReducer(state: TipState, event: TipEvent): TipState {
   switch (event) {
     case 'enter':
-      return state === 'closed' ? 'hover' : state;
+      return { ...state, hover: true, dismissed: false };
     case 'leave':
-      return state === 'hover' ? 'closed' : state;
+      return { ...state, hover: false };
     case 'focus':
-      return state === 'closed' ? 'focus' : state;
+      return { ...state, focus: true, dismissed: false };
     case 'blur':
+      // Leaving by keyboard also drops a click's pin, as before.
+      return { ...state, focus: false, pinned: false };
     case 'escape':
     case 'outside':
     case 'superseded':
-      return 'closed';
+      return { ...state, pinned: false, dismissed: true };
     case 'toggle':
-      return state === 'pinned' ? 'closed' : 'pinned';
+      return state.pinned
+        ? { ...state, pinned: false, dismissed: true }
+        : { ...state, pinned: true, dismissed: false };
   }
 }
 
-export const isTipOpen = (state: TipState) => state !== 'closed';
+export const isTipOpen = (state: TipState) =>
+  !state.dismissed && (state.hover || state.focus || state.pinned);
 
 /**
  * Keeps one tip open at a time: a tip that opens closes the one open before

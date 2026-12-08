@@ -688,6 +688,15 @@ test('an info button explains its queue or area on hover, focus and click, and n
   await page.mouse.move(0, 0);
   await expect(tip).toHaveCount(0);
 
+  // Keyboard focus that arrives while the pointer rests on the button keeps
+  // it open once the pointer leaves; it closes when focus leaves too.
+  await info.hover();
+  await info.focus();
+  await page.mouse.move(0, 0);
+  await expect(tip).toHaveText(hint);
+  await info.blur();
+  await expect(tip).toHaveCount(0);
+
   // Keyboard focus opens it, Escape closes it.
   await info.focus();
   await expect(tip).toHaveText(hint);
@@ -878,6 +887,56 @@ test('with nothing pending every panel says Al día and the page says so once', 
     lists(page).getByText('Sin pendientes', { exact: true }),
   ).toHaveCount(9);
   await expect(page.getByText('Urgente', { exact: true })).toHaveCount(0);
+  expect(backend.unexpected).toEqual([]);
+});
+
+test('at 320 px a panel status that does not fit beside its title moves below it', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const backend = await openHome(page, context, baseURL!, {
+    status: 200,
+    queues: busyQueues(),
+  });
+  await expect(links(page)).toHaveCount(9);
+  for (const title of AREAS) {
+    const header = area(page, title).locator('header');
+    const layout = await header.evaluate((element) => {
+      const rect = (node: Element) => node.getBoundingClientRect();
+      const box = rect(element);
+      const style = getComputedStyle(element);
+      const inner = {
+        left: box.left + parseFloat(style.paddingLeft),
+        right: box.right - parseFloat(style.paddingRight),
+      };
+      const heading = rect(element.querySelector('h2')!);
+      const button = rect(element.querySelector('button')!);
+      const status = rect(element.querySelector('p')!);
+      const overlaps = (a: DOMRect, b: DOMRect) =>
+        a.left < b.right &&
+        b.left < a.right &&
+        a.top < b.bottom &&
+        b.top < a.bottom;
+      const middle = button.top + button.height / 2;
+      return {
+        titleInside: heading.right <= inner.right + 0.5,
+        buttonInside: button.right <= inner.right + 0.5,
+        statusInside:
+          status.left >= inner.left - 0.5 && status.right <= inner.right + 0.5,
+        clear: !overlaps(heading, status) && !overlaps(button, status),
+        buttonOnTitleLine: middle > heading.top && middle < heading.bottom,
+      };
+    });
+    expect(layout, title).toEqual({
+      titleInside: true,
+      buttonInside: true,
+      statusInside: true,
+      clear: true,
+      buttonOnTitleLine: true,
+    });
+  }
   expect(backend.unexpected).toEqual([]);
 });
 

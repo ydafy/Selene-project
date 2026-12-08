@@ -320,6 +320,11 @@ describe('copy helpers', () => {
       text: 'hace 2 días',
       stale: false,
     });
+    // Past 48 hours, not past 49: the mark never shows up to an hour late.
+    expect(queueAge(ago(48.5), NOW)).toEqual({
+      text: 'hace 2 días',
+      stale: true,
+    });
     expect(queueAge(ago(49), NOW)).toEqual({
       text: 'hace 2 días',
       stale: true,
