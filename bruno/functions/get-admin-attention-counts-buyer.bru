@@ -1,0 +1,27 @@
+meta {
+  name: get-admin-attention-counts-buyer
+  type: http
+  seq: 203
+}
+
+get {
+  url: {{baseUrl}}/functions/v1/get-admin-attention-counts
+  body: none
+  auth: none
+}
+
+headers {
+  apikey: {{publishableKey}}
+  Authorization: Bearer {{buyerToken}}
+}
+
+tests {
+  test("a signed-in buyer cannot read the admin counts", function () {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody()).to.deep.equal({ error: "ADMIN_ONLY" });
+  });
+}
+
+docs {
+  Run after auth/login-buyer (needs buyerToken). A valid non-admin session is stopped before any source is read.
+}

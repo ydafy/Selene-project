@@ -108,6 +108,10 @@ verify_jwt = false
 [functions.get-connect-payout-release-queue]
 verify_jwt = false
 
+# Admin-invoked counts for the admin-web home (#867); same admin check as the queue.
+[functions.get-admin-attention-counts]
+verify_jwt = false
+
 # Admin-invoked hold note for an overdue held payout (#549); same admin check as the queue.
 [functions.record-payout-hold-note]
 verify_jwt = false

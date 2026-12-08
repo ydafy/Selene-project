@@ -1,5 +1,8 @@
 import { describe, expect, it, spyOn } from 'bun:test';
-import { readSupabaseSecretKey } from './supabase-secret-key';
+import {
+  readSupabasePublishableKey,
+  readSupabaseSecretKey,
+} from './supabase-secret-key';
 
 const KEY = 'sb_secret_abc123';
 
@@ -81,6 +84,33 @@ describe('readSupabaseSecretKey', () => {
       for (const spy of spies) expect(spy).not.toHaveBeenCalled();
     } finally {
       for (const spy of spies) spy.mockRestore();
+    }
+  });
+});
+
+describe('readSupabasePublishableKey', () => {
+  const PUBLISHABLE = 'sb_publishable_abc123';
+  const publishableEnv =
+    (value: string | undefined) =>
+    (name: string): string | undefined =>
+      name === 'SUPABASE_PUBLISHABLE_KEYS' ? value : undefined;
+
+  it('returns the default publishable key from SUPABASE_PUBLISHABLE_KEYS', () => {
+    expect(
+      readSupabasePublishableKey(
+        publishableEnv(JSON.stringify({ default: PUBLISHABLE })),
+      ),
+    ).toBe(PUBLISHABLE);
+  });
+
+  it('returns nothing for a missing variable, invalid JSON or a key that is not publishable', () => {
+    for (const value of [
+      undefined,
+      '{default:',
+      JSON.stringify({ default: KEY }),
+      JSON.stringify({ default: 'sb_publishable_' }),
+    ]) {
+      expect(readSupabasePublishableKey(publishableEnv(value))).toBeUndefined();
     }
   });
 });

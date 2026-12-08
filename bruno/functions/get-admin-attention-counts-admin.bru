@@ -1,0 +1,36 @@
+meta {
+  name: get-admin-attention-counts-admin
+  type: http
+  seq: 202
+}
+
+get {
+  url: {{baseUrl}}/functions/v1/get-admin-attention-counts
+  body: none
+  auth: none
+}
+
+headers {
+  apikey: {{publishableKey}}
+  Authorization: Bearer {{adminToken}}
+}
+
+tests {
+  test("an admin gets every queue in the fixed order, each with a count and no amounts", function () {
+    expect(res.getStatus()).to.equal(200);
+    const queues = res.getBody().queues;
+    expect(queues.map((queue) => queue["key"])).to.deep.equal([
+      "refunds", "failed", "overdue", "disputes", "cancel", "labels", "late", "verify", "ready",
+    ]);
+    for (const queue of queues) {
+      expect(Object.keys(queue).sort()).to.deep.equal(["count", "key", "oldest_at"]);
+      expect(Number.isInteger(queue.count) && queue.count >= 0).to.equal(true);
+      expect(queue.count === 0 ? queue.oldest_at === null : typeof queue.oldest_at === "string").to.equal(true);
+    }
+    expect(JSON.stringify(res.getBody())).to.not.contain("cents");
+  });
+}
+
+docs {
+  Run after functions/login-admin (needs adminToken). Read-only. Every source answers on the local stack, so no queue carries an error; the admin views are read with the admin's own session.
+}
