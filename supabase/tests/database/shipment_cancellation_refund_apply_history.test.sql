@@ -1,8 +1,8 @@
 -- Cancellation refund history through the webhook path (#648, P9):
 -- fn_apply_shipment_cancellation_refund_event passes the Stripe event id and time to
 -- fn_record_shipment_cancellation_refund, so public.refunds and internal.refund_events
--- keep the event that reported each status, while the operation's refund columns keep
--- their values. A redelivered event and a report on a resolved operation append nothing
+-- keep the event that reported each status (since P22c only there, not in the operation's
+-- refund columns). A redelivered event and a report on a resolved operation append nothing
 -- (docs/specs/money-core.md, "Refund status machine").
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
@@ -41,11 +41,15 @@ returns jsonb language sql as $$
     11000, p_status, p_reason, p_event, p_created)
 $$;
 
--- The operation's refund columns: refund_id|refund_status|failure reason|status time set.
+-- The operation's newest refund record: stripe id|status|failure reason|status time set.
+create function pg_temp.newest(p_n integer) returns public.refunds language sql as $$
+  select * from public.refunds r where r.cancellation_operation_id = pg_temp.mu(p_n)
+  order by r.recorded_seq desc limit 1
+$$;
 create function pg_temp.old(p_n integer) returns text language sql as $$
-  select coalesce(o.refund_id, '-') || '|' || coalesce(o.refund_status, '-') || '|'
-    || coalesce(o.refund_failure_reason, '-') || '|' || (o.refund_status_updated_at is not null)
-  from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_n)
+  select coalesce(r.stripe_refund_id, '-') || '|' || coalesce(r.status::text, '-') || '|'
+    || coalesce(r.failure_reason, '-') || '|' || (r.status_updated_at is not null)
+  from pg_temp.newest(p_n) r
 $$;
 
 -- The operation's refunds rows: stripe id|intent|amount|purpose|status|reason.
@@ -65,11 +69,10 @@ create function pg_temp.events_of(p_n integer) returns text language sql as $$
   where r.cancellation_operation_id = pg_temp.mu(p_n)
 $$;
 
--- Everything an event can change on shipment p_n: both refund copies, the shipment,
+-- Everything an event can change on shipment p_n: the refund records, the shipment,
 -- its listing and the buyer notices.
 create function pg_temp.state(p_n integer) returns text language sql as $$
-  select pg_temp.old(p_n) || ' ' || coalesce((select o.refund_status_updated_at::text
-      from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_n)), '-')
+  select pg_temp.old(p_n) || ' ' || coalesce((pg_temp.newest(p_n)).status_updated_at::text, '-')
     || ' ' || pg_temp.refunds_of(p_n) || ' ' || pg_temp.events_of(p_n)
     || ' ' || (select s.status::text || '|' || p.status::text from public.shipments s
       join public.products p on p.id = s.id where s.id = pg_temp.mu(p_n))
@@ -105,7 +108,7 @@ select is(pg_temp.apply(67101, 're_67101', 'failed', 'lost_or_stolen_card', 'evt
     || '"amount_owed_cents": 11000, "outcome": "failed_before_cancellation"}')::jsonb,
   'apply: a webhook failure returns the failed refund and the outcome');
 select is(pg_temp.old(67101), 're_67101|failed|lost_or_stolen_card|true',
-  'apply: the operation refund columns follow the event');
+  'apply: the operation''s newest refund follows the event');
 select is(pg_temp.refunds_of(67101), 're_67101|pi_test_67201|11000|cancellation|failed|lost_or_stolen_card',
   'apply: the refund row follows the event, still one row');
 select is(pg_temp.events_of(67101),
@@ -129,7 +132,7 @@ select is(pg_temp.apply(67102, 're_67102', 'succeeded', null, 'evt_67102_1', '20
     || '"amount_owed_cents": 11000, "outcome": "unchanged"}')::jsonb,
   'apply: an event id already recorded reports unchanged, even with an allowed status');
 select is(pg_temp.state(67102), (select v from pg_temp.before where n = 67102),
-  'apply: the redelivered event id left both copies, the shipment and the listing as they were');
+  'apply: the redelivered event id left the refund, the shipment and the listing as they were');
 select is(pg_temp.old(67102) || ' ' || pg_temp.events_of(67102)
     || ' ' || (select status::text from public.shipments where id = pg_temp.mu(67102)),
   're_67102|pending|-|true >pending:-:fn_record_shipment_cancellation_refund:evt_67102_1:2026-11-02 10:00:00+00 paid',
@@ -144,7 +147,7 @@ select is(pg_temp.old(67103) || ' ' || pg_temp.refunds_of(67103) || ' ' || pg_te
     || ' ' || (select status::text from public.shipments where id = pg_temp.mu(67103)),
   're_67103|succeeded|-|true re_67103|pi_test_67203|11000|cancellation|succeeded|- '
     || '>succeeded:-:fn_record_shipment_cancellation_refund:evt_67103_1:2026-11-02 11:00:00+00 cancelled',
-  'apply: both copies hold the success, the history its event, and the shipment is cancelled');
+  'apply: the refund holds the success, the history its event, and the shipment is cancelled');
 
 -- 5. A foreign event id is refused and changes nothing -----------------------------
 insert into pg_temp.before values (67104, pg_temp.state(67104)), (0, pg_temp.totals());
@@ -152,7 +155,7 @@ select throws_ok($$select pg_temp.apply(67104, 're_67104', 'pending', null, 'evt
   'REFUND_EVENT_MISMATCH', 'apply: an event id recorded for another refund is refused');
 select is(pg_temp.state(67104) || ' ' || pg_temp.totals(),
   (select v from pg_temp.before where n = 67104) || ' ' || (select v from pg_temp.before where n = 0),
-  'apply: the refused event left no refund, no event, no notice and both copies empty');
+  'apply: the refused event left no refund, no event, and no notice');
 
 -- 6. A resolved operation takes no event -------------------------------------------
 select pg_temp.apply(67105, 're_67105', 'failed', 'expired_or_canceled_card', 'evt_67105_1');

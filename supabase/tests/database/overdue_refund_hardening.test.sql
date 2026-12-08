@@ -167,8 +167,9 @@ select is(pg_temp.resolve(9410, 9405, '  SPEI 4405  '),
   '{"resolved": true, "shipment_cancelled": false, "amount_owed_cents": 11000, "reference": "SPEI 4405"}'::jsonb,
   'an admin records the manual repayment of an overdue refund Stripe failed after it succeeded');
 select is(
-  (select row(o.refund_status, o.refund_resolved_by, o.refund_resolution_reference)::text
-   from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(9405)),
+  (select row(r.status::text, o.refund_resolved_by, o.refund_resolution_reference)::text
+   from public.shipment_cancellation_operations o
+   join public.refunds r on r.cancellation_operation_id = o.shipment_id where o.shipment_id = pg_temp.mu(9405)),
   row('failed', pg_temp.mu(9410), 'SPEI 4405')::text, 'the operation records the admin and the reference');
 select is(
   (select row(a.admin_id, a.details ->> 'refund_status', a.details ->> 'shipment_status_before',

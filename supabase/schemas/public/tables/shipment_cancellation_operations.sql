@@ -61,10 +61,6 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
     CHECK
     (((refund_resolution_reference IS NULL) OR ((refund_resolution_reference = btrim(refund_resolution_reference)) AND ((char_length(refund_resolution_reference) >= 1) AND
     (char_length(refund_resolution_reference) <= 200))))),
-  CONSTRAINT "shipment_cancellation_operations_refund_resolution_status"
-    CHECK
-    (((refund_resolved_at IS NULL) OR COALESCE((refund_status = ANY (ARRAY['failed'::text, 'canceled'::text])), false) OR ((refund_id IS NULL) AND (refund_status IS NULL) AND
-    (recovery_escalated_at IS NOT NULL)))),
   CONSTRAINT "shipment_cancellation_operations_refund_status_check"
     CHECK ((refund_status = ANY (ARRAY['pending'::text, 'requires_action'::text, 'succeeded'::text, 'failed'::text, 'canceled'::text]))),
   CONSTRAINT "shipment_cancellation_operations_review_note_format"

@@ -474,8 +474,9 @@ select is((select value from resolved_9114),
 select is(pg_temp.status(9114) || ':' || (select status::text from public.orders where id = pg_temp.mu(9214)),
   'refunded:refunded', 'the manual repayment refunds the shipment and its order');
 select is(
-  (select row(o.refund_status, o.refund_resolved_by, o.refund_resolution_reference, o.label_cost_loss_cents)::text
-   from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(9114)),
+  (select row(r.status::text, o.refund_resolved_by, o.refund_resolution_reference, o.label_cost_loss_cents)::text
+   from public.shipment_cancellation_operations o
+   join public.refunds r on r.cancellation_operation_id = o.shipment_id where o.shipment_id = pg_temp.mu(9114)),
   row('failed', pg_temp.mu(9010), 'SPEI 7781', 15000)::text,
   'the operation keeps the failed refund and records the admin, the reference and the lost label');
 select is((select cancellation_loss_cents from public.orders where id = pg_temp.mu(9214)), 300::bigint,

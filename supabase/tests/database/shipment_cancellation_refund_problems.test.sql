@@ -119,7 +119,6 @@ select pg_temp.apply(65112, 're_65112', 'succeeded');
 select pg_temp.apply(65112, 're_65112', 'failed');
 -- Fixed times: 65103 and 65102 tie, so the shipment id breaks it.
 update public.shipment_cancellation_operations o set
-  refund_status_updated_at = case when o.refund_status is null then null else v.t end,
   recovery_escalated_at = case when o.recovery_escalated_at is null then null else v.t end
 from (values (65104, timestamptz '2026-01-01 00:00+00'), (65101, '2026-01-02 00:00+00'),
   (65102, '2026-01-03 00:00+00'), (65103, '2026-01-03 00:00+00'), (65111, '2026-01-04 00:00+00'),
@@ -127,12 +126,12 @@ from (values (65104, timestamptz '2026-01-01 00:00+00'), (65101, '2026-01-02 00:
 where o.shipment_id = pg_temp.mu(v.n);
 update public.shipment_cancellation_operations set recovery_escalated_at = '2026-01-09 00:00+00'
 where shipment_id = pg_temp.mu(65111);
--- The same times on the records the writers wrote (#648 P19). The escalation record's trigger
--- refuses moving escalated_at, so it is off for this backdating only.
-update public.refunds r set status_updated_at = o.refund_status_updated_at
-from public.shipment_cancellation_operations o
-where r.cancellation_operation_id = o.shipment_id
-  and o.shipment_id in (select pg_temp.mu(n) from unnest(array[65101, 65102, 65111, 65112]) n);
+-- The same times on the records the writers wrote (#648 P19, P22c). The escalation record's
+-- trigger refuses moving escalated_at, so it is off for this backdating only.
+update public.refunds r set status_updated_at = v.t
+from (values (65101, timestamptz '2026-01-02 00:00+00'), (65102, '2026-01-03 00:00+00'),
+  (65111, '2026-01-04 00:00+00'), (65112, '2026-01-05 00:00+00')) v(n, t)
+where r.cancellation_operation_id = pg_temp.mu(v.n);
 alter table public.shipment_refund_escalations disable trigger trg_shipment_refund_escalations_written_once;
 update public.shipment_refund_escalations e set escalated_at = o.recovery_escalated_at
 from public.shipment_cancellation_operations o

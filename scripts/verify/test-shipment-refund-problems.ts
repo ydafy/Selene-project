@@ -133,9 +133,9 @@ async function escalate(
 }
 
 /**
- * Pins a known timestamp as owner, so the oldest-first order is deterministic. Both copies get it:
- * the operation column and its record (#648, P19). The escalation record's guard refuses moving
- * escalated_at, so it is off for this backdating only.
+ * Pins a known timestamp as owner, so the oldest-first order is deterministic. A refund time goes on
+ * its record only, the one copy the writers fill since #648 P22c; an escalation time on both copies
+ * (P19). The escalation record's guard refuses moving escalated_at, so it is off for this backdating only.
  */
 async function setSince(
   tx: Tx,
@@ -145,7 +145,6 @@ async function setSince(
 ) {
   await asOwner(tx);
   if (column === 'refund_status_updated_at') {
-    await tx`UPDATE public.shipment_cancellation_operations SET refund_status_updated_at = ${iso}::timestamptz WHERE shipment_id = ${shipmentId(n)}`;
     await tx`UPDATE public.refunds SET status_updated_at = ${iso}::timestamptz WHERE cancellation_operation_id = ${shipmentId(n)}`;
   } else {
     await tx`UPDATE public.shipment_cancellation_operations SET recovery_escalated_at = ${iso}::timestamptz WHERE shipment_id = ${shipmentId(n)}`;

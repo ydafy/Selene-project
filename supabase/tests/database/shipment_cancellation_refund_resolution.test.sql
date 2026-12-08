@@ -157,7 +157,8 @@ select is((pg_temp.recovery(64107)->>'recovery_escalated_at')::timestamptz, (pg_
 -- The call runs in its own statement so the reads below see anything it wrote.
 create table pg_temp.refunded_escalation as select pg_temp.escalate(64101, 'refund_not_found') as r;
 select is(
-  (select r->>'escalated' from pg_temp.refunded_escalation) || '|' || (pg_temp.op(64101)).refund_status
+  (select r->>'escalated' from pg_temp.refunded_escalation)
+  || '|' || (select r.status::text from public.refunds r where r.cancellation_operation_id = pg_temp.mu(64101))
   || '|' || (select count(*) from public.shipment_cancellation_operations o, pg_temp.refunded_before b
     where o.shipment_id = b.shipment_id and o::text = b::text)
   || '|' || (select count(*) from public.shipment_refund_escalations where shipment_id = pg_temp.mu(64101))
@@ -184,10 +185,11 @@ create function pg_temp.set_resolution(p_n integer, p_by uuid, p_reference text)
   select format('update public.shipment_cancellation_operations set refund_resolved_at = now(), refund_resolved_by = %L, refund_resolution_reference = %L where shipment_id = %L',
     p_by, p_reference, pg_temp.mu(p_n))
 $$;
-select throws_ok(pg_temp.set_resolution(64105, pg_temp.mu(64003), 'SPEI-1'), '23514', null,
-  'check: a succeeded refund cannot carry a resolution');
-select throws_ok(pg_temp.set_resolution(64104, pg_temp.mu(64003), 'SPEI-1'), '23514', null,
-  'check: an operation with no refund and no escalation cannot carry a resolution');
+-- The refund_resolution_status CHECK is gone (#648, P22c): the resolve RPC refuses these two.
+select is(pg_temp.resolve(64105, 64003, 'SPEI-1'), 'ERR:REFUND_NOT_RESOLVABLE',
+  'resolve: a succeeded refund cannot carry a resolution');
+select is(pg_temp.resolve(64104, 64003, 'SPEI-1'), 'ERR:REFUND_NOT_RESOLVABLE',
+  'resolve: an operation with no refund and no escalation cannot carry a resolution');
 select throws_ok(pg_temp.set_resolution(64106, null, 'SPEI-1'), '23514', null,
   'check: a resolution without its admin is rejected');
 select throws_ok(pg_temp.set_resolution(64106, pg_temp.mu(64003), ' SPEI-1'), '23514', null,

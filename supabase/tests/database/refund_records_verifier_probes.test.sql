@@ -1,6 +1,4 @@
--- Verifier regression probes for the write-both cancellation refund writers (P8, P9).
--- Test 6 expects REFUND_IDENTITY_MISMATCH until P22, which changes it to
--- REFUND_ID_ALREADY_LINKED.
+-- Verifier regression probes for the cancellation refund writers (P8, P9; records only since P22c).
 begin;
 select plan(7);
 \ir ../fixtures/money.psql
@@ -36,9 +34,8 @@ select is((select string_agg(coalesce(e.from_status::text, '') || '>' || e.to_st
   '>requires_action@evt_v1a#2026-11-01,requires_action>pending@evt_v1b#2026-11-02', 'each event keeps its Stripe event id and created time');
 select pg_temp.ev(95112, 're_v2', 'pending', 'evt_v2');
 select is(pg_temp.ev(95112, 're_v2', 'succeeded', 'evt_v2')->>'outcome'
-    || ':' || (select refund_status from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(95112))
     || ':' || (select status::text from public.refunds where cancellation_operation_id = pg_temp.mu(95112)),
-  'unchanged:pending:pending', 'a repeated event id carrying a forward status changes neither copy');
+  'unchanged:pending', 'a repeated event id carrying a forward status changes nothing');
 select pg_temp.ev(95113, 're_v3', 'pending', 'evt_v3a');
 select pg_temp.ev(95113, 're_v3', 'failed', 'evt_v3b');
 select public.fn_resolve_shipment_cancellation_refund(pg_temp.mu(95113), pg_temp.mu(95003), 'SPEI-V3');
@@ -51,7 +48,7 @@ select throws_ok($$select pg_temp.ev(95115, 're_v5', 'pending', '   ')$$, 'P0001
 select pg_temp.money_dispute(95501, 95116, 'open');
 select internal.fn_append_refund_event('re_v6', 'pi_test_95216', 11000, 'dispute', 'pending', 'probe',
   pg_temp.mu(95116), null, pg_temp.mu(95501));
-select throws_ok($$select pg_temp.ev(95117, 're_v6', 'pending', null)$$, 'P0001', 'REFUND_IDENTITY_MISMATCH',
+select throws_ok($$select pg_temp.ev(95117, 're_v6', 'pending', null)$$, 'P0001', 'REFUND_ID_ALREADY_LINKED',
   'a cancellation never takes a dispute refund''s Stripe id');
 select is((select count(*) from public.refunds where cancellation_operation_id = pg_temp.mu(95117)), 0::bigint, 'and records nothing');
 select * from finish();

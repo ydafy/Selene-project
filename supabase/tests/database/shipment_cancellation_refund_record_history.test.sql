@@ -1,7 +1,7 @@
--- Cancellation refund history (#648, P8): fn_record_shipment_cancellation_refund keeps
--- writing the refund columns of shipment_cancellation_operations and also records the
--- Stripe refund in public.refunds and internal.refund_events through
+-- Cancellation refund history (#648, P8, P22c): fn_record_shipment_cancellation_refund records
+-- the Stripe refund in public.refunds and internal.refund_events through
 -- internal.fn_append_refund_event, with the webhook event id and time when one reported it.
+-- Since P22c it no longer writes the refund columns of shipment_cancellation_operations.
 -- A repeated call or a repeated event id appends nothing, and an operation resolved by
 -- hand takes no new refund (docs/specs/money-core.md, "Refund status machine").
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
@@ -41,11 +41,15 @@ returns jsonb language sql as $$
     p_amount, p_status, p_reason, p_event, p_created)
 $$;
 
--- The operation's refund columns: refund_id|refund_status|failure reason|status time set.
+-- The operation's newest refund record: stripe id|status|failure reason|status time set.
+create function pg_temp.newest(p_n integer) returns public.refunds language sql as $$
+  select * from public.refunds r where r.cancellation_operation_id = pg_temp.mu(p_n)
+  order by r.recorded_seq desc limit 1
+$$;
 create function pg_temp.old(p_n integer) returns text language sql as $$
-  select coalesce(o.refund_id, '-') || '|' || coalesce(o.refund_status, '-') || '|'
-    || coalesce(o.refund_failure_reason, '-') || '|' || (o.refund_status_updated_at is not null)
-  from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_n)
+  select coalesce(r.stripe_refund_id, '-') || '|' || coalesce(r.status::text, '-') || '|'
+    || coalesce(r.failure_reason, '-') || '|' || (r.status_updated_at is not null)
+  from pg_temp.newest(p_n) r
 $$;
 
 -- The operation's refunds rows: stripe id|intent|amount|purpose|shipment|operation|no dispute|status|reason.
@@ -69,8 +73,7 @@ $$;
 
 -- Everything a call can change on shipment p_n, to prove a call changed nothing.
 create function pg_temp.state(p_n integer) returns text language sql as $$
-  select pg_temp.old(p_n) || ' ' || coalesce((select o.refund_status_updated_at::text
-      from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_n)), '-')
+  select pg_temp.old(p_n) || ' ' || coalesce((pg_temp.newest(p_n)).status_updated_at::text, '-')
     || ' ' || pg_temp.refunds_of(p_n) || ' ' || pg_temp.events_of(p_n)
     || ' ' || (select s.status::text from public.shipments s where s.id = pg_temp.mu(p_n))
 $$;
@@ -98,11 +101,11 @@ select is(
   '{"refund_id": "re_65102", "refund_status": "pending", "refund_failure_reason": null, "changed": true}'::jsonb,
   'record: a call with the six earlier arguments still records the refund');
 
--- 2. First report and a transition write both copies -------------------------------
+-- 2. First report and a transition ----------------------------------------------------
 select is(pg_temp.rec(65101, 're_65101', 'pending'),
   '{"refund_id": "re_65101", "refund_status": "pending", "refund_failure_reason": null, "changed": true}'::jsonb,
   'record: a first report returns the recorded refund');
-select is(pg_temp.old(65101), 're_65101|pending|-|true', 'record: the operation keeps its refund columns');
+select is(pg_temp.old(65101), 're_65101|pending|-|true', 'record: the operation''s newest refund is the reported one');
 select is(pg_temp.refunds_of(65101), 're_65101|pi_test_65201|11000|cancellation|true|true|true|pending|-',
   'record: the first report inserts one cancellation refund with the frozen intent and amount');
 select is(pg_temp.events_of(65101), '>pending:-:fn_record_shipment_cancellation_refund:-:-',
@@ -111,7 +114,7 @@ select is(pg_temp.events_of(65101), '>pending:-:fn_record_shipment_cancellation_
 select is(pg_temp.rec(65101, 're_65101', 'failed', '  card_declined ', 'evt_65101_1', '2026-11-02 09:00:00+00'),
   '{"refund_id": "re_65101", "refund_status": "failed", "refund_failure_reason": "card_declined", "changed": true}'::jsonb,
   'record: an allowed transition returns the new status and trimmed reason');
-select is(pg_temp.old(65101), 're_65101|failed|card_declined|true', 'record: the operation columns follow the transition');
+select is(pg_temp.old(65101), 're_65101|failed|card_declined|true', 'record: the newest refund follows the transition');
 select is(pg_temp.refunds_of(65101), 're_65101|pi_test_65201|11000|cancellation|true|true|true|failed|card_declined',
   'record: the transition updates the refund row, still one row');
 select is(pg_temp.events_of(65101),
@@ -129,7 +132,7 @@ select is(pg_temp.rec(65101, 're_65101', 'failed', 'card_declined', 'evt_65101_1
   'false', 'record: a redelivered terminal event returns changed false');
 select is((select string_agg(pg_temp.state(n), ' / ' order by n) from pg_temp.before),
   (select string_agg(v, ' / ' order by n) from pg_temp.before),
-  'record: the replays changed neither copy and appended no event');
+  'record: the replays changed no refund and appended no event');
 
 select pg_temp.rec(65103, 're_65103', 'pending', null, 'evt_65103_1');
 select is(pg_temp.rec(65103, 're_65103', 'succeeded', null, 'evt_65103_1'),
@@ -138,7 +141,7 @@ select is(pg_temp.rec(65103, 're_65103', 'succeeded', null, 'evt_65103_1'),
 select is(pg_temp.old(65103) || ' ' || pg_temp.refunds_of(65103) || ' ' || pg_temp.events_of(65103),
   're_65103|pending|-|true re_65103|pi_test_65203|11000|cancellation|true|true|true|pending|- '
     || '>pending:-:fn_record_shipment_cancellation_refund:evt_65103_1:-',
-  'record: the redelivered event id left the operation columns, the refund and its one event unchanged');
+  'record: the redelivered event id left the refund and its one event unchanged');
 
 -- 4. Rejected calls change nothing -------------------------------------------------
 create table pg_temp.totals_before as select pg_temp.totals() as v;
@@ -150,7 +153,7 @@ select throws_ok($$select pg_temp.rec(65104, 're_65104', 'pending', null, 'evt_6
   'REFUND_AMOUNT_MISMATCH', 'record: an amount off the frozen request is still REFUND_AMOUNT_MISMATCH');
 select is(pg_temp.old(65104) || ' ' || pg_temp.refunds_of(65104) || ' ' || pg_temp.totals(),
   '-|-|-|false - ' || (select v from pg_temp.totals_before),
-  'record: the rejected calls left no operation refund, no refund row and no event');
+  'record: the rejected calls left no refund row and no event');
 
 -- 5. A resolved operation takes no new refund --------------------------------------
 select public.fn_escalate_shipment_cancellation(pg_temp.mu(65105), 'refund_not_found');

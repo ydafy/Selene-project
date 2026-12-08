@@ -15,8 +15,8 @@ CREATE OR REPLACE FUNCTION public.fn_record_shipment_cancellation_refund (
   AS $function$
 DECLARE
   v_operation public.shipment_cancellation_operations%ROWTYPE;
+  v_refund public.refunds%ROWTYPE;
   v_appended RECORD;
-  v_changed BOOLEAN;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
   IF p_refund_id IS NULL OR btrim(p_refund_id) = '' THEN RAISE EXCEPTION 'INVALID_REFUND_ID'; END IF;
@@ -39,62 +39,57 @@ BEGIN
   IF p_amount_cents IS DISTINCT FROM (v_operation.refund_request->>'amount')::BIGINT THEN
     RAISE EXCEPTION 'REFUND_AMOUNT_MISMATCH';
   END IF;
-  IF v_operation.refund_id IS NOT NULL AND v_operation.refund_id <> p_refund_id THEN
+
+  -- One Stripe refund per operation: the frozen request and its idempotency key never change.
+  -- The operation's refund is its newest record (highest recorded_seq), read under the operation lock.
+  SELECT * INTO v_refund FROM public.refunds
+    WHERE cancellation_operation_id = p_shipment_id
+    ORDER BY recorded_seq DESC LIMIT 1;
+  IF v_refund.id IS NOT NULL AND v_refund.stripe_refund_id <> p_refund_id THEN
     RAISE EXCEPTION 'REFUND_ID_MISMATCH';
   END IF;
-  IF v_operation.refund_id IS NULL AND EXISTS (
-    SELECT 1 FROM public.shipment_cancellation_operations WHERE refund_id = p_refund_id
+  IF v_refund.id IS NULL AND EXISTS (
+    SELECT 1 FROM public.refunds WHERE stripe_refund_id = p_refund_id
   ) THEN
     RAISE EXCEPTION 'REFUND_ID_ALREADY_LINKED';
   END IF;
 
-  -- Stripe's refund lifecycle; failed and canceled are terminal. A resolved operation
-  -- was settled by hand and takes no report, as fn_apply_shipment_cancellation_refund_event
-  -- answers after_resolution (docs/specs/money-core.md, "Refund status machine").
-  v_changed := v_operation.refund_resolved_at IS NULL AND (
-    v_operation.refund_status IS NULL
-    OR (v_operation.refund_status = 'requires_action' AND p_status IN ('pending', 'succeeded', 'failed', 'canceled'))
-    OR (v_operation.refund_status = 'pending' AND p_status IN ('succeeded', 'failed', 'canceled'))
-    OR (v_operation.refund_status = 'succeeded' AND p_status = 'failed'));
-
-  IF v_changed THEN
-    -- The refund history; a redelivered Stripe event appends nothing and changes nothing.
-    SELECT * INTO v_appended FROM internal.fn_append_refund_event(
-      p_stripe_refund_id => p_refund_id,
-      p_stripe_payment_intent_id => p_payment_intent_id,
-      p_amount_cents => p_amount_cents,
-      p_purpose => CASE WHEN v_operation.source = 'admin_overdue_payout'
-        THEN 'overdue_payout' ELSE 'cancellation' END::public.refund_purpose,
-      p_status => p_status::public.refund_status,
-      p_recorded_by => 'fn_record_shipment_cancellation_refund',
-      p_shipment_id => p_shipment_id,
-      p_cancellation_operation_id => p_shipment_id,
-      p_failure_reason => p_failure_reason,
-      p_stripe_event_id => p_stripe_event_id,
-      p_stripe_created => p_stripe_created);
-    v_changed := v_appended.changed;
+  -- A resolved operation was settled by hand and takes no report, as
+  -- fn_apply_shipment_cancellation_refund_event answers after_resolution: it returns the stored
+  -- refund, or none when it was resolved without one (docs/specs/money-core.md, "Refund status machine").
+  IF EXISTS (SELECT 1 FROM public.shipment_refund_resolutions WHERE shipment_id = p_shipment_id) THEN
+    RETURN jsonb_build_object('refund_id', v_refund.stripe_refund_id,
+      'refund_status', v_refund.status::text,
+      'refund_failure_reason', v_refund.failure_reason,
+      'changed', FALSE);
   END IF;
 
-  IF v_changed THEN
-    UPDATE public.shipment_cancellation_operations
-      SET refund_id = p_refund_id,
-          refund_status = p_status,
-          refund_failure_reason = CASE WHEN p_status = 'failed' THEN NULLIF(btrim(p_failure_reason), '') END,
-          refund_status_updated_at = clock_timestamp()
-      WHERE shipment_id = p_shipment_id
-      RETURNING * INTO v_operation;
-  END IF;
+  -- Stripe's refund lifecycle is decided by the append; a repeated status, a backward report or a
+  -- redelivered event appends nothing, and an event id of another refund is REFUND_EVENT_MISMATCH.
+  SELECT * INTO v_appended FROM internal.fn_append_refund_event(
+    p_stripe_refund_id => p_refund_id,
+    p_stripe_payment_intent_id => p_payment_intent_id,
+    p_amount_cents => p_amount_cents,
+    p_purpose => CASE WHEN v_operation.source = 'admin_overdue_payout'
+      THEN 'overdue_payout' ELSE 'cancellation' END::public.refund_purpose,
+    p_status => p_status::public.refund_status,
+    p_recorded_by => 'fn_record_shipment_cancellation_refund',
+    p_shipment_id => p_shipment_id,
+    p_cancellation_operation_id => p_shipment_id,
+    p_failure_reason => p_failure_reason,
+    p_stripe_event_id => p_stripe_event_id,
+    p_stripe_created => p_stripe_created);
 
-  RETURN jsonb_build_object('refund_id', v_operation.refund_id,
-    'refund_status', v_operation.refund_status,
-    'refund_failure_reason', v_operation.refund_failure_reason,
-    'changed', v_changed);
+  RETURN jsonb_build_object('refund_id', p_refund_id,
+    'refund_status', v_appended.status::text,
+    'refund_failure_reason', v_appended.failure_reason,
+    'changed', v_appended.changed);
 END;
 $function$;
 
 GRANT EXECUTE ON FUNCTION "public"."fn_record_shipment_cancellation_refund"(uuid, text, text, bigint, text, text, text, timestamp with time zone) TO "service_role";
 
-COMMENT ON FUNCTION "public"."fn_record_shipment_cancellation_refund"(uuid, text, text, bigint, text, text, text, timestamp with time zone) IS 'Service-only (SECURITY DEFINER): records the Stripe refund of a started shipment cancellation, after checking its payment intent and amount against the frozen request, in the operation''s refund columns and in public.refunds through internal.fn_append_refund_event. One refund per operation (REFUND_ID_MISMATCH). A resolved operation, a repeated status and a repeated Stripe event record nothing (changed false). p_stripe_event_id and p_stripe_created name the webhook event that reported the status, when one did.';
+COMMENT ON FUNCTION "public"."fn_record_shipment_cancellation_refund"(uuid, text, text, bigint, text, text, text, timestamp with time zone) IS 'Service-only (SECURITY DEFINER): records the Stripe refund of a started shipment cancellation in public.refunds and internal.refund_events through internal.fn_append_refund_event, after checking its payment intent and amount against the frozen request. One refund per operation, its newest record (REFUND_ID_MISMATCH); a refund recorded elsewhere is REFUND_ID_ALREADY_LINKED. An operation resolved in shipment_refund_resolutions, a repeated status and a repeated Stripe event record nothing (changed false); an event id of another refund is REFUND_EVENT_MISMATCH. p_stripe_event_id and p_stripe_created name the webhook event that reported the status, when one did.';
 
 REVOKE ALL ON FUNCTION "public"."fn_record_shipment_cancellation_refund"(uuid, text, text, bigint, text, text, text, timestamp with time zone) FROM "postgres";
 
