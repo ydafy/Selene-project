@@ -76,7 +76,7 @@ const ReportRows = ({ rows }: { rows: UserReport[] }) => (
     ))}
     {rows.length === 0 && (
       <div className="py-12 text-center">
-        <p className="text-sm text-blue-light italic">
+        <p className="text-sm text-blue-text italic">
           Este usuario no tiene denuncias.
         </p>
       </div>

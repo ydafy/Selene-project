@@ -7,6 +7,11 @@
  * 2. PostgREST: the pattern is wrapped in double quotes, so the reserved
  *    characters `,` `.` `:` `(` `)` stay part of the value, and `"` and `\`
  *    inside it get a backslash.
+ *
+ * A `*` stays a wildcard: PostgREST turns every `*` in a like/ilike value
+ * into `%` before Postgres sees it, so no escape can make it literal (an
+ * escaped `\*` would become `\%` and match a literal percent sign instead).
+ * It only widens a match, which is acceptable for an admin search.
  */
 export function ilikeAnyFilter(
   columns: readonly string[],
