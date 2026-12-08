@@ -2,8 +2,7 @@
 -- operation's refund from public.refunds (#648, P22a), not from the refund_* columns of
 -- shipment_cancellation_operations, which P22d dropped (docs/specs/money-core.md, "Refund and
 -- cancellation records"), and with them the case of a refund only there (78405). The
--- escalation and resolution columns stay both written and read until P23. No time is compared
--- across copies (#847).
+-- escalation and resolution live only in their records (P23).
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
 select plan(12);
@@ -35,11 +34,8 @@ returns void language sql as $$
   values (p_ref, 'pi_test_' || (p_buyer + 100), 11000, 'cancellation', pg_temp.mu(p_buyer + 200),
     pg_temp.mu(p_buyer + 200), p_status, case when p_status = 'failed' then 'card_lost' end, now())
 $$;
--- An escalation in both copies, as fn_escalate_shipment_cancellation writes it.
+-- An escalation record, as fn_escalate_shipment_cancellation writes it.
 create function pg_temp.escalated(p_buyer integer) returns void language sql as $$
-  update public.shipment_cancellation_operations
-    set recovery_escalated_at = now(), recovery_escalation_reason = 'refund_not_found'
-  where shipment_id = pg_temp.mu(p_buyer + 200);
   insert into public.shipment_refund_escalations (shipment_id, reason)
   values (pg_temp.mu(p_buyer + 200), 'refund_not_found');
 $$;
@@ -50,9 +46,9 @@ create function pg_temp.resolve(p_buyer integer) returns jsonb language sql as $
   select public.fn_resolve_shipment_cancellation_refund(pg_temp.mu(p_buyer + 200), pg_temp.mu(78499),
     'spei-' || p_buyer)
 $$;
--- What a resolve may write: old resolution|resolution row|audit row|shipment status.
+-- What a resolve may write: resolution reference|resolution rows|audit rows|shipment status.
 create function pg_temp.written(p_buyer integer) returns text language sql as $$
-  select coalesce(o.refund_resolution_reference, '-')
+  select coalesce((select r.reference from public.shipment_refund_resolutions r where r.shipment_id = o.shipment_id), '-')
     || '|' || (select count(*) from public.shipment_refund_resolutions r where r.shipment_id = o.shipment_id)
     || '|' || (select count(*) from public.admin_audit_logs a
       where a.target_id = o.shipment_id and a.action_type = 'SHIPMENT_REFUND_RESOLVED')
@@ -90,18 +86,14 @@ select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 -- Escalation: "no refund recorded" means no public.refunds row of the operation.
 select is(pg_temp.escalate(78401) ->> 'escalated', 'true',
   'escalate: an operation without a refund record escalates');
-select is((select e.reason from public.shipment_refund_escalations e where e.shipment_id = pg_temp.mu(78601))
-  || '|' || (select o.recovery_escalation_reason from public.shipment_cancellation_operations o
-    where o.shipment_id = pg_temp.mu(78601)),
-  'refund_not_found|refund_not_found',
-  'escalate: both escalation copies are written');
+select is((select e.reason from public.shipment_refund_escalations e where e.shipment_id = pg_temp.mu(78601)),
+  'refund_not_found',
+  'escalate: the escalation record is written');
 select is(pg_temp.escalate(78402) ->> 'escalated', 'false',
   'escalate: an operation with a public.refunds row does not escalate');
-select is((select count(*) from public.shipment_refund_escalations e where e.shipment_id = pg_temp.mu(78602))::text
-  || '|' || coalesce((select o.recovery_escalation_reason from public.shipment_cancellation_operations o
-    where o.shipment_id = pg_temp.mu(78602)), '-'),
-  '0|-',
-  'escalate: an operation with a refund record gets no escalation in either copy');
+select is((select count(*) from public.shipment_refund_escalations e where e.shipment_id = pg_temp.mu(78602))::text,
+  '0',
+  'escalate: an operation with a refund record gets no escalation record');
 
 -- Resolution: the refund guard, the audit fields and the resolution's refund come from public.refunds.
 select is(pg_temp.resolve(78403) ->> 'resolved', 'true',
@@ -109,7 +101,7 @@ select is(pg_temp.resolve(78403) ->> 'resolved', 'true',
 select is(pg_temp.resolved_refund(78403), 're_78403|failed|re_78403',
   'resolve: the audit row and the resolution name the recorded refund and its status');
 select is(pg_temp.written(78403), 'spei-78403|1|1|cancelled',
-  'resolve: both resolution copies, one audit row, and the paid shipment is cancelled');
+  'resolve: the resolution record, one audit row, and the paid shipment is cancelled');
 
 select throws_ok($$ select pg_temp.resolve(78404) $$, 'P0001', 'REFUND_NOT_RESOLVABLE',
   'resolve: a recorded succeeded refund is not resolvable');

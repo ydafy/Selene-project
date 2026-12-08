@@ -5,7 +5,7 @@
 -- with an audited reference and completes the cancellation when the shipment is open.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(55);
+select plan(50);
 \ir ../fixtures/money.psql
 
 -- Users: 64001 seller, 64002 buyer, 64003 admin, 64004 suspended admin, 64005 a
@@ -66,6 +66,10 @@ create function pg_temp.op(p_n integer) returns public.shipment_cancellation_ope
 $$;
 create function pg_temp.audits(p_n integer) returns bigint language sql as $$
   select count(*) from public.admin_audit_logs where target_id = pg_temp.mu(p_n)
+$$;
+-- 'true' when shipment p_n has no resolution record.
+create function pg_temp.unresolved(p_n integer) returns text language sql as $$
+  select (not exists (select 1 from public.shipment_refund_resolutions where shipment_id = pg_temp.mu(p_n)))::text
 $$;
 
 -- 1. Grants and security mode ------------------------------------------------------
@@ -144,15 +148,17 @@ select throws_ok($$select pg_temp.escalate(64101, 'refund_lost')$$, 'P0001', 'IN
 select throws_ok($$select pg_temp.escalate(64101, null)$$, 'P0001', 'INVALID_ESCALATION_REASON',
   'escalate: a NULL reason is INVALID_ESCALATION_REASON');
 select is(pg_temp.escalate(64107, 'refund_not_found'), '{"escalated": true}'::jsonb, 'escalate: the first call escalates');
-select is((pg_temp.op(64107)).recovery_escalation_reason || ':' || ((pg_temp.op(64107)).recovery_escalated_at is not null),
+select is((select e.reason || ':' || (e.escalated_at is not null) from public.shipment_refund_escalations e
+    where e.shipment_id = pg_temp.mu(64107)),
   'refund_not_found:true', 'escalate: it records the reason and the time');
-create table pg_temp.escalated_before as select * from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(64107);
+create table pg_temp.escalated_before as select * from public.shipment_refund_escalations where shipment_id = pg_temp.mu(64107);
 select is(pg_temp.escalate(64107, 'refund_ambiguous'), '{"escalated": false}'::jsonb, 'escalate: a second call reports escalated false');
 select is(
-  (select count(*) from public.shipment_cancellation_operations o, pg_temp.escalated_before b
-   where o.shipment_id = b.shipment_id and o::text = b::text),
+  (select count(*) from public.shipment_refund_escalations e, pg_temp.escalated_before b
+   where e.shipment_id = b.shipment_id and e::text = b::text),
   1::bigint, 'escalate: a second call keeps the first reason and time');
-select is((pg_temp.recovery(64107)->>'recovery_escalated_at')::timestamptz, (pg_temp.op(64107)).recovery_escalated_at,
+select is((pg_temp.recovery(64107)->>'recovery_escalated_at')::timestamptz,
+  (select e.escalated_at from public.shipment_refund_escalations e where e.shipment_id = pg_temp.mu(64107)),
   'recovery read: it returns the escalation time');
 -- The call runs in its own statement so the reads below see anything it wrote.
 create table pg_temp.refunded_escalation as select pg_temp.escalate(64101, 'refund_not_found') as r;
@@ -165,15 +171,8 @@ select is(
   || '|' || (select count(*) from public.shipment_cancellation_operations o, pg_temp.sibling_before b
     where o.shipment_id = b.shipment_id and o::text = b::text),
   'false|pending|1|0|1', 'escalate: an operation with a recorded refund is not escalated, and its refund and the sibling operation stay untouched');
-select throws_ok(
-  format('update public.shipment_cancellation_operations set recovery_escalated_at = now() where shipment_id = %L', pg_temp.mu(64104)),
-  '23514', null, 'check: an escalation time without a reason is rejected');
-select throws_ok(
-  format('update public.shipment_cancellation_operations set recovery_escalated_at = now(), recovery_escalation_reason = %L where shipment_id = %L',
-    'refund_lost', pg_temp.mu(64104)),
-  '23514', null, 'check: an unknown escalation reason is rejected');
 
--- 4. Resolution CHECKs ------------------------------------------------------------
+-- 4. Resolutions the RPC refuses -------------------------------------------------------
 -- 64105 succeeded refund on an open shipment, 64106 failed refund.
 select pg_temp.money_shipment(64155, 64105, 64001, 64002, 'paid');
 select pg_temp.money_shipment(64156, 64106, 64001, 64002, 'paid');
@@ -181,31 +180,18 @@ select pg_temp.start_cancel(64105);
 select pg_temp.start_cancel(64106);
 select public.fn_record_shipment_cancellation_refund(pg_temp.mu(64105), 're_64105', 'pi_test_64155', 11000, 'succeeded');
 select pg_temp.apply(64106, 'failed');
-create function pg_temp.set_resolution(p_n integer, p_by uuid, p_reference text) returns text language sql as $$
-  select format('update public.shipment_cancellation_operations set refund_resolved_at = now(), refund_resolved_by = %L, refund_resolution_reference = %L where shipment_id = %L',
-    p_by, p_reference, pg_temp.mu(p_n))
-$$;
 -- The refund_resolution_status CHECK is gone (#648, P22c): the resolve RPC refuses these two.
 select is(pg_temp.resolve(64105, 64003, 'SPEI-1'), 'ERR:REFUND_NOT_RESOLVABLE',
   'resolve: a succeeded refund cannot carry a resolution');
 select is(pg_temp.resolve(64104, 64003, 'SPEI-1'), 'ERR:REFUND_NOT_RESOLVABLE',
   'resolve: an operation with no refund and no escalation cannot carry a resolution');
-select throws_ok(pg_temp.set_resolution(64106, null, 'SPEI-1'), '23514', null,
-  'check: a resolution without its admin is rejected');
-select throws_ok(pg_temp.set_resolution(64106, pg_temp.mu(64003), ' SPEI-1'), '23514', null,
-  'check: an untrimmed reference is rejected');
-select throws_ok(pg_temp.set_resolution(64106, pg_temp.mu(64003), repeat('x', 201)), '23514', null,
-  'check: a reference over 200 characters is rejected');
 
 -- 5. fn_cancel_shipment accepts a resolved refund ------------------------------------
 -- 64315: a failed refund resolved while the shipment is still open.
 select pg_temp.money_shipment(64415, 64315, 64001, 64002, 'paid');
 select pg_temp.start_cancel(64315);
 select pg_temp.apply(64315, 'failed');
-update public.shipment_cancellation_operations
-  set refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(64003), refund_resolution_reference = 'SPEI-9'
-  where shipment_id = pg_temp.mu(64315);
--- The resolution record, as fn_resolve_shipment_cancellation_refund writes it with the columns (#648 P15).
+-- The resolution record, as fn_resolve_shipment_cancellation_refund writes it (#648 P15, P23).
 insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
 select pg_temp.mu(64315), r.id, 'SPEI-9', pg_temp.mu(64003)
 from public.refunds r where r.cancellation_operation_id = pg_temp.mu(64315);
@@ -262,8 +248,8 @@ select is(pg_temp.resolve(64311, 64003), 'ERR:REFUND_NOT_RESOLVABLE',
   'resolve: an escalated operation whose refund is recorded as pending is REFUND_NOT_RESOLVABLE');
 select is(
   (select count(*) from public.admin_audit_logs where target_id in (select pg_temp.mu(n) from generate_series(64304, 64311) n))
-  + (select count(*) from public.shipment_cancellation_operations
-     where shipment_id in (select pg_temp.mu(n) from generate_series(64304, 64311) n) and refund_resolved_at is not null)
+  + (select count(*) from public.shipment_refund_resolutions
+     where shipment_id in (select pg_temp.mu(n) from generate_series(64304, 64311) n))
   + (select count(*) from public.shipments
      where id in (select pg_temp.mu(n) from generate_series(64304, 64311) n) and status <> 'paid'),
   0::bigint, 'resolve: refusals write no audit row, no resolution and cancel nothing');
@@ -272,9 +258,9 @@ select is(pg_temp.resolve(64301, 64003, '  SPEI-123 ')::jsonb,
   '{"resolved": true, "shipment_cancelled": true, "amount_owed_cents": 11000, "reference": "SPEI-123"}'::jsonb,
   'resolve: a refund that failed before success is resolved with the trimmed reference and the cancellation completes');
 select is(
-  ((pg_temp.op(64301)).refund_resolved_by = pg_temp.mu(64003))::text || ':' || (pg_temp.op(64301)).refund_resolution_reference
-  || ':' || ((pg_temp.op(64301)).refund_resolved_at is not null),
-  'true:SPEI-123:true', 'resolve: the operation records the admin, the reference and the time');
+  (select (x.resolved_by = pg_temp.mu(64003))::text || ':' || x.reference || ':' || (x.resolved_at is not null)
+   from public.shipment_refund_resolutions x where x.shipment_id = pg_temp.mu(64301)),
+  'true:SPEI-123:true', 'resolve: the resolution records the admin, the reference and the time');
 select is(
   (select s.status::text || ':' || p.status::text from public.shipments s join public.products p on p.id = s.id where s.id = pg_temp.mu(64301))
   || ':' || (select count(*) from public.notifications where event_kind = 'shipment.cancelled' and event_payload->>'shipment_id' = pg_temp.mu(64301)::text)
@@ -286,13 +272,13 @@ select is(
     || jsonb_build_object('refund_id', 're_64301', 'refund_status', 'failed', 'amount_owed_cents', 11000,
       'reference', 'SPEI-123', 'shipment_status_before', 'paid')::text,
   'resolve: one audit row records the admin, the refund, the amount owed, the reference and the prior status');
-create table pg_temp.resolved_before as select * from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(64301);
+create table pg_temp.resolved_before as select * from public.shipment_refund_resolutions where shipment_id = pg_temp.mu(64301);
 select is(pg_temp.resolve(64301, 64005, 'OTHER')::jsonb,
   '{"resolved": false, "shipment_cancelled": false, "amount_owed_cents": 11000, "reference": "SPEI-123"}'::jsonb,
   'resolve: a second resolution reports resolved false with the first reference');
 select is(
-  pg_temp.audits(64301) || ':' || (select count(*) from public.shipment_cancellation_operations o, pg_temp.resolved_before b
-    where o.shipment_id = b.shipment_id and o::text = b::text),
+  pg_temp.audits(64301) || ':' || (select count(*) from public.shipment_refund_resolutions x, pg_temp.resolved_before b
+    where x.shipment_id = b.shipment_id and x::text = b::text),
   '1:1', 'resolve: a second resolution writes no audit row and keeps the first admin and reference');
 
 select is(pg_temp.resolve(64302, 64003)::jsonb,
@@ -319,12 +305,12 @@ select is(
   || (select (details->>'refund_status') || ':' || (details->>'escalation_reason') from public.admin_audit_logs where target_id = pg_temp.mu(64312)),
   'true:failed:refund_ambiguous', 'resolve: an escalated operation whose refund later failed resolves through the failed path and audits both');
 select is(
-  (select string_agg(recovery_escalation_reason || ':' || (recovery_escalated_at is not null), ',' order by shipment_id)
-   from public.shipment_cancellation_operations where shipment_id in (pg_temp.mu(64310), pg_temp.mu(64312))),
+  (select string_agg(reason || ':' || (escalated_at is not null), ',' order by shipment_id)
+   from public.shipment_refund_escalations where shipment_id in (pg_temp.mu(64310), pg_temp.mu(64312))),
   'refund_not_found:true,refund_ambiguous:true', 'resolve: the escalation markers stay as history');
 select is(pg_temp.resolve(64313, 64003), 'ERR:SHIPMENT_STATUS_UNEXPECTED: shipped',
   'resolve: a shipment that moved on is SHIPMENT_STATUS_UNEXPECTED');
-select is(pg_temp.audits(64313) || ':' || ((pg_temp.op(64313)).refund_resolved_at is null),
+select is(pg_temp.audits(64313) || ':' || pg_temp.unresolved(64313),
   '0:true', 'resolve: SHIPMENT_STATUS_UNEXPECTED writes no audit row and no resolution');
 
 create function pg_temp.fail_cancel() returns trigger language plpgsql as $$
@@ -338,7 +324,7 @@ select is(pg_temp.resolve(64314, 64003), 'ERR:CANCELLATION_COMPLETE_FAILED: INTE
   'resolve: a failed completion raises CANCELLATION_COMPLETE_FAILED');
 drop trigger t3_fail_cancel on public.shipments;
 select is(
-  pg_temp.audits(64314) || ':' || ((pg_temp.op(64314)).refund_resolved_at is null) || ':'
+  pg_temp.audits(64314) || ':' || pg_temp.unresolved(64314) || ':'
   || (select status::text from public.shipments where id = pg_temp.mu(64314)) || ':'
   || (select count(*) from internal.ops_failures where source = 'fn_cancel_shipment'
       and context->>'shipment_id' = pg_temp.mu(64314)::text),

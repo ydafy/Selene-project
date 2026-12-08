@@ -133,21 +133,20 @@ async function escalate(
 }
 
 /**
- * Pins a known timestamp as owner, so the oldest-first order is deterministic. A refund time goes on
- * its record only, the one copy the writers fill since #648 P22c; an escalation time on both copies
- * (P19). The escalation record's guard refuses moving escalated_at, so it is off for this backdating only.
+ * Pins a known timestamp as owner, so the oldest-first order is deterministic. Each time goes on its
+ * record, the only copy the writers fill (#648 P22c, P23). The escalation record's guard refuses
+ * moving escalated_at, so it is off for this backdating only.
  */
 async function setSince(
   tx: Tx,
   n: number,
-  column: 'refund_status_updated_at' | 'recovery_escalated_at',
+  column: 'refund_status_updated_at' | 'escalated_at',
   iso: string,
 ) {
   await asOwner(tx);
   if (column === 'refund_status_updated_at') {
     await tx`UPDATE public.refunds SET status_updated_at = ${iso}::timestamptz WHERE cancellation_operation_id = ${shipmentId(n)}`;
   } else {
-    await tx`UPDATE public.shipment_cancellation_operations SET recovery_escalated_at = ${iso}::timestamptz WHERE shipment_id = ${shipmentId(n)}`;
     await tx`ALTER TABLE public.shipment_refund_escalations DISABLE TRIGGER trg_shipment_refund_escalations_written_once`;
     await tx`UPDATE public.shipment_refund_escalations SET escalated_at = ${iso}::timestamptz WHERE shipment_id = ${shipmentId(n)}`;
     await tx`ALTER TABLE public.shipment_refund_escalations ENABLE TRIGGER trg_shipment_refund_escalations_written_once`;
@@ -214,8 +213,8 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       await seedScenario(tx);
       await setSince(tx, 1, 'refund_status_updated_at', '2026-10-20T10:00:00Z');
       await setSince(tx, 2, 'refund_status_updated_at', '2026-10-18T10:00:00Z');
-      await setSince(tx, 3, 'recovery_escalated_at', '2026-10-19T10:00:00Z');
-      await setSince(tx, 4, 'recovery_escalated_at', '2026-10-21T10:00:00Z');
+      await setSince(tx, 3, 'escalated_at', '2026-10-19T10:00:00Z');
+      await setSince(tx, 4, 'escalated_at', '2026-10-21T10:00:00Z');
 
       const rows = await list(tx);
       assert.deepEqual(
@@ -286,7 +285,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       await escalate(tx, 1, 'refund_not_found');
       await apply(tx, 1, 're_1', 'failed', 'expired_or_canceled_card');
       for (const n of [3, 2])
-        await setSince(tx, n, 'recovery_escalated_at', '2026-10-20T10:00:00Z');
+        await setSince(tx, n, 'escalated_at', '2026-10-20T10:00:00Z');
       await setSince(tx, 1, 'refund_status_updated_at', '2026-10-20T10:00:00Z');
       assert.deepEqual(
         (await list(tx)).map((row) => [row.shipment_id, row.kind]),
