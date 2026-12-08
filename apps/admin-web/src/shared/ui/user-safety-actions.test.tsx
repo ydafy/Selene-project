@@ -17,13 +17,23 @@ if (process.env.USER_SAFETY_ACTIONS_CHILD !== '1') {
   });
 } else {
   const calls: [string, Record<string, unknown>][] = [];
+  let rpcError: { message: string } | null = null;
   mock.module('../lib/supabase', () => ({
     supabase: {
       rpc: async (name: string, args: Record<string, unknown>) => {
         calls.push([name, args]);
-        return { error: null };
+        return { error: rpcError };
       },
     },
+  }));
+  const invalidated: unknown[] = [];
+  mock.module('@tanstack/react-query', () => ({
+    useQueryClient: () => ({
+      invalidateQueries: (filters: unknown) => {
+        invalidated.push(filters);
+        return Promise.resolve();
+      },
+    }),
   }));
   mock.module('../store/use-auth-store', () => ({
     useAuthStore: () => ({ user: { id: 'admin-1' } }),
@@ -46,7 +56,7 @@ if (process.env.USER_SAFETY_ACTIONS_CHILD !== '1') {
     mock.restore();
   });
 
-  function harness() {
+  function harness(status: 'active' | 'suspended' = 'active') {
     const values: unknown[] = [];
     let index = 0;
     spyOn(React, 'useState').mockImplementation(((initial: unknown) => {
@@ -66,7 +76,7 @@ if (process.env.USER_SAFETY_ACTIONS_CHILD !== '1') {
           user: {
             id: 'seller-1',
             username: 'seller',
-            status: 'active',
+            status,
             is_verified_seller: false,
           },
           onUpdate: () => undefined,
@@ -111,5 +121,52 @@ if (process.env.USER_SAFETY_ACTIONS_CHILD !== '1') {
         },
       ],
     ]);
+  });
+
+  async function changeStatus(
+    status: 'active' | 'suspended',
+    buttonTitle: string,
+  ) {
+    const render = harness(status);
+    const button = render().find((node) => node.props.title === buttonTitle)!;
+    (button.props.onClick as () => void)();
+    const modal = render().find((node) => 'onConfirm' in node.props)!;
+    await (modal.props.onConfirm as (reason: string) => Promise<void>)(
+      'motivo',
+    );
+  }
+
+  it.each([
+    ['a suspension', 'active', 'Suspender Usuario'],
+    ['a reactivation', 'suspended', 'Reactivar Usuario e Inventario'],
+    ['a ban', 'active', 'Banear Permanentemente'],
+  ] as const)(
+    'refreshes the home counts after %s',
+    async (_label, status, title) => {
+      calls.length = 0;
+      invalidated.length = 0;
+      rpcError = null;
+      await changeStatus(status, title);
+      expect(calls).toHaveLength(1);
+      expect(invalidated).toEqual([{ queryKey: ['admin-attention-counts'] }]);
+    },
+  );
+
+  it('keeps the home counts when the status change fails', async () => {
+    invalidated.length = 0;
+    rpcError = { message: 'denied' };
+    await changeStatus('active', 'Suspender Usuario');
+    expect(invalidated).toEqual([]);
+    rpcError = null;
+  });
+
+  it('keeps the home counts when only the verified badge changes', async () => {
+    invalidated.length = 0;
+    const render = harness();
+    const toggle = render().find(
+      (node) => node.props.title === 'Otorgar Sello de Verificación VIP',
+    )!;
+    await (toggle.props.onClick as () => Promise<void>)();
+    expect(invalidated).toEqual([]);
   });
 }
