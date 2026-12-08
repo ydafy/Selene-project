@@ -126,6 +126,7 @@ if (process.env.USE_USERS_CHILD !== '1') {
       const { steps } = await load(() => useUsers('', 0, 'all', sort));
       expect(named(steps, 'order')).toEqual([
         ['order', 'created_at', { ascending: false }],
+        ['order', 'id', { ascending: true }],
       ]);
     }
   });
@@ -134,6 +135,7 @@ if (process.env.USE_USERS_CHILD !== '1') {
     const { steps } = await load(() => useUsers('', 0, 'all', 'oldest'));
     expect(named(steps, 'order')).toEqual([
       ['order', 'created_at', { ascending: true }],
+      ['order', 'id', { ascending: true }],
     ]);
   });
 
@@ -141,6 +143,7 @@ if (process.env.USE_USERS_CHILD !== '1') {
     const { steps } = await load(() => useUsers('', 0, 'all', 'sales'));
     expect(named(steps, 'order')).toEqual([
       ['order', 'sold_count', { ascending: false }],
+      ['order', 'id', { ascending: true }],
     ]);
   });
 

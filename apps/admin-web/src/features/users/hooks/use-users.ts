@@ -57,6 +57,10 @@ export const useUsers = (
           break;
       }
 
+      // Unique tiebreaker: many users share a sold_count or created_at, and
+      // range pagination needs a stable order so no user repeats or goes missing.
+      query = query.order('id', { ascending: true });
+
       const { data, error, count } = await query.range(from, to);
 
       if (error) {
