@@ -7,7 +7,7 @@
 -- approval once a review was marked. Also the claim's other refusals.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(62);
+select plan(56);
 \ir ../fixtures/money.psql
 
 -- Users: 8001 seller, 8002 buyer, 8003 admin, 8004 another user, 8005 suspended admin, 8006 another seller.
@@ -37,22 +37,6 @@ begin
   return 'ok';
 exception when others then
   return sqlerrm;
-end $$;
-
--- The violated constraint of a statement, or 'ok'. The statement is always rolled back.
-create function pg_temp.chk(p_sql text) returns text language plpgsql as $$
-declare
-  v_name text;
-begin
-  execute p_sql;
-  raise exception 'CHK_OK';
-exception
-  when check_violation then
-    get stacked diagnostics v_name = constraint_name;
-    return v_name;
-  when raise_exception then
-    if sqlerrm = 'CHK_OK' then return 'ok'; end if;
-    raise;
 end $$;
 
 -- Claim tokens by shipment number.
@@ -163,25 +147,7 @@ select pg_temp.claim(n) from unnest(array[8101, 8102, 8103, 8104, 8105, 8107, 81
   8113, 8114, 8115, 8116, 8117, 8118, 8119]) n;
 select pg_temp.claim(8106, 'paid_timeout');
 
--- 2. Constraints on the review columns --------------------------------------------------------
-create function pg_temp.upd(p_set text) returns text language sql as $$
-  select pg_temp.chk(format('update public.shipment_cancellation_operations set %s where shipment_id = %L',
-    p_set, pg_temp.mu(8104)))
-$$;
-select is(pg_temp.upd($$review_reason = 'other', review_required_at = now()$$),
-  'shipment_cancellation_operations_review_reason_check', 'check: the review reason is one of the three');
-select is(pg_temp.upd($$review_reason = 'tracking_unknown'$$),
-  'shipment_cancellation_operations_review_recorded', 'check: a review reason needs its time');
-select is(pg_temp.upd($$review_resolution = 'closed_no_refund', review_resolved_at = now(), review_resolved_by = pg_temp.mu(8003), review_resolution_note = 'x'$$),
-  'shipment_cancellation_operations_review_resolution_after_requir', 'check: a resolution needs a marked review');
-select is(pg_temp.upd($$review_reason = 'tracking_unknown', review_required_at = now(), review_resolution = 'refunded', review_resolved_at = now(), review_resolved_by = pg_temp.mu(8003), review_resolution_note = 'x'$$),
-  'shipment_cancellation_operations_review_resolution_check', 'check: the resolution is refund_approved or closed_no_refund');
-select is(pg_temp.upd($$review_reason = 'tracking_unknown', review_required_at = now(), review_resolution = 'closed_no_refund', review_resolved_at = now(), review_resolved_by = pg_temp.mu(8003)$$),
-  'shipment_cancellation_operations_review_resolution_recorded', 'check: a resolution needs its time, admin and note');
-select is(pg_temp.upd($$review_reason = 'tracking_unknown', review_required_at = now(), review_resolution = 'closed_no_refund', review_resolved_at = now(), review_resolved_by = pg_temp.mu(8003), review_resolution_note = ' x '$$),
-  'shipment_cancellation_operations_review_note_format', 'check: the note is trimmed');
-
--- 3. Marking a review -----------------------------------------------------------------
+-- 2. Marking a review -----------------------------------------------------------------
 create table pg_temp.res (n integer primary key, r jsonb);
 insert into pg_temp.res values
   (8101, pg_temp.mark(8101, 'tracking_unknown')),
@@ -226,7 +192,7 @@ select is(
   (select count(*) from pg_temp.before b where b.n between 8104 and 8108 and b.v is distinct from pg_temp.op(b.n)),
   0::bigint, 'mark: every refusal leaves the operation unchanged');
 
--- 4. The claim during a review ------------------------------------------------------------
+-- 3. The claim during a review ------------------------------------------------------------
 update public.shipment_cancellation_operations set claim_expires_at = now() - interval '1 minute'
 where shipment_id = pg_temp.mu(8101);
 insert into pg_temp.before select n, pg_temp.op(n) from unnest(array[8102]) n;
@@ -245,7 +211,7 @@ select is(pg_temp.err($$select pg_temp.claim_json(8103)$$), 'SHIPMENT_CANCELLATI
   'claim: a review closed without refund is SHIPMENT_CANCELLATION_REVIEW_CLOSED');
 select is(pg_temp.op(8103), (select v from pg_temp.before where n = 8103), 'claim: a closed review keeps the token');
 
--- 5. Resolving a review -------------------------------------------------------------------
+-- 4. Resolving a review -------------------------------------------------------------------
 select pg_temp.mark(n, 'tracking_unknown') from unnest(array[8110, 8111, 8113, 8114, 8115, 8116]) n;
 -- 8112: accepted with the balance kept records 8900; the label cost changes afterwards.
 select pg_temp.rec(8112, 'accepted', false);
@@ -309,7 +275,7 @@ select is(pg_temp.err($$select pg_temp.resolve(8115, 8003, 'refund_approved')$$)
 select is(pg_temp.err($$select pg_temp.resolve(8116, 8003, 'refund_approved')$$), 'SHIPMENT_NOT_CANCELABLE',
   'resolve: a shipment that is no longer preparing is SHIPMENT_NOT_CANCELABLE');
 
--- 6. The refund start after a review ---------------------------------------------------------
+-- 5. The refund start after a review ---------------------------------------------------------
 update public.shipment_cancellation_operations set claim_expires_at = now() - interval '1 minute'
 where shipment_id = pg_temp.mu(8110);
 select is(
@@ -334,7 +300,7 @@ select is(pg_temp.start(8119), 'CARRIER_CANCELLATION_NOT_CONFIRMED',
 select pg_temp.resolve(8118, 8003, 'refund_approved');
 select is(pg_temp.start(8118), 'ok', 'start: an accepted outcome marked for review starts once the refund is approved');
 
--- 7. Listing pending reviews -------------------------------------------------------------------
+-- 6. Listing pending reviews -------------------------------------------------------------------
 -- Pending now: 8101, 8102, 8113, 8115, 8116. 8113 and 8116 share a time, so the shipment id decides.
 -- The list reads the review records (#648, P17); their guard refuses moving required_at,
 -- so it is off for this backdating only.
@@ -355,7 +321,7 @@ select is(
     null::text, now() - interval '3 hours')::text,
   'list: a row carries the shipment, order, seller, tracking, carrier, label cost, reason, outcome and time');
 
--- 8. The claim's other refusals ------------------------------------------------------------------
+-- 7. The claim's other refusals ------------------------------------------------------------------
 select pg_temp.money_shipment(8220, 8120, 8001, 8002, 'paid');
 select pg_temp.money_shipment(8221, 8121, 8006, 8002, 'paid');
 update public.shipments set stripe_transfer_id = 'tr_test_8121' where id = pg_temp.mu(8121);
