@@ -1,17 +1,18 @@
 -- fn_get_shipment_cancellation_summary, fn_get_shipment_cancellation_recovery and
 -- fn_lease_overdue_refund_replay read the refund and cancellation records (#648, P18):
 -- public.refunds, public.shipment_refund_escalations, public.shipment_refund_resolutions and
--- public.shipment_cancellation_reviews, not the recovery_escalation_*, refund_resolved_* and
--- review_* columns of shipment_cancellation_operations (docs/specs/money-core.md, "Refund and
--- cancellation records" and "Code path changes"). The fixtures with an old copy make it disagree
--- with the records, so only a function that reads the records gets every answer right. P22d
--- dropped the refund_* columns, and with them case 33 (a refund only there).
+-- public.shipment_cancellation_reviews, not the review_* columns of shipment_cancellation_operations
+-- (docs/specs/money-core.md, "Refund and cancellation records" and "Code path changes"). The
+-- fixtures with an old copy make it disagree with the records, so only a function that reads the
+-- records gets every answer right. P22d dropped the refund_* columns, and with them case 33 (a
+-- refund only there); P23 dropped the escalation and resolution columns, and with them cases 3, 5,
+-- 22, 31 and 35 (an escalation or resolution only there).
 -- The rule for an operation's refunds, whatever their number: the summary and the recovery read
 -- report the newest refund (the one recorded last, recorded_seq; refund_newest_order.test.sql); the replay lease is busy once the operation
 -- has any refund or a resolution. Dispute refunds of the same shipment are not the operation's.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(24);
+select plan(19);
 \ir ../fixtures/money.psql
 
 -- Users: 81000 seller, 81098 buyer, 81099 admin. Case n has order 81100 + n and shipment
@@ -37,17 +38,7 @@ begin
     jsonb_build_object('payment_intent', 'pi_test_' || (81100 + p_case), 'amount', 11000), 300);
 end $$;
 
--- The old copy: the operation's recovery_escalation_*, refund_resolved_* and review_* columns.
-create function pg_temp.old_escalation(p_case integer, p_hours integer) returns void language sql as $$
-  update public.shipment_cancellation_operations
-  set recovery_escalated_at = pg_temp.t(p_hours), recovery_escalation_reason = 'refund_not_found'
-  where shipment_id = pg_temp.mu(81200 + p_case)
-$$;
-create function pg_temp.old_resolution(p_case integer) returns void language sql as $$
-  update public.shipment_cancellation_operations
-  set refund_resolved_at = pg_temp.t(-1), refund_resolved_by = pg_temp.mu(81099), refund_resolution_reference = 'SPEI-old'
-  where shipment_id = pg_temp.mu(81200 + p_case)
-$$;
+-- The old copy: the operation's review_* columns.
 create function pg_temp.old_review(p_case integer, p_resolution text) returns void language sql as $$
   update public.shipment_cancellation_operations
   set review_reason = 'tracking_unknown', review_required_at = pg_temp.t(-8), review_resolution = p_resolution,
@@ -117,14 +108,10 @@ select pg_temp.op(n) from generate_series(1, 12) n;
 select pg_temp.new_refund(1, 're_new_1', 'pending', -3);
 -- 2: only the record has a refund, and it failed.
 select pg_temp.new_refund(2, 're_new_2', 'failed', -3);
--- 3: the columns say the refund was resolved; the records have the failed refund and no resolution.
-select pg_temp.old_resolution(3);
-select pg_temp.new_refund(3, 're_new_3', 'failed', -3);
--- 4: the columns say unresolved; the records have the failed refund and its resolution.
+-- 4: the failed refund and its resolution.
 select pg_temp.new_refund(4, 're_new_4', 'failed', -3);
 select pg_temp.new_resolution(4);
--- 5: escalated only in the columns; 6: only in the records.
-select pg_temp.old_escalation(5, -4);
+-- 6: escalated.
 select pg_temp.new_escalation(6, -4);
 -- 7: a review open only in the columns; 8: only in the records.
 select pg_temp.old_review(7, null);
@@ -144,10 +131,7 @@ select pg_temp.new_refund(12, 're_new_12b', 'pending', -2, -9);
 select is(pg_temp.summ(1), 'processing|' || pg_temp.t(-3),
   'summary: the state and time come from the refund record');
 select is(pg_temp.summ(2), 'delayed|' || pg_temp.t(-3), 'summary: a failed refund record is delayed');
-select is(pg_temp.summ(3), 'delayed|' || pg_temp.t(-3),
-  'summary: a resolution only in the columns does not make the failed refund refunded');
 select is(pg_temp.summ(4), 'refunded|' || pg_temp.t(-3), 'summary: a resolution record makes the failed refund refunded');
-select is(pg_temp.summ(5), 'processing|-', 'summary: an escalation only in the columns is not delayed');
 select is(pg_temp.summ(6), 'delayed|-', 'summary: an escalation record is delayed');
 select is(pg_temp.summ(7), 'processing|-', 'summary: a review open only in the columns is not delayed');
 select is(pg_temp.summ(8), 'delayed|-', 'summary: an open review record is delayed');
@@ -158,13 +142,10 @@ select is(pg_temp.summ(11) || ' ' || pg_temp.summ(12), 'refunded|' || pg_temp.t(
 
 -- 2. Recovery read ----------------------------------------------------------------------------------
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
-select pg_temp.op(n) from generate_series(21, 23) n;
--- 21: the columns say escalated at -4; the records say re_new_21 pending, escalated at -2.
-select pg_temp.old_escalation(21, -4);
+select pg_temp.op(n) from unnest(array[21, 23]) n;
+-- 21: re_new_21 pending, escalated at -2.
 select pg_temp.new_refund(21, 're_new_21', 'pending', -3);
 select pg_temp.new_escalation(21, -2);
--- 22: an escalation only in the columns.
-select pg_temp.old_escalation(22, -4);
 -- 23: a failed refund, then a pending one recorded later; 25: a claimed operation that never started.
 select pg_temp.new_refund(23, 're_new_23a', 'failed', -6, -9);
 select pg_temp.new_refund(23, 're_new_23b', 'pending', -2, -4);
@@ -179,25 +160,18 @@ select is(pg_temp.recovery(21),
     'cancellation_loss_cents', 300, 'refund_id', 're_new_21', 'refund_status', 'pending',
     'external_started_at', pg_temp.t(-10), 'recovery_escalated_at', pg_temp.t(-2)),
   'recovery: the refund and the escalation come from the records, everything else from the operation');
-select is(pg_temp.recovery(22) - array['operation_key', 'order_id', 'source', 'actor_id', 'reason', 'refund_request',
-    'cancellation_loss_cents', 'external_started_at'],
-  jsonb_build_object('refund_id', null, 'refund_status', null, 'recovery_escalated_at', null),
-  'recovery: an escalation only in the columns reads as none');
 select is((pg_temp.recovery(23) ->> 'refund_id') || ':' || (pg_temp.recovery(23) ->> 'refund_status'), 're_new_23b:pending',
   'recovery: the refund recorded last is the one returned');
 select is(coalesce(pg_temp.recovery(25)::text, 'null'), 'null', 'recovery: an operation that never started still reads as NULL');
 
 -- 3. Replay lease -----------------------------------------------------------------------------------
-select pg_temp.op(n, 'admin_overdue_payout') from generate_series(31, 38) n;
--- 31: escalated only in the columns; 32: only in the records.
-select pg_temp.old_escalation(31, -4);
+select pg_temp.op(n, 'admin_overdue_payout') from unnest(array[32, 34, 36, 37, 38]) n;
+-- 32: escalated.
 select pg_temp.new_escalation(32, -4);
--- 34: escalated in both, with a refund record.
-select pg_temp.old_escalation(n, -4) from unnest(array[34, 35, 36, 38]) n;
-select pg_temp.new_escalation(n, -4) from unnest(array[34, 35, 36, 38]) n;
+-- 34: escalated, with a refund record.
+select pg_temp.new_escalation(n, -4) from unnest(array[34, 36, 38]) n;
 select pg_temp.new_refund(34, 're_new_34', 'failed', -3);
--- 35: a resolution only in the columns; 36: only in the records.
-select pg_temp.old_resolution(35);
+-- 36: escalated and resolved.
 select pg_temp.new_resolution(36);
 -- 37: not escalated, with a refund record: the escalation check comes before the busy check.
 select pg_temp.new_refund(37, 're_new_37', 'pending', -3);
@@ -207,11 +181,8 @@ insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_c
   status, status_updated_at)
 values ('re_dispute_38', 'pi_test_81138', 5000, 'dispute', pg_temp.mu(81238), pg_temp.mu(81338), 'pending', pg_temp.t(-3));
 
-select is(pg_temp.lease(31), '{"error": "OVERDUE_REFUND_NOT_ESCALATED"}'::jsonb,
-  'lease: an escalation only in the columns is not escalated');
 select is(pg_temp.lease(32) ->> 'status', 'leased', 'lease: an escalation record lets the replay take the lease');
 select is(pg_temp.lease(34), '{"status": "busy"}'::jsonb, 'lease: a refund record, even a failed one, makes it busy');
-select is(pg_temp.lease(35) ->> 'status', 'leased', 'lease: a resolution only in the columns does not make it busy');
 select is(pg_temp.lease(36), '{"status": "busy"}'::jsonb, 'lease: a resolution record makes it busy');
 select is(pg_temp.lease(37), '{"error": "OVERDUE_REFUND_NOT_ESCALATED"}'::jsonb,
   'lease: an operation that is not escalated raises before its refund record is considered');
@@ -227,7 +198,7 @@ select is(
     || ':' || (select count(*) from public.shipment_refund_resolutions where shipment_id = pg_temp.mu(81236))
     || ':' || (select count(*) from public.shipment_refund_escalations
                where shipment_id in (select pg_temp.mu(n) from generate_series(81231, 81238) n)),
-  '1:1:5', 'lease: reading the records writes none');
+  '1:1:4', 'lease: reading the records writes none');
 
 select * from finish();
 rollback;

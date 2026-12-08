@@ -604,10 +604,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       assert.equal((await snapshot(tx, ids.shipment)).shipment, 'paid');
 
       await asOwner(tx);
-      await tx`UPDATE public.shipment_cancellation_operations
-        SET refund_resolved_at = now(), refund_resolved_by = ${ids.admin}, refund_resolution_reference = ${reference}
-        WHERE shipment_id = ${ids.shipment}`;
-      // The resolution record, as fn_resolve_shipment_cancellation_refund writes it with the columns (#648 P15).
+      // The resolution record, as fn_resolve_shipment_cancellation_refund writes it (#648 P15, P23).
       await tx`INSERT INTO public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
         SELECT ${ids.shipment}, r.id, ${reference}, ${ids.admin}
         FROM public.refunds r WHERE r.cancellation_operation_id = ${ids.shipment}`;
@@ -638,62 +635,6 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       });
       await apply(tx, ids.shipment, 're_1', 'succeeded');
       assert.equal((await snapshot(tx, ids.shipment)).shipment, 'cancelled');
-    },
-  ],
-  [
-    // The succeeded or unrecorded case left with the refund_resolution_status CHECK (#648 P22c);
-    // fn_resolve_shipment_cancellation_refund refuses it (REFUND_NOT_RESOLVABLE).
-    'CHECKs reject partial resolution columns and invalid references',
-    async (tx) => {
-      await start(tx, ids.sibling);
-      await apply(tx, ids.sibling, 're_2', 'failed');
-      await asOwner(tx);
-      const set = (
-        conn: Tx,
-        shipmentId: string,
-        columns: { at?: boolean; by?: boolean; ref?: string | null },
-      ) =>
-        conn`UPDATE public.shipment_cancellation_operations SET
-            refund_resolved_at = ${columns.at ? new Date() : null},
-            refund_resolved_by = ${columns.by ? ids.admin : null},
-            refund_resolution_reference = ${columns.ref ?? null}
-          WHERE shipment_id = ${shipmentId}`;
-      const all = { at: true, by: true, ref: reference };
-      const check = 'shipment_cancellation_operations_refund_resolution';
-      // Partial sets and invalid references on a failed operation.
-      await rejects(tx, (sp) => set(sp, ids.sibling, { at: true }), check);
-      await rejects(
-        tx,
-        (sp) => set(sp, ids.sibling, { at: true, by: true }),
-        check,
-      );
-      await rejects(
-        tx,
-        (sp) => set(sp, ids.sibling, { by: true, ref: reference }),
-        check,
-      );
-      await rejects(
-        tx,
-        (sp) => set(sp, ids.sibling, { at: true, by: true, ref: '' }),
-        check,
-      );
-      await rejects(
-        tx,
-        (sp) => set(sp, ids.sibling, { at: true, by: true, ref: ' padded ' }),
-        check,
-      );
-      await rejects(
-        tx,
-        (sp) =>
-          set(sp, ids.sibling, { at: true, by: true, ref: 'x'.repeat(201) }),
-        check,
-      );
-      // A failed operation accepts a complete, valid set.
-      await set(tx, ids.sibling, all);
-      assert.equal(
-        (await snapshot(tx, ids.sibling)).operation.refund_resolution_reference,
-        reference,
-      );
     },
   ],
   [

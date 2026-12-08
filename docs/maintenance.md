@@ -145,10 +145,10 @@ This check stays light until go-live. There is no real traffic yet, so it lists 
 **Judge.**
 
 1. Each failed run on `main` since `since` says whether a later run of the same workflow succeeded. The script lists only runs started by a push, a schedule, or a manual dispatch; runs started by issue or check events also report branch `main` but say nothing about it.
-2. Agent step. Run the Sentry MCP tool `search_issues` with `is:unresolved firstSeen:-7d` in `selene-ze/selene-edge-functions`. For each new issue, read it with `get_sentry_resource`, then read the Supabase logs between its first and last event with the Supabase MCP tool `query_logs` (source `function_logs`, error lines). Search the issues for the error code the logs show: an open Finding may already cover it.
+2. Agent step. Run the Sentry MCP tool `search_issues` with `is:unresolved firstSeen:-7d` and no project, so it searches the whole organization `selene-ze`. Report the new issues per project. Today the projects are `selene-edge-functions`, `selene-mobile` and `selene-admin-web`. The production projects join at go-live with no change to this step. For each new issue, read it with `get_sentry_resource`. For a `selene-edge-functions` issue, also read the Supabase logs between its first and last event with the Supabase MCP tool `query_logs` (source `function_logs`, error lines). A `selene-mobile` or `selene-admin-web` issue may have no function log, so use its stack trace and breadcrumbs instead. Search the issues for the error code or message you found: an open Finding may already cover it. Then run the Sentry MCP tool `find_dropped_events` with dataset `errors` and a period of 7 days. A drop with outcome `rate_limited` is unintentional. Its reason is the used-up quota (`error_usage_exceeded`), spike protection, or a rate limit. Report each unintentional drop with its count and reason. Only list the intentional drops, such as filters and sampling.
 3. "Performance findings not accepted" lists each performance finding no entry accepts. Then, as an agent step, run the Supabase MCP tool `get_advisors` with `type: health`. The health advisor has no accepted list, so judge each of its lints.
 
-Needs a decision for a failure that no later green run of the same workflow explains, a flaky test (it fails, then passes with no change), a new Sentry issue, an ERROR advisor, and each line under the performance lists.
+Needs a decision for a failure that no later green run of the same workflow explains, a flaky test (it fails, then passes with no change), a new Sentry issue, an unintentional Sentry drop, an ERROR advisor, and each line under the performance lists.
 
 **Look closer.** Read the end of a failed log with `gh run view <id> --log-failed | tail -n 50`.
 
@@ -214,6 +214,16 @@ Needs a decision for a skill with zero reads in three monthly runs in a row and 
 Read the sandbox webhook endpoints with the Stripe MCP tool `GetWebhookEndpoints` (`livemode: false`). Each `api_version` must equal `STRIPE_API_VERSION` in `supabase/functions/_shared/stripe/api-version.ts`. A mismatch needs a decision.
 
 Package updates are not a monthly check. The weekly report lists them, and the maintainer applies them with the dependency routine (`docs/dependencies.md`, "Run the dependency routine").
+
+**Sentry.** Check that the paging rules still exist with their environment, that their mail reaches the phone, and that the error quota lasts the month. A changed rule or a broken mail filter fails silently. These checks do not prove that a real event fires a rule: a rule that lost a project's Issue Stream passes both. The weekly issue search ("D. App health") still lists that event, so a missed page shows up within a week.
+
+Run the Sentry MCP tool `find_alert_rules` with project `all`. It must show the three paging rules of `docs/observability.md`, "Sentry alert rules": `Page: new or regressed issue`, `Page: high volume`, and `Page: cron monitor`. Each rule filters on its documented environment: `staging` until go-live, `production` after.
+
+Run the Sentry MCP tool `find_dropped_events` with dataset `errors` and a period of 30 days. Sum the accepted errors and compare the sum with the quota of 5,000 errors a month (`docs/observability.md`, "Keep within the error quota"). The quota resets on the billing date, not every 30 days, so this sum only estimates the month. When it is above about 4,000, ask the maintainer to read the errors accepted in the current period and the reset date in Sentry, **Stats** > **Usage**.
+
+Ask the maintainer to open each of the three paging rules in Sentry, **Monitors** > **Alerts**, and use **Send Test Notification**. The maintainer confirms that each mail reaches the paging label with a push notification on the phone.
+
+Needs a decision for a missing or changed paging rule, an unknown rule that sends email, more than about 4,000 accepted errors in 30 days, and a test mail that missed the paging label or the push notification.
 
 **Access and expiry.** Ask the maintainer which tokens, secrets, and paid accounts expire or renew in the next 60 days, and whether anyone besides them can reach GitHub, Supabase, Stripe, Expo, or Envia. `gh api repos/ydafy/Selene-project/collaborators --jq '.[].login'` lists the GitHub side. Needs a decision for an expiry inside the window with no date to renew it, and for an account nobody needs.
 

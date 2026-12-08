@@ -2408,12 +2408,7 @@ export type Database = {
           operation_key: string | null;
           order_id: string;
           reason: string;
-          recovery_escalated_at: string | null;
-          recovery_escalation_reason: string | null;
           refund_request: Json | null;
-          refund_resolution_reference: string | null;
-          refund_resolved_at: string | null;
-          refund_resolved_by: string | null;
           review_reason: string | null;
           review_required_at: string | null;
           review_resolution: string | null;
@@ -2445,12 +2440,7 @@ export type Database = {
           operation_key?: never;
           order_id: string;
           reason: string;
-          recovery_escalated_at?: string | null;
-          recovery_escalation_reason?: string | null;
           refund_request?: Json | null;
-          refund_resolution_reference?: string | null;
-          refund_resolved_at?: string | null;
-          refund_resolved_by?: string | null;
           review_reason?: string | null;
           review_required_at?: string | null;
           review_resolution?: string | null;
@@ -2481,12 +2471,7 @@ export type Database = {
           operation_key?: never;
           order_id?: string;
           reason?: string;
-          recovery_escalated_at?: string | null;
-          recovery_escalation_reason?: string | null;
           refund_request?: Json | null;
-          refund_resolution_reference?: string | null;
-          refund_resolved_at?: string | null;
-          refund_resolved_by?: string | null;
           review_reason?: string | null;
           review_required_at?: string | null;
           review_resolution?: string | null;

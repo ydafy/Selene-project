@@ -11,11 +11,6 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
   "created_at"                       timestamp with time zone NOT NULL DEFAULT now(),
   "refund_request"                   jsonb,
   "cancellation_loss_cents"          bigint,
-  "recovery_escalated_at"            timestamp with time zone,
-  "recovery_escalation_reason"       text,
-  "refund_resolved_at"               timestamp with time zone,
-  "refund_resolved_by"               uuid,
-  "refund_resolution_reference"      text,
   "carrier_cancellation_outcome"     text,
   "carrier_cancellation_recorded_at" timestamp with time zone,
   "carrier_balance_returned"         boolean,
@@ -30,8 +25,6 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
   "late_carrier_activity_at"         timestamp with time zone,
   CONSTRAINT "shipment_cancellation_operat_carrier_cancellation_outcome_check"
     CHECK ((carrier_cancellation_outcome = ANY (ARRAY['accepted'::text, 'refused'::text, 'ambiguous'::text]))),
-  CONSTRAINT "shipment_cancellation_operatio_recovery_escalation_reason_check"
-    CHECK ((recovery_escalation_reason = ANY (ARRAY['refund_not_found'::text, 'refund_ambiguous'::text]))),
   CONSTRAINT "shipment_cancellation_operations_cancellation_loss_cents_check" CHECK ((cancellation_loss_cents >= 0)),
   CONSTRAINT "shipment_cancellation_operations_carrier_balance_consistent"
     CHECK
@@ -43,18 +36,11 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
   CONSTRAINT "shipment_cancellation_operations_carrier_outcome_recorded" CHECK (((carrier_cancellation_outcome IS NULL) = (carrier_cancellation_recorded_at IS NULL))),
   CONSTRAINT "shipment_cancellation_operations_check" CHECK ((((source = ANY (ARRAY['buyer'::text, 'seller'::text, 'admin_overdue_payout'::text])) AND (actor_id IS
     NOT NULL)) OR ((source = ANY (ARRAY['paid_timeout'::text, 'preparing_timeout'::text])) AND (actor_id IS NULL)))),
-  CONSTRAINT "shipment_cancellation_operations_escalation_recorded" CHECK (((recovery_escalated_at IS NULL) = (recovery_escalation_reason IS NULL))),
   CONSTRAINT "shipment_cancellation_operations_label_cost_loss_cents_check" CHECK ((label_cost_loss_cents >= 0)),
   CONSTRAINT "shipment_cancellation_operations_late_activity_after_start" CHECK (((late_carrier_activity_at IS NULL) OR (external_started_at IS NOT NULL))),
   CONSTRAINT "shipment_cancellation_operations_order_id_fkey" FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE RESTRICT,
   CONSTRAINT "shipment_cancellation_operations_pkey" PRIMARY KEY (shipment_id),
   CONSTRAINT "shipment_cancellation_operations_reason_check" CHECK ((length(btrim(reason)) > 0)),
-  CONSTRAINT "shipment_cancellation_operations_refund_resolution_recorded"
-    CHECK ((((refund_resolved_at IS NULL) = (refund_resolved_by IS NULL)) AND ((refund_resolved_at IS NULL) = (refund_resolution_reference IS NULL)))),
-  CONSTRAINT "shipment_cancellation_operations_refund_resolution_reference"
-    CHECK
-    (((refund_resolution_reference IS NULL) OR ((refund_resolution_reference = btrim(refund_resolution_reference)) AND ((char_length(refund_resolution_reference) >= 1) AND
-    (char_length(refund_resolution_reference) <= 200))))),
   CONSTRAINT "shipment_cancellation_operations_review_note_format"
     CHECK
     (((review_resolution_note IS NULL) OR ((review_resolution_note = btrim(review_resolution_note)) AND ((char_length(review_resolution_note) >= 1) AND
@@ -132,17 +118,7 @@ COMMENT ON COLUMN "public"."shipment_cancellation_operations"."late_carrier_acti
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."late_carrier_activity_event_type" IS 'Event type of that first scan. Kept together with late_carrier_activity_at.';
 
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."recovery_escalated_at" IS 'When automatic recovery gave up on this operation (no or several Stripe refunds found). Set once by fn_escalate_shipment_cancellation; clearing it is admin work.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."recovery_escalation_reason" IS 'Why recovery escalated: refund_not_found or refund_ambiguous. Kept together with recovery_escalated_at.';
-
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_request" IS 'Exact server-reconstructed Stripe refund params, frozen atomically with external_started_at. Not a refund result; existing B1.1 fences are never reopened.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_resolution_reference" IS 'Admin-provided proof of the manual repayment (for example a SPEI tracking key), 1-200 characters, trimmed.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_resolved_at" IS 'When an admin marked a failed or canceled refund as resolved (money returned outside Stripe). Set once by fn_resolve_shipment_cancellation_refund.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_resolved_by" IS 'Admin profile that resolved the refund. Kept together with refund_resolved_at.';
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_reason" IS 'Why the preparing-timeout cancellation needs an admin: tracking_unknown, carrier_refused or carrier_ambiguous. Set once by fn_mark_shipment_cancellation_review; NULL together with review_required_at.';
 

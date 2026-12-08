@@ -153,7 +153,7 @@ const cases: Array<
   [string, (tx: Tx) => Promise<void>, ('paid' | 'preparing')?]
 > = [
   [
-    'P1 the resolution columns and record are writable only through the definer: authenticated has no table grant (and RLS has no write policy), so an admin JWT is denied',
+    'P1 the operation and the resolution record are writable only through the definer: authenticated has no table grant (and RLS has no write policy), so an admin JWT is denied',
     async (tx) => {
       await asOwner(tx);
       // The table grants to anon and authenticated are revoked; RLS with no write policy stays as a second barrier.
@@ -171,7 +171,7 @@ const cases: Array<
       await rejects(
         tx,
         (sp) => sp`UPDATE public.shipment_cancellation_operations
-        SET refund_resolved_at = now(), refund_resolved_by = ${ids.admin}, refund_resolution_reference = 'x'
+        SET reason = 'x'
         WHERE shipment_id = ${ids.shipment}`,
         'permission denied for table shipment_cancellation_operations',
       );
@@ -197,17 +197,9 @@ const cases: Array<
     },
   ],
   [
-    'P2 only fn_resolve_shipment_cancellation_refund writes refund_resolved_* and shipment_refund_resolutions (the participant summary and the overdue refund replay lease read shipment_refund_resolutions since #648 P18, the B2.4a list since P19, the refund event RPC since P22b, the refund record RPC since P22c)',
+    'P2 only fn_resolve_shipment_cancellation_refund writes shipment_refund_resolutions (#648; the operation has no resolution columns since P23)',
     async (tx) => {
       await asOwner(tx);
-      const rows =
-        await tx`SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-      WHERE n.nspname = 'public' AND p.prosrc ILIKE '%refund_resolved_at%' ORDER BY 1`;
-      assert.deepEqual(
-        rows.map((r: { proname: string }) => r.proname),
-        ['fn_resolve_shipment_cancellation_refund'],
-      );
-      // The resolution record (#648) has the same single writer.
       const writers =
         await tx`SELECT n.nspname || '.' || p.proname AS f FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE n.nspname IN ('public', 'internal')

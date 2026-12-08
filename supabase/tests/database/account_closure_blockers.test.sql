@@ -208,10 +208,6 @@ where id in ('d0000000-0000-4000-8000-0000000e0012', 'd0000000-0000-4000-8000-00
 update public.disputes set status = 'resolved'
 where id in ('d0000000-0000-4000-8000-0000000d0004', 'd0000000-0000-4000-8000-0000000d0005');
 -- 16: an admin resolved the failed refund.
-update public.shipment_cancellation_operations set
-  refund_resolved_at = now(),
-  refund_resolved_by = 'd0000000-0000-4000-8000-000000000018', refund_resolution_reference = 'manual-ref-1'
-where shipment_id = 'd0000000-0000-4000-8000-0000000c0006';
 update public.refunds set status = 'failed', failure_reason = 'card_lost', status_updated_at = now()
 where stripe_refund_id = 're_test_pending';
 insert into public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by)
