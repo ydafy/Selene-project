@@ -16,7 +16,7 @@
 -- Both tables are emptied inside the transaction, which is rolled back.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(46);
+select plan(48);
 
 delete from internal.ops_failures;
 delete from internal.ops_failure_watch;
@@ -227,6 +227,21 @@ select throws_ok($$select public.fn_ops_failures_mark_reported('["fn_bulk"]')$$,
 select is(public.fn_ops_failures_mark_reported(
     '[{"source": "fn_bulk", "code": "P0001", "subject": "shipment_id:2", "failure_count": 1.0, "reported_at": null}]'),
   1, 'a whole failure_count written as 1.0 is accepted');
+
+-- A mark matches a reported_at with microseconds sent back as text, the way
+-- PostgREST returns it; number and string ids with the same text are one subject.
+select pg_temp.fail('fn_probe', '{"shipment_id": "p-1"}');
+select pg_temp.due(1000);
+update internal.ops_failure_watch set reported_at = '2026-01-01 00:00:00.123456+00' where source = 'fn_probe';
+select is(public.fn_ops_failures_mark_reported(jsonb_build_array(jsonb_build_object(
+    'source', 'fn_probe', 'code', 'P0001', 'subject', 'shipment_id:p-1', 'failure_count', 1,
+    'reported_at', '2026-01-01T00:00:00.123456+00:00'))),
+  1, 'a mark matches a reported_at with microseconds');
+select pg_temp.fail('fn_probe2', '{"product_id": 7}');
+select pg_temp.fail('fn_probe2', '{"product_id": "7"}');
+select pg_temp.due(1000);
+select is((select unreported_count from internal.ops_failure_watch where source = 'fn_probe2'), 2,
+  'a number and a string id with the same text fold into one subject');
 
 select * from finish();
 rollback;

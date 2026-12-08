@@ -112,7 +112,7 @@ If the sync fails, the watchdog reports every unhealthy job directly, `http-fail
 
 The free Developer plan accepts 5,000 errors a month for the whole organization `selene-ze`, shared by every project: about 166 a day. It sells no extra volume. Once the quota is used up, Sentry drops every new error until the monthly reset, so a noisy reporter blinds every project for the rest of the month. The Sentry MCP shows the drops: `find_dropped_events` with dataset `errors` lists them as outcome `rate_limited`, reason `error_usage_exceeded`.
 
-The quota is kept by the code, not by the dashboard. Two rules above do it:
+The quota is kept by the code, not by the dashboard. These rules do it:
 
 - Only deployed projects report. A local stack never reports.
 - A lasting condition is reported once, and again once a day while it lasts.
