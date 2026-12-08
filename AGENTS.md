@@ -76,7 +76,7 @@ Always:
 Ask first:
 
 - Changing ESLint, TypeScript, formatter, test runner, Git hook, build, or CI configuration. Never change it to make a change pass; it needs explicit maintainer approval.
-- Pushing, opening PRs, or merging. Do it only when asked.
+- Pushing, opening PRs, or merging. Do it only when asked. Before the maintainer merges a PR, run the `pr-review-discipline` skill on it in a fresh session or subagent, not the one that wrote the code, and give the maintainer its verdict package. Do not run its six-fold evaluation on every push.
 
 Never:
 

@@ -134,6 +134,14 @@
       "computedHash": "54c3f1e47b2566ecc3a2c1515823f77f4609edfe8029351924311dafc0d2ba66",
       "commit": "bca79d3697a752a0b7fbfaeb09bcff18b9dab0a2"
     },
+    "pr-review-discipline": {
+      "source": "decode2/pr-review-discipline",
+      "sourceType": "github",
+      "skillPath": "skills/pr-review-discipline/SKILL.md",
+      "computedHash": "33d66cb28d05791cf41bfe582b9b817854544fd6ae951d78c29bbf11b955c50a",
+      "commit": "c8a67b51201a27f3f4c20854e56fc88f4ebdefb6",
+      "installMode": "copy"
+    },
     "react-hook-form": {
       "source": "pproenca/dot-skills",
       "sourceType": "github",
