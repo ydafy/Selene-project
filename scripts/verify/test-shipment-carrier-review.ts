@@ -694,16 +694,6 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       await mark(tx, third, 'carrier_refused', ids.third);
       // The third is decided, so it leaves the list; the first becomes the newest pending.
       await resolve(tx, 'closed_no_refund', 'done', ids.admin, ids.third);
-      await asOwnerFor(
-        tx,
-        () =>
-          tx`UPDATE public.shipment_cancellation_operations SET review_required_at = '2026-10-20T00:00:00Z' WHERE shipment_id = ${ids.second}`,
-      );
-      await asOwnerFor(
-        tx,
-        () =>
-          tx`UPDATE public.shipment_cancellation_operations SET review_required_at = '2026-10-21T00:00:00Z' WHERE shipment_id = ${ids.shipment}`,
-      );
       // The list reads the review records (#648, P17); their guard refuses moving
       // required_at, so it is off for this backdating only.
       await asOwnerFor(tx, async () => {

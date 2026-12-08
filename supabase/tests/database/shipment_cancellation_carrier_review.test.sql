@@ -90,9 +90,16 @@ returns jsonb language sql as $$
     (select t from pg_temp.tok where n = p_ship), p_outcome, p_returned, null)
 $$;
 
--- The stored operation row, to prove a refusal changed nothing.
+-- The stored operation row and its review rows, to prove a refusal changed nothing.
 create function pg_temp.op(p_ship integer) returns text language sql as $$
-  select row_to_json(o)::text from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_ship)
+  select json_build_object('op', row_to_json(o), 'reviews', (select json_agg(r order by r.required_at, r.id)
+    from public.shipment_cancellation_reviews r where r.shipment_id = o.shipment_id))::text
+  from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_ship)
+$$;
+-- The newest review row of a shipment, as the readers pick it.
+create function pg_temp.review(p_ship integer) returns public.shipment_cancellation_reviews language sql as $$
+  select r from public.shipment_cancellation_reviews r where r.shipment_id = pg_temp.mu(p_ship)
+  order by r.required_at desc, r.id desc limit 1
 $$;
 
 -- The Stripe refund params fn_start_shipment_cancellation_refund accepts for an operation.
@@ -183,8 +190,8 @@ insert into pg_temp.res values
 select is((select r - 'review_required_at' from pg_temp.res where n = 8101),
   '{"marked": true, "review_reason": "tracking_unknown"}'::jsonb, 'mark: the first mark answers marked true with the reason');
 select is(
-  (select string_agg(review_reason || ':' || (review_required_at is not null)::text, ',' order by shipment_id)
-   from public.shipment_cancellation_operations where shipment_id in (pg_temp.mu(8101), pg_temp.mu(8102), pg_temp.mu(8103))),
+  (select string_agg(reason || ':' || (required_at is not null)::text, ',' order by shipment_id)
+   from public.shipment_cancellation_reviews where shipment_id in (pg_temp.mu(8101), pg_temp.mu(8102), pg_temp.mu(8103))),
   'tracking_unknown:true,carrier_refused:true,carrier_ambiguous:true', 'mark: each of the three reasons is stored with its time');
 create table pg_temp.before (n integer primary key, v text);
 insert into pg_temp.before values (8101, pg_temp.op(8101));
@@ -250,16 +257,16 @@ select is(pg_temp.resolve(8110, 8003, 'refund_approved', '  Label never scanned 
     'review_resolution_note', 'Label never scanned', 'label_cost_loss_cents', 8900),
   'resolve: refund_approved answers the decision, the admin, the trimmed note and the label provider cost as the loss');
 select is(
-  (select review_resolution || '|' || review_resolved_by || '|' || review_resolution_note || '|'
-     || (review_resolved_at is not null)::text || '|' || label_cost_loss_cents
-   from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(8110)),
+  (select r.resolution || '|' || r.resolved_by || '|' || r.resolution_note || '|'
+     || (r.resolved_at is not null)::text || '|' || o.label_cost_loss_cents
+   from public.shipment_cancellation_operations o, pg_temp.review(8110) r where o.shipment_id = pg_temp.mu(8110)),
   'refund_approved|' || pg_temp.mu(8003) || '|Label never scanned|true|8900', 'resolve: the decision, admin, time, note and loss are stored');
 select is(
   (select row(claim_token, claim_expires_at, external_started_at, refund_request)::text
    from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(8110))
     || (select status::text from public.shipments where id = pg_temp.mu(8110)),
   (select row(o.claim_token, o.claim_expires_at, o.external_started_at, o.refund_request)::text
-   from json_populate_record(null::public.shipment_cancellation_operations, (select v from pg_temp.before where n = 8110)::json) o)
+   from json_populate_record(null::public.shipment_cancellation_operations, (select v from pg_temp.before where n = 8110)::json -> 'op') o)
     || 'preparing',
   'resolve: the claim, the external start, the refund request and the shipment status stay');
 select is(pg_temp.resolve(8111, 8003, 'refund_approved') ->> 'label_cost_loss_cents', null,
@@ -267,8 +274,8 @@ select is(pg_temp.resolve(8111, 8003, 'refund_approved') ->> 'label_cost_loss_ce
 select is(pg_temp.resolve(8112, 8003, 'refund_approved') ->> 'label_cost_loss_cents', '8900',
   'resolve: refund_approved keeps the loss an accepted outcome already recorded');
 select is(
-  (select review_resolution || '|' || coalesce(label_cost_loss_cents::text, '-')
-   from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(8103)),
+  (select r.resolution || '|' || coalesce(o.label_cost_loss_cents::text, '-')
+   from public.shipment_cancellation_operations o, pg_temp.review(8103) r where o.shipment_id = pg_temp.mu(8103)),
   'closed_no_refund|-', 'resolve: closed_no_refund is stored and leaves the loss NULL');
 
 insert into pg_temp.before values (8113, pg_temp.op(8113));
@@ -329,10 +336,6 @@ select is(pg_temp.start(8118), 'ok', 'start: an accepted outcome marked for revi
 
 -- 7. Listing pending reviews -------------------------------------------------------------------
 -- Pending now: 8101, 8102, 8113, 8115, 8116. 8113 and 8116 share a time, so the shipment id decides.
-update public.shipment_cancellation_operations o set review_required_at = now() - v.ago
-from (values (8101, interval '1 hour'), (8102, interval '3 hours'), (8113, interval '2 hours'),
-  (8115, interval '30 minutes'), (8116, interval '2 hours')) v(n, ago)
-where o.shipment_id = pg_temp.mu(v.n);
 -- The list reads the review records (#648, P17); their guard refuses moving required_at,
 -- so it is off for this backdating only.
 alter table public.shipment_cancellation_reviews disable trigger trg_shipment_cancellation_reviews_final;
