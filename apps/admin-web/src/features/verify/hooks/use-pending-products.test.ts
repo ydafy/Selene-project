@@ -104,7 +104,10 @@ if (process.env.PENDING_PRODUCTS_HOOK_CHILD !== '1') {
         },
       ],
     ]);
-    expect(invalidations).toEqual([queue, { queryKey: ['admin-stats'] }]);
+    expect(invalidations).toEqual([
+      queue,
+      { queryKey: ['admin-attention-counts'] },
+    ]);
     expect(toasts).toEqual([['success', 'Veredicto enviado correctamente']]);
   });
 

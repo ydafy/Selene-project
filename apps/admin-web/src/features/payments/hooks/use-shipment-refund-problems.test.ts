@@ -118,7 +118,10 @@ if (process.env.B24_HOOK_CHILD !== '1') {
     const { resolve } = useResolveShipmentRefund();
     expect(await resolve('ship-1', 'SPEI-1')).toEqual(resolveResult);
     expect(resolveCalls).toEqual([['ship-1', 'SPEI-1']]);
-    expect(invalidations).toEqual([{ queryKey: ['shipment-refund-problems'] }]);
+    expect(invalidations).toEqual([
+      { queryKey: ['shipment-refund-problems'] },
+      { queryKey: ['admin-attention-counts'] },
+    ]);
     expect(toasts).toHaveLength(1);
     expect(toasts[0][0]).toBe('success');
   });
@@ -132,7 +135,10 @@ if (process.env.B24_HOOK_CHILD !== '1') {
     };
     const { resolve } = useResolveShipmentRefund();
     await resolve('ship-1', 'SPEI-NEW');
-    expect(invalidations).toEqual([{ queryKey: ['shipment-refund-problems'] }]);
+    expect(invalidations).toEqual([
+      { queryKey: ['shipment-refund-problems'] },
+      { queryKey: ['admin-attention-counts'] },
+    ]);
     expect(toasts).toHaveLength(1);
     expect(toasts[0][0]).toBe('info');
     expect(toasts[0][1]).toContain('SPEI-OLD');

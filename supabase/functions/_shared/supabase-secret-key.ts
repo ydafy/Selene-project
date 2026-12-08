@@ -5,11 +5,17 @@
 // Fails closed: anything but a well-formed `sb_secret_` key returns undefined, so the caller answers
 // its usual server configuration error. Never logs the variable or the key.
 const SECRET_KEY_PREFIX = 'sb_secret_';
+const PUBLISHABLE_KEY_PREFIX = 'sb_publishable_';
 
-export function readSupabaseSecretKey(
-  getEnv: (name: string) => string | undefined = (name) => Deno.env.get(name),
+type GetEnv = (name: string) => string | undefined;
+const denoEnv: GetEnv = (name) => Deno.env.get(name);
+
+function readDefaultKey(
+  getEnv: GetEnv,
+  variable: string,
+  prefix: string,
 ): string | undefined {
-  const raw = getEnv('SUPABASE_SECRET_KEYS');
+  const raw = getEnv(variable);
   if (!raw) return undefined;
 
   let keys: unknown;
@@ -24,8 +30,26 @@ export function readSupabaseSecretKey(
 
   const key = (keys as Record<string, unknown>).default;
   return typeof key === 'string' &&
-    key.startsWith(SECRET_KEY_PREFIX) &&
-    key.length > SECRET_KEY_PREFIX.length
+    key.startsWith(prefix) &&
+    key.length > prefix.length
     ? key
     : undefined;
+}
+
+export function readSupabaseSecretKey(
+  getEnv: GetEnv = denoEnv,
+): string | undefined {
+  return readDefaultKey(getEnv, 'SUPABASE_SECRET_KEYS', SECRET_KEY_PREFIX);
+}
+
+// The `default` publishable key from SUPABASE_PUBLISHABLE_KEYS, for a client that acts with the
+// caller's own session (their access token as the bearer), so RLS and `is_admin()` see the caller.
+export function readSupabasePublishableKey(
+  getEnv: GetEnv = denoEnv,
+): string | undefined {
+  return readDefaultKey(
+    getEnv,
+    'SUPABASE_PUBLISHABLE_KEYS',
+    PUBLISHABLE_KEY_PREFIX,
+  );
 }

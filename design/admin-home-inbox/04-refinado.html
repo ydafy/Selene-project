@@ -1,0 +1,1576 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Selene Admin · Inicio · Refinado</title>
+    <style>
+      :root {
+        --night: #121212;
+        --state-gray: #1e1e1e;
+        --platinum: #e4e4e4;
+        /* platinum/70: secondary text inside state-gray panels; blue-light is 4.3:1 there, below AA */
+        --platinum-70: rgba(228, 228, 228, 0.7);
+        --blue-light: #6f839f;
+        --lion: #bd9f65;
+        --forest: #28a745;
+        --fire: #dc3545;
+        --hair: rgba(255, 255, 255, 0.05);
+        --hair-2: rgba(255, 255, 255, 0.1);
+        --fill: rgba(255, 255, 255, 0.05);
+        --surface-subtle: rgba(255, 255, 255, 0.03);
+        --lion-10: rgba(189, 159, 101, 0.1);
+        --lion-20: rgba(189, 159, 101, 0.2);
+        --lion-40: rgba(189, 159, 101, 0.4);
+        --forest-10: rgba(40, 167, 69, 0.1);
+        --fire-10: rgba(220, 53, 69, 0.1);
+        --skeleton: rgba(255, 255, 255, 0.08);
+        --backdrop: rgba(18, 18, 18, 0.8);
+        --night-40: rgba(18, 18, 18, 0.4);
+        /* Tailwind shadow-xl, as the DataTable panel uses it */
+        --shadow-xl:
+          0 20px 25px -5px rgba(0, 0, 0, 0.1),
+          0 8px 10px -6px rgba(0, 0, 0, 0.1);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+      }
+      body {
+        background: var(--night);
+        color: var(--platinum);
+        font-family:
+          Montserrat,
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      /* workbenchFocus: lion ring with a night offset */
+      :focus-visible {
+        outline: 2px solid var(--lion);
+        outline-offset: 2px;
+        border-radius: 12px;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+      .ic {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ic.sm {
+        width: 16px;
+        height: 16px;
+      }
+      .ic.xs {
+        width: 14px;
+        height: 14px;
+      }
+
+      /* Shell: apps/admin-web/src/app/layout.tsx after #873 (platinum labels, blue-light icons, 11 px caption, fire only on the icon) */
+      .app {
+        container: app / inline-size;
+        position: relative;
+        display: flex;
+        height: 100vh;
+        margin: 0 auto;
+        overflow: hidden;
+      }
+      .app.narrow {
+        width: 390px;
+        border-inline: 1px solid var(--hair-2);
+      }
+      .sidebar {
+        width: 256px;
+        flex: none;
+        background: var(--state-gray);
+        border-right: 1px solid var(--hair);
+        display: flex;
+        flex-direction: column;
+        transition: transform 0.3s;
+      }
+      .brand {
+        padding: 24px;
+      }
+      .brand strong {
+        display: block;
+        font-size: 24px;
+        font-weight: 700;
+        color: var(--lion);
+        letter-spacing: -0.05em;
+      }
+      .brand span {
+        display: block;
+        margin-top: 4px;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+      }
+      .nav {
+        flex: 1;
+        padding: 0 16px;
+        margin: 0;
+        list-style: none;
+        display: grid;
+        gap: 8px;
+        align-content: start;
+      }
+      .nav a {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;
+        padding: 0 12px;
+        border-radius: 12px;
+        font-size: 14px;
+      }
+      .nav a .ic {
+        color: var(--blue-light);
+      }
+      .nav a:hover {
+        background: var(--fill);
+      }
+      .nav a[aria-current='page'] {
+        background: var(--lion);
+        color: var(--night);
+        font-weight: 600;
+      }
+      .nav a[aria-current='page'] .ic {
+        color: var(--night);
+      }
+      .nav a[aria-current='page'] .chev {
+        margin-left: auto;
+      }
+      .who {
+        padding: 16px;
+        border-top: 1px solid var(--hair);
+      }
+      .who-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px;
+        margin-bottom: 8px;
+      }
+      .avatar {
+        width: 32px;
+        height: 32px;
+        flex: none;
+        border-radius: 999px;
+        background: var(--lion-20);
+        color: var(--lion);
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+      }
+      .who small {
+        display: block;
+        font-size: 11px;
+      }
+      .logout {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 12px;
+        background: none;
+        font-size: 14px;
+      }
+      .logout .ic {
+        color: var(--fire);
+      }
+      .logout:hover {
+        background: var(--fire-10);
+      }
+      .topbar {
+        display: none;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .menu-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--hair-2);
+        border-radius: 12px;
+        background: none;
+      }
+      .scrim {
+        display: none;
+      }
+      main {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+        padding: 32px;
+      }
+      /* Fills the main area up to 1600 px (1920 screens fill exactly), centered beyond that */
+      .content {
+        animation: fadeIn 0.3s ease-out;
+        max-width: 1600px;
+        margin-inline: auto;
+      }
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      /* Page header, as Pagos and Envíos (h1 bold, subtitle, secondary button on the right) */
+      .page-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+        padding-bottom: 8px;
+        margin-bottom: 24px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 30px;
+        line-height: 36px;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+      }
+      .meta {
+        margin: 8px 0 0;
+        font-size: 14px;
+        color: var(--blue-light);
+      }
+      /* Secondary button of Pagos: state-gray, hairline, lion/40 border on hover */
+      .btn-2 {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 1px solid var(--hair-2);
+        border-radius: 12px;
+        background: var(--state-gray);
+        font-size: 13px;
+        font-weight: 600;
+        flex: none;
+        transition: border-color 0.15s;
+      }
+      .btn-2:hover {
+        border-color: var(--lion-40);
+      }
+      .btn-2:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+      .btn-1 {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--lion);
+        color: var(--night);
+        font-weight: 700;
+        flex: none;
+      }
+      .spin {
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .cols {
+        display: grid;
+        grid-template-columns: minmax(0, 1.5fr) minmax(360px, 1fr);
+        gap: 24px;
+        align-items: start;
+      }
+
+      /* Floating panel: the recipe of DataTable and the empty states (state-gray, rounded-3xl,
+         white/5 border, shadow-xl), with its header inside (white/5 fill, bottom hairline) */
+      .panel {
+        background: var(--state-gray);
+        border: 1px solid var(--hair);
+        border-radius: 24px;
+        box-shadow: var(--shadow-xl);
+        overflow: hidden;
+        min-width: 0;
+      }
+      .panel-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 20px 24px;
+        background: var(--fill);
+        border-bottom: 1px solid var(--hair);
+      }
+      .panel-head h2 {
+        margin: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 18px;
+        line-height: 28px;
+        font-weight: 700;
+      }
+      .panel-head h2 .ic {
+        color: var(--blue-light);
+      }
+      .panel-head p {
+        margin: 2px 0 0;
+        font-size: 13px;
+        color: var(--platinum-70);
+      }
+
+      /* Queues: fixed severity order (S12) */
+      .list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .list > li + li {
+        border-top: 1px solid var(--hair);
+      }
+      .row {
+        position: relative;
+        display: grid;
+        grid-template-columns: 1fr auto 16px;
+        align-items: center;
+        gap: 20px;
+        min-height: 96px;
+        padding: 18px 20px 18px 24px;
+        transition: background-color 0.15s;
+      }
+      .row:hover {
+        background: var(--surface-subtle);
+      }
+      /* Inside a clipped panel the ring draws inward */
+      .row:focus-visible,
+      .panel summary:focus-visible,
+      .link-btn:focus-visible {
+        outline-offset: -3px;
+        border-radius: 0;
+      }
+      /* The queue the summary points to ("Empieza por la de arriba"): lion bar and lion count */
+      .row.lead::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 16px;
+        bottom: 16px;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: var(--lion);
+      }
+      .row.lead .n {
+        color: var(--lion);
+      }
+      .row-label {
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .row-hint {
+        margin: 4px 0 0;
+        font-size: 14px;
+        color: var(--platinum-70);
+        max-width: 64ch;
+      }
+      .row-meta {
+        margin-top: 8px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        font-size: 13px;
+        color: var(--platinum-70);
+      }
+      .row-meta .ic {
+        color: var(--blue-light);
+      }
+      .age {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-variant-numeric: tabular-nums;
+      }
+      .age.stale {
+        color: var(--platinum);
+        font-weight: 600;
+      }
+      .age.stale .ic {
+        color: var(--platinum);
+      }
+      .row-count {
+        min-width: 72px;
+        text-align: right;
+      }
+      .row-count .n {
+        display: block;
+        font-size: 32px;
+        line-height: 36px;
+        font-weight: 700;
+      }
+      .row-count .unit {
+        display: block;
+        font-size: 12px;
+        color: var(--platinum-70);
+      }
+      .row .chev {
+        color: var(--blue-light);
+      }
+      .urgent {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 8px;
+        border: 1px solid var(--fire);
+        border-radius: 999px;
+        font-size: 11px;
+        line-height: 18px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+      .urgent::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: var(--fire);
+      }
+      .nodata {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--platinum-70);
+      }
+      .sk {
+        display: inline-block;
+        background: var(--skeleton);
+        border-radius: 6px;
+        animation: pulse 1.5s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.4;
+        }
+      }
+
+      /* "Al día": the panel's footer, a darker well like the Pagos segmented control (night/40) */
+      .uptodate {
+        background: var(--night-40);
+        border-top: 1px solid var(--hair);
+      }
+      .uptodate summary {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 56px;
+        padding: 8px 24px;
+        cursor: pointer;
+        list-style: none;
+        font-size: 14px;
+      }
+      .uptodate summary::-webkit-details-marker {
+        display: none;
+      }
+      .uptodate summary > .ic {
+        color: var(--forest);
+      }
+      .uptodate summary .names {
+        color: var(--platinum-70);
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .uptodate summary .toggle {
+        margin-left: auto;
+        color: var(--platinum-70);
+        font-size: 13px;
+        white-space: nowrap;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .uptodate[open] .toggle-closed,
+      .uptodate:not([open]) .toggle-open {
+        display: none;
+      }
+      .uptodate .list {
+        border-top: 1px solid var(--hair);
+      }
+      .row.quiet {
+        min-height: 52px;
+        padding-block: 8px;
+      }
+      .row.quiet .row-label {
+        font-size: 14px;
+        font-weight: 400;
+      }
+      .row.quiet .row-count {
+        font-size: 13px;
+        color: var(--platinum-70);
+      }
+
+      /* Error and all-clear inside the queues panel */
+      .alert {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        margin: 16px;
+        padding: 16px;
+        border-radius: 16px;
+        background: var(--fire-10);
+        border: 1px solid var(--fire);
+      }
+      .alert > .ic {
+        color: var(--fire);
+      }
+      .alert p {
+        margin: 0;
+      }
+      .alert .title {
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .alert .body {
+        margin-top: 2px;
+        font-size: 14px;
+      }
+      .alert .btn-1 {
+        margin-left: auto;
+      }
+      /* Empty state of Verificación and BucketEmptyState: forest/10 circle, title, body */
+      .clear {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        padding: 48px 24px;
+      }
+      .clear .halo {
+        display: grid;
+        place-items: center;
+        width: 64px;
+        height: 64px;
+        margin-bottom: 12px;
+        border-radius: 999px;
+        background: var(--forest-10);
+        color: var(--forest);
+      }
+      .clear .halo .ic {
+        width: 28px;
+        height: 28px;
+      }
+      .clear p {
+        margin: 0;
+      }
+      .clear .title {
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .clear .body {
+        margin-top: 4px;
+        font-size: 14px;
+        color: var(--platinum-70);
+      }
+
+      /* Feed: a timeline grouped by day, consecutive actions of one admin under one name */
+      .feed-body {
+        padding: 4px 24px 20px;
+      }
+      .day + .day {
+        margin-top: 8px;
+      }
+      .day h3 {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 16px 0 8px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .day h3::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--hair-2);
+      }
+      .tl {
+        position: relative;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .tl::before {
+        content: '';
+        position: absolute;
+        left: 15px;
+        top: 20px;
+        bottom: 20px;
+        width: 1px;
+        background: var(--hair-2);
+      }
+      .blk {
+        position: relative;
+        display: grid;
+        grid-template-columns: 32px minmax(0, 1fr);
+        gap: 12px;
+        padding: 8px 0;
+      }
+      .initials {
+        width: 32px;
+        height: 32px;
+        border-radius: 999px;
+        background-color: var(--state-gray);
+        box-shadow: inset 0 0 0 32px var(--fill);
+        border: 1px solid var(--hair-2);
+        display: grid;
+        place-items: center;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .blk .name {
+        margin: 0;
+        font-size: 14px;
+        line-height: 32px;
+        font-weight: 600;
+      }
+      .acts {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .act {
+        display: grid;
+        grid-template-columns: 16px minmax(0, 1fr) auto;
+        align-items: start;
+        column-gap: 8px;
+        padding: 3px 0;
+        font-size: 14px;
+        line-height: 20px;
+      }
+      .act .ic {
+        margin-top: 2px;
+        color: var(--blue-light);
+      }
+      .act .ic.ok {
+        color: var(--forest);
+      }
+      .act .ic.bad {
+        color: var(--fire);
+      }
+      .act time {
+        padding-top: 1px;
+        font-size: 13px;
+        color: var(--platinum-70);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .feed-note {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+        padding: 16px 0;
+        font-size: 14px;
+      }
+      .feed-note .ic {
+        color: var(--fire);
+      }
+      .feed-note.muted {
+        color: var(--platinum-70);
+      }
+      .link-btn {
+        min-height: 44px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 8px;
+        background: none;
+        color: var(--platinum-70);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .link-btn:hover {
+        color: var(--platinum);
+      }
+
+      /* Review controls: artboard tooling, not part of the design */
+      .review {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 100;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        max-width: calc(100vw - 32px);
+        padding: 8px;
+        border: 1px dashed var(--hair-2);
+        border-radius: 12px;
+        background: var(--state-gray);
+        font-size: 12px;
+      }
+      .review span {
+        padding: 0 6px;
+      }
+      .review button {
+        min-height: 32px;
+        padding: 0 10px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: none;
+      }
+      .review button[aria-pressed='true'] {
+        background: var(--lion-10);
+        border-color: var(--lion-20);
+      }
+      .review .sep {
+        width: 1px;
+        height: 20px;
+        background: var(--hair-2);
+        padding: 0;
+      }
+
+      /* Adaptive: below 1024 px the sidebar becomes a drawer (same breakpoint as layout.tsx) */
+      @container app (max-width: 1023px) {
+        .sidebar {
+          position: absolute;
+          inset: 0 auto 0 0;
+          z-index: 50;
+          transform: translateX(-100%);
+          visibility: hidden;
+        }
+        .app.nav-open .sidebar {
+          transform: none;
+          visibility: visible;
+        }
+        .app.nav-open .scrim {
+          display: block;
+          position: absolute;
+          inset: 0;
+          z-index: 40;
+          background: var(--backdrop);
+        }
+        .topbar {
+          display: flex;
+        }
+        main {
+          padding: 16px;
+        }
+      }
+      @container app (max-width: 1200px) {
+        .cols {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      @container app (max-width: 560px) {
+        .page-head {
+          flex-direction: column;
+          align-items: stretch;
+          margin-bottom: 16px;
+        }
+        h1 {
+          font-size: 24px;
+          line-height: 32px;
+        }
+        .cols {
+          gap: 16px;
+        }
+        .panel {
+          border-radius: 16px;
+        }
+        .panel-head {
+          padding: 16px;
+        }
+        .row {
+          grid-template-columns: 1fr auto;
+          align-items: start;
+          gap: 12px;
+          padding: 16px;
+        }
+        .row .chev {
+          display: none;
+        }
+        .row-count {
+          min-width: 56px;
+        }
+        .row-count .n {
+          font-size: 28px;
+          line-height: 32px;
+        }
+        .uptodate summary {
+          padding-inline: 16px;
+        }
+        .uptodate summary .names {
+          display: none;
+        }
+        .alert {
+          flex-wrap: wrap;
+          margin: 12px;
+        }
+        .alert .btn-1 {
+          margin-left: 32px;
+        }
+        .feed-body {
+          padding: 4px 16px 16px;
+        }
+        .act {
+          grid-template-columns: 16px minmax(0, 1fr);
+        }
+        .act time {
+          grid-column: 2;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-dash" viewBox="0 0 24 24">
+        <rect x="3" y="3" width="7" height="9" rx="1" />
+        <rect x="14" y="3" width="7" height="5" rx="1" />
+        <rect x="14" y="12" width="7" height="9" rx="1" />
+        <rect x="3" y="16" width="7" height="5" rx="1" />
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="i-users" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="4" />
+        <path
+          d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-5.6"
+        />
+      </symbol>
+      <symbol id="i-gavel" viewBox="0 0 24 24">
+        <path d="m14 4 6 6M8 10l6 6M11 7l6 6M3 21l7-7" />
+      </symbol>
+      <symbol id="i-package" viewBox="0 0 24 24">
+        <path d="M3 7l9-4 9 4v10l-9 4-9-4z" />
+        <path d="M3 7l9 4 9-4M12 11v10" />
+      </symbol>
+      <symbol id="i-wallet" viewBox="0 0 24 24">
+        <rect x="3" y="6" width="18" height="14" rx="2" />
+        <path d="M3 10h18M16 15h2" />
+      </symbol>
+      <symbol id="i-truck" viewBox="0 0 24 24">
+        <path d="M3 6h11v10H3zM14 10h4l3 3v3h-7" />
+        <circle cx="7" cy="18" r="2" />
+        <circle cx="17" cy="18" r="2" />
+      </symbol>
+      <symbol id="i-badge" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8.5 12 2.5 2.5 4.5-5" />
+      </symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24">
+        <path d="M9 21H5V3h4M16 17l5-5-5-5M21 12H9" />
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M4 6h16M4 12h16M4 18h16" />
+      </symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v6M12 16.5v.5" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12 5 5 9-10" />
+      </symbol>
+      <symbol id="i-check-c" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8.5 12 2.5 2.5 4.5-5" />
+      </symbol>
+      <symbol id="i-x-c" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m9 9 6 6M15 9l-6 6" />
+      </symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" />
+      </symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+        <circle cx="12" cy="12" r="3" />
+      </symbol>
+      <symbol id="i-user-cog" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="4" />
+        <path d="M2 21c0-4 3-6 7-6 1.5 0 2.8.3 4 .9" />
+        <circle cx="18" cy="17" r="3" />
+      </symbol>
+      <symbol id="i-note" viewBox="0 0 24 24">
+        <path d="M5 3h11l3 3v15H5zM9 8h6M9 12h6M9 16h3" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </symbol>
+      <symbol id="i-list" viewBox="0 0 24 24">
+        <path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" />
+      </symbol>
+      <symbol id="i-hourglass" viewBox="0 0 24 24">
+        <path
+          d="M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9s10 4 10 9"
+        />
+      </symbol>
+    </svg>
+
+    <div class="app" id="app">
+      <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
+        <div class="brand"><strong>SELENE</strong><span>Admin Panel</span></div>
+        <nav aria-label="Secciones">
+          <ul class="nav">
+            <li>
+              <a href="/" aria-current="page"
+                ><svg class="ic" aria-hidden="true"><use href="#i-dash" /></svg
+                >Inicio<svg class="ic sm chev" aria-hidden="true">
+                  <use href="#i-chev" /></svg
+              ></a>
+            </li>
+            <li>
+              <a href="/verify"
+                ><svg class="ic" aria-hidden="true">
+                  <use href="#i-shield" /></svg
+                >Verificación</a
+              >
+            </li>
+            <li>
+              <a href="/users"
+                ><svg class="ic" aria-hidden="true"><use href="#i-users" /></svg
+                >Usuarios</a
+              >
+            </li>
+            <li>
+              <a href="/disputes"
+                ><svg class="ic" aria-hidden="true"><use href="#i-gavel" /></svg
+                >Disputas</a
+              >
+            </li>
+            <li>
+              <a href="/products"
+                ><svg class="ic" aria-hidden="true">
+                  <use href="#i-package" /></svg
+                >Productos</a
+              >
+            </li>
+            <li>
+              <a href="/payments"
+                ><svg class="ic" aria-hidden="true">
+                  <use href="#i-wallet" /></svg
+                >Connect Earnings</a
+              >
+            </li>
+            <li>
+              <a href="/shipments"
+                ><svg class="ic" aria-hidden="true"><use href="#i-truck" /></svg
+                >Envíos</a
+              >
+            </li>
+            <li>
+              <a href="/seller-onboarding"
+                ><svg class="ic" aria-hidden="true"><use href="#i-badge" /></svg
+                >Seller Onboarding</a
+              >
+            </li>
+          </ul>
+        </nav>
+        <div class="who">
+          <div class="who-row">
+            <div class="avatar" aria-hidden="true">D</div>
+            <div>
+              <div>dani_selene</div>
+              <small>admin</small>
+            </div>
+          </div>
+          <button class="logout" type="button">
+            <svg class="ic" aria-hidden="true"><use href="#i-logout" /></svg
+            >Cerrar Sesión
+          </button>
+        </div>
+      </aside>
+      <div class="scrim" id="scrim"></div>
+
+      <main id="main">
+        <div class="topbar">
+          <button
+            class="menu-btn"
+            id="menu-btn"
+            type="button"
+            aria-expanded="false"
+            aria-controls="sidebar"
+          >
+            <svg class="ic" aria-hidden="true"><use href="#i-menu" /></svg>Menú
+          </button>
+          <strong style="color: var(--lion); letter-spacing: -0.05em"
+            >SELENE</strong
+          >
+        </div>
+        <div class="content">
+          <header class="page-head">
+            <div>
+              <h1>Necesita atención</h1>
+              <p class="meta num" id="meta" aria-live="polite"></p>
+            </div>
+            <button class="btn-2" id="refresh" type="button">
+              <svg class="ic sm" id="refresh-ic" aria-hidden="true">
+                <use href="#i-refresh" /></svg
+              >Actualizar
+            </button>
+          </header>
+
+          <div class="cols">
+            <section class="panel" id="work" aria-labelledby="work-h">
+              <header class="panel-head">
+                <div>
+                  <h2 id="work-h">
+                    <svg class="ic sm" aria-hidden="true">
+                      <use href="#i-list" /></svg
+                    >Listas de pendientes
+                  </h2>
+                  <p id="summary"></p>
+                </div>
+              </header>
+              <div id="banner"></div>
+              <ul class="list" id="list"></ul>
+              <details class="uptodate" id="uptodate">
+                <summary>
+                  <svg class="ic sm" aria-hidden="true">
+                    <use href="#i-check" /></svg
+                  ><span id="uptodate-title"></span
+                  ><span class="names" id="uptodate-names"></span
+                  ><span class="toggle"
+                    ><span class="toggle-closed">Mostrar</span
+                    ><span class="toggle-open">Ocultar</span></span
+                  >
+                </summary>
+                <ul class="list" id="zero-list"></ul>
+              </details>
+            </section>
+
+            <section class="panel" aria-labelledby="feed-h">
+              <header class="panel-head">
+                <div>
+                  <h2 id="feed-h">
+                    <svg class="ic sm" aria-hidden="true">
+                      <use href="#i-clock" /></svg
+                    >Actividad reciente
+                  </h2>
+                  <p>Lo último que hizo cada administrador.</p>
+                </div>
+              </header>
+              <div class="feed-body" id="feed"></div>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div
+      class="review"
+      role="group"
+      aria-label="Controles de la maqueta, no forman parte del diseño"
+    >
+      <span>Maqueta</span>
+      <button type="button" data-state="normal" aria-pressed="true">
+        Día normal
+      </button>
+      <button type="button" data-state="clear" aria-pressed="false">
+        Todo al día
+      </button>
+      <button type="button" data-state="loading" aria-pressed="false">
+        Cargando
+      </button>
+      <button type="button" data-state="error" aria-pressed="false">
+        Error
+      </button>
+      <span class="sep" aria-hidden="true"></span>
+      <button type="button" data-width="1440" aria-pressed="true">
+        1440 px
+      </button>
+      <button type="button" data-width="1920" aria-pressed="false">
+        1920 px (a escala)
+      </button>
+      <button type="button" data-width="390" aria-pressed="false">
+        390 px
+      </button>
+    </div>
+
+    <script>
+      // Copy, order and links of apps/admin-web/src/features/home/logic/inbox-copy.ts (S11, S12).
+      const QUEUES = [
+        {
+          k: 'refunds',
+          label: 'Reembolsos con problema',
+          hint: 'El reembolso a un comprador no se completó. Ábrelo para que el comprador reciba su dinero.',
+          dest: 'Pagos › Necesita atención › Reembolsos',
+          href: '/payments?tab=action-required&view=refunds',
+          unit: ['reembolso', 'reembolsos'],
+          urgent: true,
+        },
+        {
+          k: 'failed',
+          label: 'Pagos con error o detenidos',
+          hint: 'El dinero de un vendedor no se pudo enviar o quedó en pausa. Revisa el motivo y vuelve a intentarlo.',
+          dest: 'Pagos › Necesita atención',
+          href: '/payments?tab=action-required&view=payouts',
+          unit: ['pago', 'pagos'],
+          urgent: true,
+        },
+        {
+          k: 'overdue',
+          label: 'Pagos vencidos',
+          hint: 'Pagos a vendedores que ya pasaron su fecha límite. Revísalos hoy para decidir qué hacer.',
+          dest: 'Pagos › Pagos vencidos',
+          href: '/payments?tab=overdue',
+          unit: ['pago', 'pagos'],
+          urgent: true,
+        },
+        {
+          k: 'disputes',
+          label: 'Disputas abiertas',
+          hint: 'Un comprador reportó un problema con su pedido. Revisa el caso y decide cómo resolverlo.',
+          dest: 'Disputas',
+          href: '/disputes',
+          unit: ['disputa', 'disputas'],
+        },
+        {
+          k: 'cancel',
+          label: 'Cancelaciones por revisar',
+          hint: 'Intentamos cancelar la guía, pero la paquetería no lo confirmó. Revisa el caso y decide.',
+          dest: 'Envíos',
+          href: '/shipments',
+          unit: ['envío', 'envíos'],
+        },
+        {
+          k: 'labels',
+          label: 'Guías sin confirmar',
+          hint: 'No sabemos si la guía de estos envíos se creó. Revisa con la paquetería y marca si existe o no.',
+          dest: 'Envíos',
+          href: '/shipments',
+          unit: ['guía', 'guías'],
+        },
+        {
+          k: 'late',
+          label: 'Paquetes que se movieron después de cancelar',
+          hint: 'Un paquete se movió después de cancelar el envío. Revisa que no vaya en camino.',
+          dest: 'Envíos',
+          href: '/shipments',
+          unit: ['envío', 'envíos'],
+        },
+        {
+          k: 'verify',
+          label: 'Productos en revisión',
+          hint: 'Revisa las fotos y los datos, y aprueba o rechaza la publicación.',
+          dest: 'Verificación',
+          href: '/verify',
+          unit: ['producto', 'productos'],
+        },
+        {
+          k: 'ready',
+          label: 'Pagos listos para liberar',
+          hint: 'Solo aparecen los que ya se pueden liberar. Libera el dinero al vendedor.',
+          dest: 'Pagos › Por liberar',
+          href: '/payments?tab=ready',
+          unit: ['pago', 'pagos'],
+        },
+      ];
+      // count + age in hours of the oldest item (S13)
+      const DATA = {
+        normal: {
+          refunds: [0],
+          failed: [1, 72],
+          overdue: [0],
+          disputes: [1, 26],
+          cancel: [0],
+          labels: [0],
+          late: [2, 5],
+          verify: [3, 50],
+          ready: [5, 6],
+        },
+        clear: Object.fromEntries(QUEUES.map((q) => [q.k, [0]])),
+      };
+      // Real labels of components/audit-actions.ts: the audit rows carry no object names.
+      // tone: ok (forest) for approvals and resolutions, bad (fire) for rejections, else neutral.
+      const FEED = [
+        {
+          day: 'Hoy',
+          who: 'memo_selene',
+          verb: 'aprobó la publicación',
+          ic: 'check-c',
+          tone: 'ok',
+          when: 'hace 12 minutos',
+          at: '10:30',
+        },
+        {
+          day: 'Hoy',
+          who: 'memo_selene',
+          verb: 'aprobó la publicación',
+          ic: 'check-c',
+          tone: 'ok',
+          when: 'hace 25 minutos',
+          at: '10:17',
+        },
+        {
+          day: 'Hoy',
+          who: 'dani_selene',
+          verb: 'anotó por qué sigue retenido un pago al vendedor',
+          ic: 'note',
+          when: 'hace 38 minutos',
+          at: '10:04',
+        },
+        {
+          day: 'Hoy',
+          who: 'karla_selene',
+          verb: 'cambió el estado de una cuenta',
+          ic: 'user-cog',
+          when: 'hace 1 hora',
+          at: '09:41',
+        },
+        {
+          day: 'Hoy',
+          who: 'dani_selene',
+          verb: 'resolvió una disputa a favor del vendedor',
+          ic: 'check-c',
+          tone: 'ok',
+          when: 'hace 3 horas',
+          at: '07:52',
+        },
+        {
+          day: 'Hoy',
+          who: 'dani_selene',
+          verb: 'empezó a revisar una disputa',
+          ic: 'eye',
+          when: 'hace 3 horas',
+          at: '07:31',
+        },
+        {
+          day: 'Hoy',
+          who: 'memo_selene',
+          verb: 'rechazó la publicación',
+          ic: 'x-c',
+          tone: 'bad',
+          when: 'hace 5 horas',
+          at: '05:40',
+        },
+        {
+          day: 'Ayer',
+          who: 'karla_selene',
+          verb: 'cambió el Sello de Verificación de un vendedor',
+          ic: 'badge',
+          when: 'ayer, 19:05',
+          at: '19:05',
+        },
+        {
+          day: 'Ayer',
+          who: 'dani_selene',
+          verb: 'restauró una publicación',
+          ic: 'undo',
+          when: 'ayer, 18:42',
+          at: '18:42',
+        },
+        {
+          day: 'Ayer',
+          who: 'memo_selene',
+          verb: 'aprobó la publicación',
+          ic: 'check-c',
+          tone: 'ok',
+          when: 'ayer, 16:10',
+          at: '16:10',
+        },
+        {
+          day: 'Ayer',
+          who: 'memo_selene',
+          verb: 'resolvió un problema con un reembolso',
+          ic: 'wallet',
+          tone: 'ok',
+          when: 'ayer, 15:02',
+          at: '15:02',
+        },
+        {
+          day: 'Ayer',
+          who: 'dani_selene',
+          verb: 'empezó a reembolsar al comprador un pago vencido',
+          ic: 'undo',
+          when: 'ayer, 12:31',
+          at: '12:31',
+        },
+      ];
+      const ISO = { Hoy: '2026-12-06', Ayer: '2026-12-05' };
+      const $ = (id) => document.getElementById(id);
+      const icon = (n, c = 'ic xs') =>
+        `<svg class="${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+      let state = 'normal';
+      let lastLoaded = 'normal';
+      let width = '1440';
+
+      function ageText(h) {
+        if (h < 1) return 'hace menos de 1 hora';
+        if (h < 24) return `hace ${h} ${h === 1 ? 'hora' : 'horas'}`;
+        const d = Math.floor(h / 24);
+        return `hace ${d} ${d === 1 ? 'día' : 'días'}`;
+      }
+
+      function row(q, entry, mode, lead) {
+        const [n, h] = entry || [];
+        const dest = `Abrir en ${q.dest}`;
+        if (mode === 'zero') {
+          return `<li><a class="row quiet" href="${q.href}" aria-label="${q.label}: sin pendientes. ${dest}">
+            <div class="row-label">${q.label}</div><div class="row-count">Sin pendientes</div>${icon('chev', 'ic sm chev')}</a></li>`;
+        }
+        let count,
+          spoken,
+          age = '';
+        if (mode === 'loading') {
+          count = '<span class="sk" style="width:36px;height:32px"></span>';
+          spoken = 'cargando';
+        } else if (mode === 'error') {
+          count = '<span class="nodata">Sin dato</span>';
+          spoken = 'no se pudo cargar';
+        } else {
+          const unit = q.unit[n === 1 ? 0 : 1];
+          count = `<span class="n num">${n}</span><span class="unit">${unit}</span>`;
+          spoken = `${n} ${unit}.`;
+          const stale = h > 48;
+          age = `<span class="age${stale ? ' stale' : ''}">${icon(stale ? 'hourglass' : 'clock')}El más antiguo: ${ageText(h)}${stale ? ' · lleva más de 2 días esperando' : ''}</span>`;
+          spoken += ` El más antiguo: ${ageText(h)}${stale ? ', lleva más de 2 días esperando' : ''}.`;
+        }
+        const isUrgent = mode === 'count' && q.urgent;
+        const badge = isUrgent ? '<span class="urgent">Urgente</span>' : '';
+        return `<li><a class="row${lead ? ' lead' : ''}" href="${q.href}" aria-label="${q.label}${isUrgent ? ', urgente' : ''}: ${spoken} ${dest}">
+          <div><div class="row-label">${q.label}${badge}</div>
+          <p class="row-hint">${q.hint}</p>
+          <div class="row-meta">${age}<span>${dest}</span></div></div>
+          <div class="row-count">${count}</div>${icon('chev', 'ic sm chev')}</a></li>`;
+      }
+
+      // Consecutive actions of the same admin on the same day share one name and avatar.
+      function blocks(items) {
+        const out = [];
+        for (const it of items) {
+          const last = out.at(-1);
+          if (last && last.who === it.who) last.acts.push(it);
+          else out.push({ who: it.who, acts: [it] });
+        }
+        return out;
+      }
+
+      function renderFeed(mode) {
+        if (mode === 'loading') {
+          $('feed').innerHTML =
+            '<ol class="tl" aria-hidden="true">' +
+            Array.from(
+              { length: 6 },
+              () =>
+                '<li class="blk"><span class="sk" style="width:32px;height:32px;border-radius:999px"></span><div style="padding-top:6px"><span class="sk" style="width:40%;height:12px"></span><br><span class="sk" style="width:85%;height:10px;margin-top:8px"></span></div></li>',
+            ).join('') +
+            '</ol>';
+          return;
+        }
+        if (mode === 'error') {
+          $('feed').innerHTML =
+            `<div class="feed-note" role="alert">${icon('alert', 'ic sm')}<span>No pudimos cargar la actividad.</span><button class="link-btn" type="button" id="feed-retry">Intentar de nuevo</button></div>`;
+          $('feed-retry').onclick = () => renderFeed('ok');
+          return;
+        }
+        const days = [...new Set(FEED.map((f) => f.day))];
+        $('feed').innerHTML = days
+          .map(
+            (d) =>
+              `<section class="day" aria-labelledby="day-${d}"><h3 id="day-${d}">${d}</h3><ol class="tl">${blocks(
+                FEED.filter((f) => f.day === d),
+              )
+                .map(
+                  (b) =>
+                    `<li class="blk"><span class="initials" aria-hidden="true">${b.who[0].toUpperCase()}</span><div><p class="name">${b.who}</p><ul class="acts">${b.acts
+                      .map(
+                        (a) =>
+                          `<li class="act">${icon(a.ic, `ic sm${a.tone ? ' ' + a.tone : ''}`)}<span><span class="sr-only">${b.who} </span>${a.verb}</span><time class="num" datetime="${ISO[d]}T${a.at}" title="${d} a las ${a.at}">${a.when}</time></li>`,
+                      )
+                      .join('')}</ul></div></li>`,
+                )
+                .join('')}</ol></section>`,
+          )
+          .join('');
+      }
+
+      function render() {
+        $('work').setAttribute('aria-busy', state === 'loading');
+        $('banner').innerHTML = '';
+        $('summary').textContent = '';
+        $('uptodate').hidden = true;
+        $('list').hidden = false;
+        $('refresh').disabled = state === 'loading';
+        $('refresh-ic').classList.toggle('spin', state === 'loading');
+        if (state === 'loading' || state === 'error') {
+          $('meta').textContent =
+            state === 'loading'
+              ? 'Buscando pendientes…'
+              : 'No se pudo actualizar · último intento a las 10:42';
+          $('list').innerHTML = QUEUES.map((q) => row(q, null, state)).join('');
+          if (state === 'error') {
+            $('banner').innerHTML =
+              `<div class="alert" role="alert">${icon('alert', 'ic')}<div><p class="title">No pudimos cargar los pendientes.</p><p class="body">Esto no quiere decir que no haya nada que hacer. Intenta de nuevo, o abre cada lista desde aquí abajo.</p></div><button class="btn-1" type="button" id="retry">${icon('refresh', 'ic sm')}Intentar de nuevo</button></div>`;
+            $('retry').onclick = () => refresh('normal');
+          }
+          renderFeed(state === 'loading' ? 'loading' : 'ok');
+          return;
+        }
+        const data = DATA[state];
+        const open = QUEUES.filter((q) => data[q.k][0] > 0);
+        const zero = QUEUES.filter((q) => data[q.k][0] === 0);
+        $('meta').textContent = 'Actualizado hace 1 minuto (10:42)';
+        if (open.length)
+          $('summary').textContent =
+            `Tienes pendientes en ${open.length} de ${QUEUES.length} listas. Empieza por la de arriba.`;
+        else
+          $('banner').innerHTML =
+            `<div class="clear" role="status"><span class="halo">${icon('check-c', 'ic')}</span><p class="title">Todo al día.</p><p class="body">No hay nada pendiente.</p></div>`;
+        $('list').innerHTML = open
+          .map((q, i) => row(q, data[q.k], 'count', i === 0))
+          .join('');
+        $('list').hidden = !open.length;
+        $('uptodate').hidden = !zero.length;
+        $('uptodate').open = !open.length;
+        $('uptodate-title').textContent =
+          `Al día · ${zero.length} ${zero.length === 1 ? 'lista' : 'listas'} sin pendientes`;
+        $('uptodate-names').textContent = open.length
+          ? zero.map((q) => q.label).join(', ')
+          : '';
+        $('zero-list').innerHTML = zero
+          .map((q) => row(q, data[q.k], 'zero'))
+          .join('');
+        renderFeed('ok');
+      }
+
+      function setState(s) {
+        state = s;
+        if (s !== 'loading') lastLoaded = s;
+        document
+          .querySelectorAll('[data-state]')
+          .forEach((b) =>
+            b.setAttribute('aria-pressed', b.dataset.state === s),
+          );
+        render();
+      }
+      function refresh(after) {
+        setState('loading');
+        setTimeout(
+          () =>
+            setState(after || (lastLoaded === 'error' ? 'normal' : lastLoaded)),
+          900,
+        );
+      }
+
+      // 1920 px is drawn at its real layout width and scaled down to fit the artboard viewport.
+      function applyWidth() {
+        const app = $('app');
+        app.classList.toggle('narrow', width === '390');
+        if (width === '1920') {
+          const s = Math.min(1, window.innerWidth / 1920);
+          Object.assign(app.style, {
+            width: '1920px',
+            height: `${100 / s}vh`,
+            margin: '0',
+            transform: `scale(${s})`,
+            transformOrigin: 'top left',
+          });
+        } else {
+          app.removeAttribute('style');
+        }
+        document
+          .querySelectorAll('[data-width]')
+          .forEach((x) =>
+            x.setAttribute('aria-pressed', x.dataset.width === width),
+          );
+      }
+
+      document
+        .querySelectorAll('[data-state]')
+        .forEach((b) => (b.onclick = () => setState(b.dataset.state)));
+      document.querySelectorAll('[data-width]').forEach(
+        (b) =>
+          (b.onclick = () => {
+            width = b.dataset.width;
+            applyWidth();
+          }),
+      );
+      window.addEventListener('resize', applyWidth);
+      $('refresh').onclick = () => refresh();
+
+      // Drawer below 1024 px: focus moves into the nav, Escape and the scrim close it and return focus.
+      function setNav(open) {
+        $('app').classList.toggle('nav-open', open);
+        $('menu-btn').setAttribute('aria-expanded', open);
+        if (open) $('sidebar').querySelector('a').focus();
+        else $('menu-btn').focus();
+      }
+      $('menu-btn').onclick = () => setNav(true);
+      $('scrim').onclick = () => setNav(false);
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && $('app').classList.contains('nav-open'))
+          setNav(false);
+      });
+
+      setState('normal');
+    </script>
+  </body>
+</html>

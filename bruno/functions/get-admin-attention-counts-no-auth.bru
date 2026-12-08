@@ -1,0 +1,26 @@
+meta {
+  name: get-admin-attention-counts-no-auth
+  type: http
+  seq: 204
+}
+
+get {
+  url: {{baseUrl}}/functions/v1/get-admin-attention-counts
+  body: none
+  auth: none
+}
+
+headers {
+  apikey: {{publishableKey}}
+}
+
+tests {
+  test("rejects the counts without a user token", function () {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody()).to.deep.equal({ error: "AUTH_REQUIRED" });
+  });
+}
+
+docs {
+  Needs the functions server: run `bun run functions:serve` right before the calls (it exits about 60 s after the last request). Proves the counts refuse anonymous callers.
+}

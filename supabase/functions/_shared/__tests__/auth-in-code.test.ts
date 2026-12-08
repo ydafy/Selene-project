@@ -61,6 +61,7 @@ const EXPECTED: Record<string, Mechanism> = {
   'envia-webhook': 'envia-signature',
   'generate-return-label': 'user-token',
   'generate-shipping-label': 'user-token',
+  'get-admin-attention-counts': 'user-token',
   'get-connect-payout-release-queue': 'user-token',
   'get-seller-onboarding': 'user-token',
   'get-shipping-quote': 'user-token',

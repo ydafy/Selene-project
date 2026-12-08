@@ -61,7 +61,7 @@ export const Layout = () => {
           <span className="block text-2xl font-bold text-lion tracking-tighter">
             SELENE
           </span>
-          <p className="text-[10px] text-blue-light uppercase tracking-widest mt-1">
+          <p className="text-[11px] text-platinum uppercase tracking-widest mt-1">
             Admin Panel
           </p>
         </div>
@@ -79,11 +79,14 @@ export const Layout = () => {
                 className={`w-full flex items-center justify-between p-3 rounded-xl transition-all outline-none focus:ring-2 focus:ring-lion/50 cursor-pointer ${
                   isActive
                     ? 'bg-lion text-night font-semibold'
-                    : 'hover:bg-white/5 text-blue-light'
+                    : 'hover:bg-white/5 text-platinum'
                 }`}
               >
                 <div className="flex items-center gap-3">
-                  <item.icon size={20} />
+                  <item.icon
+                    size={20}
+                    className={isActive ? undefined : 'text-blue-light'}
+                  />
                   <span className="text-sm">{item.name}</span>
                 </div>
                 {isActive && <ChevronRight size={16} />}
@@ -101,16 +104,16 @@ export const Layout = () => {
               <p className="text-sm font-medium truncate">
                 {profile?.username || 'Admin'}
               </p>
-              <p className="text-[10px] text-blue-light truncate">
+              <p className="text-[11px] text-platinum truncate">
                 {profile?.role}
               </p>
             </div>
           </div>
           <button
             onClick={signOut}
-            className="w-full flex items-center gap-3 p-3 text-fire hover:bg-fire/10 rounded-xl transition-colors text-sm outline-none focus:ring-2 focus:ring-lion/50 cursor-pointer"
+            className="w-full flex items-center gap-3 p-3 text-platinum hover:bg-fire/10 rounded-xl transition-colors text-sm outline-none focus:ring-2 focus:ring-lion/50 cursor-pointer"
           >
-            <LogOut size={20} />
+            <LogOut size={20} className="text-fire" />
             Cerrar Sesión
           </button>
         </div>

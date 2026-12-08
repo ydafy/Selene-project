@@ -1,0 +1,23 @@
+meta {
+  name: get-admin-attention-counts-anon-key
+  type: http
+  seq: 205
+}
+
+get {
+  url: {{baseUrl}}/functions/v1/get-admin-attention-counts
+  body: none
+  auth: none
+}
+
+headers {
+  apikey: {{publishableKey}}
+  Authorization: Bearer {{publishableKey}}
+}
+
+tests {
+  test("a publishable key sent as a bearer token is not a user session and is refused", function () {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody()).to.deep.equal({ error: "AUTH_REQUIRED" });
+  });
+}

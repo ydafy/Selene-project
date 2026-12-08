@@ -1,0 +1,1114 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Selene Admin · Inicio · Paneles por área</title>
+    <style>
+      :root {
+        --night: #121212;
+        --state-gray: #1e1e1e;
+        --platinum: #e4e4e4;
+        --blue-light: #6f839f;
+        --lion: #bd9f65;
+        --forest: #28a745;
+        --fire: #dc3545;
+        --hair: rgba(255, 255, 255, 0.05);
+        --hair-2: rgba(255, 255, 255, 0.1);
+        --fill: rgba(255, 255, 255, 0.05);
+        --surface-subtle: rgba(255, 255, 255, 0.03);
+        --lion-10: rgba(189, 159, 101, 0.1);
+        --lion-20: rgba(189, 159, 101, 0.2);
+        --fire-10: rgba(220, 53, 69, 0.1);
+        --skeleton: rgba(255, 255, 255, 0.08);
+        --backdrop: rgba(18, 18, 18, 0.8);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+      body {
+        background: var(--night);
+        color: var(--platinum);
+        font-family:
+          Montserrat,
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+      }
+      :focus-visible {
+        outline: 2px solid var(--lion);
+        outline-offset: 2px;
+        border-radius: 8px;
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+      .ic {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .ic.sm {
+        width: 16px;
+        height: 16px;
+      }
+
+      /* Shell (apps/admin-web/src/app/layout.tsx) */
+      .app {
+        container: app / inline-size;
+        position: relative;
+        display: flex;
+        height: 100vh;
+        margin: 0 auto;
+        overflow: hidden;
+      }
+      .app.narrow {
+        width: 390px;
+        border-inline: 1px solid var(--hair-2);
+      }
+      .sidebar {
+        width: 256px;
+        flex: none;
+        background: var(--state-gray);
+        border-right: 1px solid var(--hair);
+        display: flex;
+        flex-direction: column;
+        transition: transform 0.3s;
+      }
+      .brand {
+        padding: 24px;
+      }
+      .brand strong {
+        display: block;
+        font-size: 24px;
+        font-weight: 700;
+        color: var(--lion);
+        letter-spacing: -0.05em;
+      }
+      .brand span {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+      }
+      .nav {
+        flex: 1;
+        padding: 0 16px;
+        margin: 0;
+        list-style: none;
+        display: grid;
+        gap: 8px;
+        align-content: start;
+      }
+      .nav a {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 44px;
+        padding: 0 12px;
+        border-radius: 12px;
+        font-size: 14px;
+      }
+      .nav a .ic {
+        color: var(--blue-light);
+      }
+      .nav a:hover {
+        background: var(--fill);
+      }
+      .nav a[aria-current='page'] {
+        background: var(--lion);
+        color: var(--night);
+        font-weight: 600;
+      }
+      .nav a[aria-current='page'] .ic {
+        color: var(--night);
+      }
+      .who {
+        padding: 16px;
+        border-top: 1px solid var(--hair);
+      }
+      .who-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 8px;
+        margin-bottom: 8px;
+      }
+      .avatar {
+        width: 32px;
+        height: 32px;
+        border-radius: 999px;
+        background: var(--lion-20);
+        color: var(--lion);
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+      }
+      .who small {
+        display: block;
+        font-size: 11px;
+      }
+      .logout {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 12px;
+        background: none;
+        font-size: 14px;
+      }
+      .logout .ic {
+        color: var(--fire);
+      }
+      .logout:hover {
+        background: var(--fire-10);
+      }
+      .topbar {
+        display: none;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .menu-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--hair-2);
+        border-radius: 12px;
+        background: none;
+      }
+      .scrim {
+        display: none;
+      }
+      main {
+        flex: 1;
+        min-width: 0;
+        overflow-y: auto;
+        padding: 32px;
+      }
+      .content {
+        animation: fadeIn 0.3s ease-out;
+        max-width: 1180px;
+      }
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      /* Page */
+      .page-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 24px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 28px;
+        line-height: 36px;
+        font-weight: 500;
+      }
+      .meta {
+        margin: 4px 0 0;
+        font-size: 12px;
+        color: var(--blue-light);
+      }
+      .btn-2 {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--fill);
+        font-size: 14px;
+      }
+      .btn-2:hover {
+        background: var(--hair-2);
+      }
+      .btn-1 {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--lion);
+        color: var(--night);
+        font-weight: 700;
+      }
+
+      /* Area panels: state-gray surface, so every text inside is platinum (blue-light is 4.3:1 there) */
+      .panels {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+        align-items: start;
+      }
+      .panel {
+        background: var(--state-gray);
+        border: 1px solid var(--hair);
+        border-radius: 16px;
+        overflow: hidden;
+      }
+      .panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 16px 20px;
+        border-bottom: 1px solid var(--hair);
+      }
+      .panel-head h2 {
+        margin: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 16px;
+        font-weight: 500;
+      }
+      .panel-head h2 .ic {
+        color: var(--blue-light);
+      }
+      .panel-status {
+        font-size: 12px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+      }
+      .panel-status .ic {
+        color: var(--forest);
+      }
+      .panel-status strong {
+        font-weight: 700;
+      }
+      .rows {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .rows li + li {
+        border-top: 1px solid var(--hair);
+      }
+      .row {
+        position: relative;
+        display: grid;
+        grid-template-columns: 1fr auto 16px;
+        align-items: center;
+        gap: 12px;
+        min-height: 68px;
+        padding: 12px 16px 12px 20px;
+      }
+      .row:hover {
+        background: var(--fill);
+      }
+      .row:focus-visible {
+        outline-offset: -2px;
+      }
+      .row.is-urgent::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 12px;
+        bottom: 12px;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: var(--fire);
+      }
+      .row-label {
+        font-size: 14px;
+        font-weight: 500;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .row-dest {
+        margin-top: 2px;
+        font-size: 12px;
+      }
+      .row-count {
+        text-align: right;
+        min-width: 48px;
+      }
+      .row-count .n {
+        font-size: 24px;
+        font-weight: 700;
+        line-height: 1;
+      }
+      .row-count .zero {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+      }
+      .row-count .zero .ic {
+        color: var(--forest);
+      }
+      .row .chev {
+        color: var(--blue-light);
+      }
+      .row.is-zero .row-label {
+        font-weight: 400;
+      }
+      .urgent {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 8px;
+        border: 1px solid var(--fire);
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+      }
+      .nodata {
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .sk {
+        display: inline-block;
+        background: var(--skeleton);
+        border-radius: 6px;
+        animation: pulse 1.5s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.4;
+        }
+      }
+
+      .banner {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        padding: 16px;
+        border-radius: 16px;
+        margin-bottom: 16px;
+      }
+      .banner p {
+        margin: 0;
+      }
+      .banner .title {
+        font-weight: 600;
+      }
+      .banner .body {
+        font-size: 13px;
+        margin-top: 2px;
+      }
+      .banner.error {
+        background: var(--fire-10);
+        border: 1px solid var(--fire);
+      }
+      .banner.error > .ic {
+        color: var(--fire);
+      }
+      .banner.error .btn-1 {
+        margin-left: auto;
+        flex: none;
+      }
+      .banner.calm {
+        border: 1px solid var(--hair-2);
+      }
+      .banner.calm > .ic {
+        color: var(--forest);
+      }
+      .banner.calm .body {
+        color: var(--blue-light);
+      }
+
+      /* Feed below the panels, on the page background */
+      .feed {
+        margin-top: 32px;
+      }
+      .feed h2 {
+        margin: 0 0 8px;
+        font-size: 13px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .feed h2 .ic {
+        color: var(--blue-light);
+      }
+      .feed ol {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        column-gap: 40px;
+        border-top: 1px solid var(--hair-2);
+      }
+      .feed li {
+        display: grid;
+        grid-template-columns: 16px 1fr auto;
+        gap: 12px;
+        padding: 12px 0;
+        border-bottom: 1px solid var(--hair);
+        font-size: 13px;
+      }
+      .feed li .ic {
+        margin-top: 2px;
+      }
+      .feed time {
+        font-size: 12px;
+        color: var(--blue-light);
+        white-space: nowrap;
+      }
+      .feed q {
+        quotes: '“' '”';
+        font-weight: 500;
+      }
+      .t-forest {
+        color: var(--forest);
+      }
+      .t-fire {
+        color: var(--fire);
+      }
+      .t-blue {
+        color: var(--blue-light);
+      }
+
+      /* Review controls: artboard tooling, not part of the design */
+      .review {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        z-index: 100;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        max-width: calc(100vw - 32px);
+        padding: 8px;
+        border: 1px dashed var(--hair-2);
+        border-radius: 12px;
+        background: var(--state-gray);
+        font-size: 12px;
+      }
+      .review span {
+        padding: 0 6px;
+      }
+      .review button {
+        min-height: 32px;
+        padding: 0 10px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: none;
+      }
+      .review button[aria-pressed='true'] {
+        background: var(--lion-10);
+        border-color: var(--lion-20);
+      }
+      .review .sep {
+        width: 1px;
+        height: 20px;
+        background: var(--hair-2);
+        padding: 0;
+      }
+
+      /* Adaptive: below 1024 px the sidebar becomes a drawer (same breakpoint as layout.tsx) */
+      @container app (max-width: 1023px) {
+        .sidebar {
+          position: absolute;
+          inset: 0 auto 0 0;
+          z-index: 50;
+          transform: translateX(-100%);
+          visibility: hidden;
+        }
+        .app.nav-open .sidebar {
+          transform: none;
+          visibility: visible;
+        }
+        .app.nav-open .scrim {
+          display: block;
+          position: absolute;
+          inset: 0;
+          z-index: 40;
+          background: var(--backdrop);
+        }
+        .topbar {
+          display: flex;
+        }
+        main {
+          padding: 16px;
+        }
+        .panels {
+          grid-template-columns: 1fr 1fr;
+        }
+        .feed ol {
+          grid-template-columns: 1fr;
+        }
+      }
+      @container app (max-width: 700px) {
+        .panels {
+          grid-template-columns: 1fr;
+        }
+      }
+      @container app (max-width: 560px) {
+        .page-head {
+          flex-direction: column;
+          align-items: stretch;
+        }
+        h1 {
+          font-size: 22px;
+          line-height: 29px;
+        }
+        .row {
+          grid-template-columns: 1fr auto;
+          padding-inline: 16px 12px;
+        }
+        .row .chev {
+          display: none;
+        }
+        .banner.error {
+          flex-wrap: wrap;
+        }
+        .banner.error .btn-1 {
+          margin-left: 32px;
+        }
+        .feed li {
+          grid-template-columns: 16px 1fr;
+        }
+        .feed time {
+          grid-column: 2;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-home" viewBox="0 0 24 24">
+        <path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" />
+      </symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24">
+        <path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z" />
+        <path d="m9 12 2 2 4-4" />
+      </symbol>
+      <symbol id="i-users" viewBox="0 0 24 24">
+        <circle cx="9" cy="8" r="4" />
+        <path
+          d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8M22 21c0-3-2-5-4-5.6"
+        />
+      </symbol>
+      <symbol id="i-gavel" viewBox="0 0 24 24">
+        <path d="m14 4 6 6M8 10l6 6M11 7l6 6M3 21l7-7" />
+      </symbol>
+      <symbol id="i-package" viewBox="0 0 24 24">
+        <path d="M3 7l9-4 9 4v10l-9 4-9-4z" />
+        <path d="M3 7l9 4 9-4M12 11v10" />
+      </symbol>
+      <symbol id="i-wallet" viewBox="0 0 24 24">
+        <rect x="3" y="6" width="18" height="14" rx="2" />
+        <path d="M3 10h18M16 15h2" />
+      </symbol>
+      <symbol id="i-truck" viewBox="0 0 24 24">
+        <path d="M3 6h11v10H3zM14 10h4l3 3v3h-7" />
+        <circle cx="7" cy="18" r="2" />
+        <circle cx="17" cy="18" r="2" />
+      </symbol>
+      <symbol id="i-badge" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m8.5 12 2.5 2.5 4.5-5" />
+      </symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24">
+        <path d="M9 21H5V3h4M16 17l5-5-5-5M21 12H9" />
+      </symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24">
+        <path d="M4 6h16M4 12h16M4 18h16" />
+      </symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v6M12 16.5v.5" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24">
+        <path d="m5 12 5 5 9-10" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24">
+        <path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" />
+      </symbol>
+      <symbol id="i-x" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m9 9 6 6M15 9l-6 6" />
+      </symbol>
+      <symbol id="i-restore" viewBox="0 0 24 24">
+        <path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.5M4 4v4.5h4.5" />
+      </symbol>
+      <symbol id="i-ban" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="m6 6 12 12" />
+      </symbol>
+      <symbol id="i-cash" viewBox="0 0 24 24">
+        <rect x="2" y="6" width="20" height="12" rx="2" />
+        <circle cx="12" cy="12" r="2.5" />
+      </symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v5l3 2" />
+      </symbol>
+    </svg>
+
+    <div class="app" id="app">
+      <aside class="sidebar" id="sidebar" aria-label="Navegación principal">
+        <div class="brand">
+          <strong>SELENE</strong><span>Panel de administración</span>
+        </div>
+        <nav aria-label="Secciones">
+          <ul class="nav">
+            <li>
+              <a href="/" aria-current="page"
+                ><svg class="ic"><use href="#i-home" /></svg>Inicio</a
+              >
+            </li>
+            <li>
+              <a href="/verify"
+                ><svg class="ic"><use href="#i-shield" /></svg>Verificación</a
+              >
+            </li>
+            <li>
+              <a href="/users"
+                ><svg class="ic"><use href="#i-users" /></svg>Usuarios</a
+              >
+            </li>
+            <li>
+              <a href="/disputes"
+                ><svg class="ic"><use href="#i-gavel" /></svg>Disputas</a
+              >
+            </li>
+            <li>
+              <a href="/products"
+                ><svg class="ic"><use href="#i-package" /></svg>Productos</a
+              >
+            </li>
+            <li>
+              <a href="/payments"
+                ><svg class="ic"><use href="#i-wallet" /></svg>Pagos</a
+              >
+            </li>
+            <li>
+              <a href="/shipments"
+                ><svg class="ic"><use href="#i-truck" /></svg>Envíos</a
+              >
+            </li>
+            <li>
+              <a href="/seller-onboarding"
+                ><svg class="ic"><use href="#i-badge" /></svg>Onboarding de
+                vendedores</a
+              >
+            </li>
+          </ul>
+        </nav>
+        <div class="who">
+          <div class="who-row">
+            <div class="avatar" aria-hidden="true">A</div>
+            <div>
+              <div>admin_selene</div>
+              <small>admin</small>
+            </div>
+          </div>
+          <button class="logout" type="button">
+            <svg class="ic"><use href="#i-logout" /></svg>Cerrar sesión
+          </button>
+        </div>
+      </aside>
+      <div class="scrim" id="scrim"></div>
+
+      <main id="main">
+        <div class="topbar">
+          <button
+            class="menu-btn"
+            id="menu-btn"
+            type="button"
+            aria-expanded="false"
+            aria-controls="sidebar"
+          >
+            <svg class="ic"><use href="#i-menu" /></svg>Menú
+          </button>
+          <strong style="color: var(--lion); letter-spacing: -0.05em"
+            >SELENE</strong
+          >
+        </div>
+        <div class="content">
+          <header class="page-head">
+            <div>
+              <h1>Necesita atención</h1>
+              <p class="meta" id="meta" aria-live="polite"></p>
+            </div>
+            <button class="btn-2" id="refresh" type="button">
+              <svg class="ic sm"><use href="#i-refresh" /></svg>Actualizar
+            </button>
+          </header>
+          <div id="banner"></div>
+          <div
+            class="panels"
+            id="panels"
+            role="group"
+            aria-label="Colas por área"
+          ></div>
+          <section class="feed" aria-labelledby="feed-h">
+            <h2 id="feed-h">
+              <svg class="ic sm"><use href="#i-clock" /></svg>Actividad reciente
+            </h2>
+            <ol id="feed"></ol>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <div
+      class="review"
+      role="group"
+      aria-label="Controles de la maqueta, no forman parte del diseño"
+    >
+      <span>Maqueta</span>
+      <button type="button" data-state="normal" aria-pressed="true">
+        Día normal
+      </button>
+      <button type="button" data-state="clear" aria-pressed="false">
+        Todo al día
+      </button>
+      <button type="button" data-state="loading" aria-pressed="false">
+        Cargando
+      </button>
+      <button type="button" data-state="error" aria-pressed="false">
+        Error
+      </button>
+      <span class="sep" aria-hidden="true"></span>
+      <button type="button" data-width="wide" aria-pressed="true">
+        1440 px
+      </button>
+      <button type="button" data-width="narrow" aria-pressed="false">
+        390 px
+      </button>
+    </div>
+
+    <script>
+      const AREAS = [
+        {
+          name: 'Confianza',
+          slug: 'confianza',
+          icon: 'shield',
+          queues: [
+            {
+              k: 'verify',
+              label: 'Productos en revisión',
+              dest: 'Verificación',
+              href: '/verify',
+            },
+            {
+              k: 'disputes',
+              label: 'Disputas abiertas',
+              dest: 'Disputas',
+              href: '/disputes',
+            },
+          ],
+        },
+        {
+          name: 'Dinero',
+          slug: 'dinero',
+          icon: 'wallet',
+          queues: [
+            {
+              k: 'ready',
+              label: 'Pagos listos para liberar',
+              dest: 'Pagos › Por liberar',
+              href: '/payments',
+            },
+            {
+              k: 'overdue',
+              label: 'Pagos vencidos',
+              dest: 'Pagos › Pagos vencidos',
+              href: '/payments',
+              urgent: true,
+            },
+            {
+              k: 'failed',
+              label: 'Pagos con error o detenidos',
+              dest: 'Pagos › Necesita atención',
+              href: '/payments',
+              urgent: true,
+            },
+            {
+              k: 'refunds',
+              label: 'Reembolsos con problema',
+              dest: 'Pagos › Necesita atención › Reembolsos',
+              href: '/payments',
+              urgent: true,
+            },
+          ],
+        },
+        {
+          name: 'Envíos',
+          slug: 'envios',
+          icon: 'truck',
+          queues: [
+            {
+              k: 'cancel',
+              label: 'Cancelaciones por revisar',
+              dest: 'Envíos',
+              href: '/shipments',
+            },
+            {
+              k: 'late',
+              label: 'Actividad tardía del transportista',
+              dest: 'Envíos',
+              href: '/shipments',
+            },
+            {
+              k: 'labels',
+              label: 'Guías sin confirmar',
+              dest: 'Envíos',
+              href: '/shipments',
+            },
+          ],
+        },
+      ];
+      const COUNTS = {
+        normal: {
+          verify: 3,
+          disputes: 1,
+          ready: 5,
+          overdue: 0,
+          failed: 1,
+          refunds: 0,
+          cancel: 0,
+          late: 2,
+          labels: 0,
+        },
+        clear: {
+          verify: 0,
+          disputes: 0,
+          ready: 0,
+          overdue: 0,
+          failed: 0,
+          refunds: 0,
+          cancel: 0,
+          late: 0,
+          labels: 0,
+        },
+      };
+      const FEED = [
+        {
+          icon: 'check',
+          tone: 'forest',
+          text: 'aprobó el producto <q>RTX 3070 Gaming OC 8 GB</q> de @carlos_pc',
+          when: 'hace 12 min',
+        },
+        {
+          icon: 'cash',
+          tone: 'blue',
+          text: 'liberó el pago del envío #A1B2C3',
+          when: 'hace 38 min',
+        },
+        {
+          icon: 'ban',
+          tone: 'fire',
+          text: 'suspendió a @user_x',
+          when: 'hace 1 h',
+        },
+        {
+          icon: 'gavel',
+          tone: 'blue',
+          text: 'resolvió a favor del vendedor la disputa del envío #F7K2Q9',
+          when: 'hace 3 h',
+        },
+        {
+          icon: 'x',
+          tone: 'fire',
+          text: 'rechazó el producto <q>Ryzen 7 5800X</q> de @tecnomty',
+          when: 'hace 5 h',
+        },
+        {
+          icon: 'restore',
+          tone: 'blue',
+          text: 'restauró el producto <q>Fuente EVGA 750 W Gold</q> de @gpu_gdl',
+          when: 'ayer, 18:42',
+        },
+      ];
+      const $ = (id) => document.getElementById(id);
+      const icon = (n, c = 'ic sm') =>
+        `<svg class="${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+      let state = 'normal';
+      let lastLoaded = 'normal';
+
+      function row(q, n) {
+        let count,
+          spoken,
+          cls = '';
+        if (state === 'loading') {
+          count = '<span class="sk" style="width:32px;height:24px"></span>';
+          spoken = 'cargando';
+        } else if (state === 'error') {
+          count = '<span class="nodata">Sin dato</span>';
+          spoken = 'sin dato';
+        } else if (n === 0) {
+          count = `<span class="zero">${icon('check')}<span class="num">0</span></span>`;
+          spoken = '0, al día';
+          cls = ' is-zero';
+        } else {
+          count = `<span class="n num">${n}</span>`;
+          spoken = String(n);
+          if (q.urgent) cls = ' is-urgent';
+        }
+        const badge =
+          cls === ' is-urgent' ? '<span class="urgent">Urgente</span>' : '';
+        return `<li><a class="row${cls}" href="${q.href}" aria-label="${q.label}: ${spoken}. Abrir ${q.dest}">
+      <div><div class="row-label">${q.label}${badge}</div><div class="row-dest">${n === 0 ? 'Al día · ' : ''}Abrir ${q.dest}</div></div>
+      <div class="row-count">${count}</div>${icon('chev', 'ic sm chev')}</a></li>`;
+      }
+
+      function panel(area, counts) {
+        let status;
+        if (state === 'loading') status = 'Cargando…';
+        else if (state === 'error') status = 'Sin dato';
+        else {
+          const open = area.queues.filter((q) => counts[q.k] > 0).length;
+          status = open
+            ? `<strong class="num">${open}</strong>&nbsp;de ${area.queues.length} con pendientes`
+            : `${icon('check')}Al día`;
+        }
+        return `<section class="panel" aria-labelledby="h-${area.slug}" aria-busy="${state === 'loading'}">
+      <header class="panel-head"><h2 id="h-${area.slug}">${icon(area.icon, 'ic')}${area.name}</h2><span class="panel-status">${status}</span></header>
+      <ul class="rows">${area.queues.map((q) => row(q, counts ? counts[q.k] : null)).join('')}</ul></section>`;
+      }
+
+      function render() {
+        const counts = COUNTS[state];
+        $('banner').innerHTML = '';
+        if (state === 'loading') $('meta').textContent = 'Cargando conteos…';
+        else if (state === 'error') {
+          $('meta').textContent =
+            'No se pudo actualizar · último intento a las 10:42';
+          $('banner').innerHTML =
+            `<div class="banner error" role="alert">${icon('alert', 'ic')}<div><p class="title">No se pudieron cargar los conteos.</p><p class="body">No sabemos cuántos pendientes hay; no significa que estén en 0. Cada cola sigue abriendo su pantalla.</p></div><button class="btn-1" type="button" id="retry">${icon('refresh')}Reintentar</button></div>`;
+          $('retry').onclick = () => refresh('normal');
+        } else {
+          $('meta').textContent = 'Actualizado a las 10:42 · hace 1 min';
+          if (Object.values(counts).every((n) => n === 0))
+            $('banner').innerHTML =
+              `<div class="banner calm" role="status">${icon('check', 'ic')}<div><p class="title">Todo al día</p><p class="body">Las 9 colas están en 0. No hay nada que decidir ahora.</p></div></div>`;
+        }
+        $('panels').innerHTML = AREAS.map((a) => panel(a, counts)).join('');
+        $('feed').innerHTML =
+          state === 'loading'
+            ? Array.from(
+                { length: 4 },
+                () =>
+                  '<li aria-hidden="true"><span class="sk" style="width:16px;height:16px;border-radius:999px"></span><span class="sk" style="width:80%;height:12px"></span><span class="sk" style="width:56px;height:10px"></span></li>',
+              ).join('')
+            : FEED.map(
+                (f) =>
+                  `<li>${icon(f.icon, 'ic sm t-' + f.tone)}<div><strong>admin_selene</strong> ${f.text}</div><time>${f.when}</time></li>`,
+              ).join('');
+      }
+
+      function setState(s) {
+        state = s;
+        if (s !== 'loading') lastLoaded = s;
+        document
+          .querySelectorAll('[data-state]')
+          .forEach((b) =>
+            b.setAttribute('aria-pressed', b.dataset.state === s),
+          );
+        render();
+      }
+      function refresh(after) {
+        setState('loading');
+        setTimeout(
+          () =>
+            setState(after || (lastLoaded === 'error' ? 'normal' : lastLoaded)),
+          900,
+        );
+      }
+
+      document
+        .querySelectorAll('[data-state]')
+        .forEach((b) => (b.onclick = () => setState(b.dataset.state)));
+      document.querySelectorAll('[data-width]').forEach(
+        (b) =>
+          (b.onclick = () => {
+            $('app').classList.toggle('narrow', b.dataset.width === 'narrow');
+            document
+              .querySelectorAll('[data-width]')
+              .forEach((x) => x.setAttribute('aria-pressed', x === b));
+          }),
+      );
+      $('refresh').onclick = () => refresh();
+
+      // Drawer below 1024 px: focus moves into the nav, Escape and the scrim close it and return focus.
+      function setNav(open) {
+        $('app').classList.toggle('nav-open', open);
+        $('menu-btn').setAttribute('aria-expanded', open);
+        if (open) $('sidebar').querySelector('a').focus();
+        else $('menu-btn').focus();
+      }
+      $('menu-btn').onclick = () => setNav(true);
+      $('scrim').onclick = () => setNav(false);
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && $('app').classList.contains('nav-open'))
+          setNav(false);
+      });
+
+      setState('normal');
+    </script>
+  </body>
+</html>

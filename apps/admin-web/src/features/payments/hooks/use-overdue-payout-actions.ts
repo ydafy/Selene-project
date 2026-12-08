@@ -4,6 +4,7 @@ import {
   recordPayoutHoldNote,
   refundOverduePayout,
 } from '../lib/overdue-payouts-api';
+import { ADMIN_ATTENTION_COUNTS_KEY } from '@/shared/lib/admin-attention-key';
 import { getErrorCode } from '@/shared/utils/get-error-code';
 import { centsToMoney } from '@/shared/utils/cents-to-money';
 import { formatCurrency } from '@/shared/utils/format-currency';
@@ -50,7 +51,10 @@ export function useRefundOverduePayout() {
       if (result.status === 'refunded')
         toast.success(`Reembolso hecho: ${amount} al comprador.`);
       else toast.info(`Reembolso de ${amount} pendiente en Stripe.`);
-      await refreshQueue();
+      await Promise.all([
+        refreshQueue(),
+        queryClient.invalidateQueries({ queryKey: ADMIN_ATTENTION_COUNTS_KEY }),
+      ]);
     },
     onError: async (error) => {
       await refreshQueue();

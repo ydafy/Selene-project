@@ -105,8 +105,6 @@ if (process.env.MONEY_CENTS_READS_CHILD !== '1') {
     }),
   }));
 
-  const { useAdminStats } =
-    await import('@/features/home/hooks/use-admin-stats');
   const { useActiveDisputes } =
     await import('@/features/disputes/hooks/use-active-disputes');
   const { useUserDetail } =
@@ -122,33 +120,6 @@ if (process.env.MONEY_CENTS_READS_CHILD !== '1') {
     hook();
     return queryFn({ pageParam: 0 });
   }
-
-  it('sums the dashboard money in integer cents', async () => {
-    const stats = (await run(useAdminStats, {
-      'admin_connect_payout_release_view|release_amount_cents, is_eligible': [
-        { release_amount_cents: 1000, is_eligible: true },
-        { release_amount_cents: 2550, is_eligible: true },
-        { release_amount_cents: 999, is_eligible: false },
-      ],
-      'orders|total_amount_cents, service_fee_amount_cents': [
-        { total_amount_cents: 123456, service_fee_amount_cents: 6001 },
-        { total_amount_cents: 100001, service_fee_amount_cents: 2000 },
-      ],
-      'orders|total_amount_cents': [{ total_amount_cents: 100000 }],
-    })) as Record<string, unknown>;
-
-    expect(stats).toMatchObject({
-      totalToPayCents: 3550,
-      monthlyGmvCents: 223457,
-      monthlyRevenueCents: 8001,
-      monthlySalesCount: 2,
-      averageTicketCents: 111729,
-    });
-    expect(Number.isInteger(stats.averageTicketCents)).toBe(true);
-    expect(stats.trends).toMatchObject({
-      monthlyGmv: { direction: 'up', percentage: 123 },
-    });
-  });
 
   it('sorts disputes by the order total in cents', async () => {
     await run(() => useActiveDisputes('open', '', 'amount_desc'), {});
