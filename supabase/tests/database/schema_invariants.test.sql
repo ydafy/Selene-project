@@ -7,7 +7,7 @@
 -- seed.sql for the same secret patterns.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(43);
+select plan(48);
 
 -- Same patterns as scripts/guards/migration-secrets.ts: a JWT, Stripe secret,
 -- restricted and webhook keys, and a Supabase secret key.
@@ -239,6 +239,20 @@ select hasnt_column('public', 'shipment_cancellation_operations', 'refund_resolv
   'shipment_cancellation_operations.refund_resolved_by is gone (public.shipment_refund_resolutions holds it)');
 select hasnt_column('public', 'shipment_cancellation_operations', 'refund_resolution_reference',
   'shipment_cancellation_operations.refund_resolution_reference is gone (public.shipment_refund_resolutions holds it)');
+
+-- The carrier answer lives only in public.shipment_carrier_cancellations (#648, P24).
+
+select hasnt_column('public', 'shipment_cancellation_operations', 'carrier_cancellation_outcome',
+  'shipment_cancellation_operations.carrier_cancellation_outcome is gone (public.shipment_carrier_cancellations holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'carrier_cancellation_recorded_at',
+  'shipment_cancellation_operations.carrier_cancellation_recorded_at is gone (public.shipment_carrier_cancellations holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'carrier_balance_returned',
+  'shipment_cancellation_operations.carrier_balance_returned is gone (public.shipment_carrier_cancellations holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'carrier_balance_returned_at',
+  'shipment_cancellation_operations.carrier_balance_returned_at is gone (public.shipment_carrier_cancellations holds it)');
+select is((select count(*) from pg_constraint
+    where conrelid = 'public.shipment_cancellation_operations'::regclass and conname like '%carrier%'),
+  0::bigint, 'shipment_cancellation_operations has no carrier CHECK left (the writers call internal.fn_assert_shipment_carrier_balance)');
 
 select * from finish();
 rollback;
