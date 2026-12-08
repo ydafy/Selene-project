@@ -1,16 +1,15 @@
 -- fn_apply_shipment_cancellation_refund_event reads the operation's refund (the newest
 -- public.refunds row by recorded_seq) and its resolution (public.shipment_refund_resolutions)
--- from the records (#648, P22b), not from the refund_resolved_* columns of
--- shipment_cancellation_operations. P22d dropped the refund_* columns, and with them the cases
--- that put a refund only there (4, 6, 8, 12, 14, 16). Cases 2-3 still resolve in the old
--- resolution columns, so only a function that reads the resolution record gets them right.
+-- (#648, P22b). P22d dropped the refund_* columns of shipment_cancellation_operations, and with
+-- them the cases that put a refund only there (4, 6, 8, 12, 14, 16); P23 dropped the escalation
+-- and resolution columns, and with them case 2 (a resolution only there).
 -- Cases 9-10 use only the writers. Cases 11 and 13 are overdue payout refunds (#549) of a
 -- completed shipment; 15 a canceled refund; 17-18 two refunds of one operation with opposite
 -- statuses, where the one recorded last decides.
 -- No time is compared across copies (#847).
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(17);
+select plan(16);
 \ir ../fixtures/money.psql
 
 -- Users: 78500 seller, 78599 admin; case n is bought by n, order n + 100, shipment n + 200.
@@ -32,14 +31,6 @@ select pg_temp.mu(n + 200), pg_temp.mu(n + 100),
   case when n between 78511 and 78514 then pg_temp.mu(78599) end, 'records test', gen_random_uuid(),
   now() + interval '15 minutes', now(), jsonb_build_object('payment_intent', 'pi_test_' || (n + 100), 'amount', 11000), 0
 from generate_series(78501, 78518) n where n not in (78509, 78510);
--- The old copy of the resolution: the operation's escalation (p_escalated) and refund_resolved_* columns.
-create function pg_temp.old(p_n integer, p_escalated boolean) returns void language sql as $$
-  update public.shipment_cancellation_operations
-    set recovery_escalated_at = case when p_escalated then now() end,
-        recovery_escalation_reason = case when p_escalated then 'refund_not_found' end,
-        refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(78599), refund_resolution_reference = 'old-' || p_n
-  where shipment_id = pg_temp.mu(p_n + 200)
-$$;
 -- The records: a public.refunds row and/or a resolution naming it.
 create function pg_temp.rec(p_n integer, p_status public.refund_status, p_resolved boolean default false,
   p_ref text default null) returns void language plpgsql as $$
@@ -84,8 +75,7 @@ returns text language sql as $$
 $$;
 
 select pg_temp.rec(78501, null, true);                                  -- resolution only in the record
-select pg_temp.old(78502, false);                                       -- resolution only in old columns
-select pg_temp.old(78503, true); select pg_temp.rec(78503, 'failed', true);  -- resolved in both; refund recorded
+select pg_temp.rec(78503, 'failed', true);                              -- resolved; refund recorded
 select pg_temp.rec(78505, 'succeeded');
 select pg_temp.rec(78507, 'failed');
 select pg_temp.rec(78511, 'succeeded');                                 -- overdue
@@ -95,13 +85,10 @@ select pg_temp.rec(78517, 'succeeded', false, 're_78517_old'); select pg_temp.re
 select pg_temp.rec(78518, 'failed', false, 're_78518_old'); select pg_temp.rec(78518, 'succeeded');  -- failure, then success
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 
--- Resolution: only the record's resolution stops the event.
+-- Resolution: the record's resolution stops the event.
 select is(pg_temp.apply(78501, 'succeeded') || ' ' || pg_temp.state(78501),
   pg_temp.out('re_78501', 'succeeded', null, 'after_resolution', '{"resolution_reference": "new-78501"}') || ' 0|0|paid|-',
-  '1: a resolution only in the record answers after_resolution and records nothing');
-select is(pg_temp.apply(78502, 'succeeded') || ' ' || pg_temp.state(78502),
-  pg_temp.out('re_78502', 'succeeded', null, 'completed') || ' 1|1|cancelled|-',
-  '2: a resolution only in the old columns does not answer after_resolution');
+  '1: a resolution record answers after_resolution and records nothing');
 -- On a resolved operation, unchanged means the event repeats the recorded refund.
 select is(pg_temp.apply(78503, 'failed'), pg_temp.out('re_78503', 'failed', 'card_lost', 'unchanged'),
   '3: an event repeating the recorded refund of a resolved operation is unchanged, with the record''s fields');
