@@ -70,7 +70,11 @@ if (process.env.B24_PANEL_CHILD !== '1') {
   const realUseState = React.useState;
 
   const payouts = <p>EXISTING-PAYOUT-CONTENT</p>;
-  function render(view: 'payouts' | 'refunds', payoutCount = 3) {
+  function render(
+    view: 'payouts' | 'refunds',
+    payoutCount = 3,
+    initialView?: 'payouts' | 'refunds',
+  ) {
     const state = spyOn(React, 'useState').mockImplementation(((
       initial: unknown,
     ) =>
@@ -79,7 +83,10 @@ if (process.env.B24_PANEL_CHILD !== '1') {
       )) as typeof React.useState);
     try {
       return renderToStaticMarkup(
-        <ActionRequiredPanel payoutCount={payoutCount}>
+        <ActionRequiredPanel
+          payoutCount={payoutCount}
+          initialView={initialView}
+        >
           {payouts}
         </ActionRequiredPanel>,
       );
@@ -126,6 +133,16 @@ if (process.env.B24_PANEL_CHILD !== '1') {
     expect(html).toContain('Reembolso ambiguo');
     expect(html).not.toContain('EXISTING-PAYOUT-CONTENT');
     expect(html).toMatch(/aria-pressed="true"[^>]*>[^<]*Reembolsos/);
+  });
+
+  it('opens on the chip the link names (initialView), Dispersiones otherwise', () => {
+    const refundsFirst = render('payouts', 3, 'refunds');
+    expect(refundsFirst).toMatch(/aria-pressed="true"[^>]*>[^<]*Reembolsos/);
+    expect(refundsFirst).toContain('Reembolso ambiguo');
+    expect(refundsFirst).not.toContain('EXISTING-PAYOUT-CONTENT');
+    const payoutsFirst = render('payouts', 3, 'payouts');
+    expect(payoutsFirst).toMatch(/aria-pressed="true"[^>]*>[^<]*Dispersiones/);
+    expect(payoutsFirst).toContain('EXISTING-PAYOUT-CONTENT');
   });
 
   it('does not claim empty refunds while loading', () => {

@@ -21,7 +21,10 @@ import {
 import { ErrorState } from '@/shared/ui/error-state';
 import { formatTime } from '@/shared/utils/format-date';
 import { PayoutReleaseWorkbench } from '../components/payout-release-workbench';
-import { ActionRequiredPanel } from '../components/action-required-panel';
+import {
+  ActionRequiredPanel,
+  type ActionRequiredView,
+} from '../components/action-required-panel';
 import { PayoutRunsWorkbench } from '../components/payout-runs-workbench';
 import { OverduePayoutsPanel } from '../components/overdue-payouts-panel';
 import { workbenchFocus } from '@/shared/ui/workbench-focus';
@@ -37,8 +40,29 @@ const WORKSPACES = [
   { id: 'history', label: 'Historial', icon: ShieldCheck },
 ] as const;
 
+/**
+ * `/payments?tab=<id>` opens that tab (the home inbox links use it); anything
+ * else opens Por liberar. Read from the location, not the router, so the
+ * screen also renders outside a router.
+ */
+function tabFromUrl(): PaymentTab {
+  const tab = new URLSearchParams(globalThis.location?.search ?? '').get('tab');
+  return WORKSPACES.find((workspace) => workspace.id === tab)?.id ?? 'ready';
+}
+
+/**
+ * `/payments?tab=action-required&view=refunds` opens Necesita atención on the
+ * Reembolsos chip; `view=payouts`, no view or anything else opens Dispersiones.
+ */
+function actionRequiredViewFromUrl(): ActionRequiredView {
+  const view = new URLSearchParams(globalThis.location?.search ?? '').get(
+    'view',
+  );
+  return view === 'refunds' ? 'refunds' : 'payouts';
+}
+
 export const PaymentsPage = () => {
-  const [activeTab, setActiveTab] = useState<PaymentTab>('ready');
+  const [activeTab, setActiveTab] = useState<PaymentTab>(tabFromUrl());
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const [selectedBatches, setSelectedBatches] = useState<ReleaseQueueBatch[]>(
@@ -557,7 +581,10 @@ export const PaymentsPage = () => {
             onBusyChange={setWorkbenchBusy}
           />
         ) : activeTab === 'action-required' ? (
-          <ActionRequiredPanel payoutCount={actionRequiredRuns.length}>
+          <ActionRequiredPanel
+            payoutCount={actionRequiredRuns.length}
+            initialView={actionRequiredViewFromUrl()}
+          >
             {runsWorkbench}
           </ActionRequiredPanel>
         ) : (

@@ -2,6 +2,7 @@ import { useState, useCallback, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/shared/lib/supabase';
 import { invokeEdge } from '@/shared/lib/edge-client';
+import { ADMIN_ATTENTION_COUNTS_KEY } from '@/shared/lib/admin-attention-key';
 import { useAuthStore } from '@/shared/store/use-auth-store';
 import { toast } from 'sonner';
 
@@ -88,6 +89,7 @@ export const useDisputeActions = (disputeId: string) => {
         queryKey: ['dispute-detail', disputeId],
       });
       queryClient.invalidateQueries({ queryKey: ['admin-disputes'] });
+      queryClient.invalidateQueries({ queryKey: ADMIN_ATTENTION_COUNTS_KEY });
       toast.success('Veredicto emitido con éxito.');
     },
     onError: (error: Error) => {

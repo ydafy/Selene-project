@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { ADMIN_ATTENTION_COUNTS_KEY } from '@/shared/lib/admin-attention-key';
 import {
   fetchShipmentRefundProblems,
   resolveShipmentRefund,
@@ -41,9 +42,12 @@ export function useResolveShipmentRefund() {
         toast.info(
           `Este reembolso ya estaba resuelto con la referencia: ${result.reference}`,
         );
-      await queryClient.invalidateQueries({
-        queryKey: SHIPMENT_REFUND_PROBLEMS_KEY,
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: SHIPMENT_REFUND_PROBLEMS_KEY,
+        }),
+        queryClient.invalidateQueries({ queryKey: ADMIN_ATTENTION_COUNTS_KEY }),
+      ]);
     },
   });
   return {

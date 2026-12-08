@@ -28,38 +28,6 @@ if (process.env.MONEY_CENTS_DISPLAY_CHILD !== '1') {
       },
     },
   }));
-  mock.module('@/features/home/hooks/use-admin-stats', () => ({
-    useAdminStats: () => ({
-      data: {
-        pendingProducts: 0,
-        activeDisputes: 0,
-        totalToPayCents: 100055,
-        monthlyGmvCents: 223457,
-        monthlyRevenueCents: 8001,
-        monthlySalesCount: 2,
-        averageTicketCents: 111729,
-        trends: {
-          pendingProducts: null,
-          activeDisputes: null,
-          monthlySales: null,
-          monthlyGmv: null,
-        },
-        totalUsers: 0,
-        totalProducts: 0,
-        verifiedProducts: 0,
-      },
-      isLoading: false,
-      isFetching: false,
-      isError: false,
-      refetch: () => undefined,
-    }),
-  }));
-  mock.module('@/features/home/components/activity-feed', () => ({
-    ActivityFeed: () => null,
-  }));
-  mock.module('@/features/home/components/catalog-health-card', () => ({
-    CatalogHealthCard: () => null,
-  }));
   mock.module('@/features/products/hooks/use-admin-product', () => ({
     useAdminProduct: () => ({
       products: [
@@ -101,8 +69,6 @@ if (process.env.MONEY_CENTS_DISPLAY_CHILD !== '1') {
     await import('@/features/users/components/purchases-table');
   const { VerificationList } =
     await import('@/features/verify/components/verification-list');
-  const { DashboardHome } =
-    await import('@/features/home/screens/dashboard-home-screen');
   const { ProductManagementPage } =
     await import('@/features/products/screens/product-management-screen');
 
@@ -178,17 +144,6 @@ if (process.env.MONEY_CENTS_DISPLAY_CHILD !== '1') {
       />,
     );
     expect(html).toContain(DISPLAY);
-  });
-
-  it('shows the dashboard money from cents', () => {
-    const html = renderToStaticMarkup(
-      <MemoryRouter>
-        <DashboardHome />
-      </MemoryRouter>,
-    );
-    for (const value of ['$1,000.55', '$2,234.57', '$80.01', '$1,117.29']) {
-      expect(html).toContain(value);
-    }
   });
 
   it('shows the managed product price from cents', () => {

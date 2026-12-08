@@ -117,7 +117,10 @@ if (process.env.B44D_HOOK_CHILD !== '1') {
       resolveResult,
     );
     expect(resolveCalls).toEqual([['ship-1', 'closed_no_refund', 'ok']]);
-    expect(invalidations).toEqual([{ queryKey: ['carrier-reviews'] }]);
+    expect(invalidations).toEqual([
+      { queryKey: ['carrier-reviews'] },
+      { queryKey: ['admin-attention-counts'] },
+    ]);
     expect(toasts).toHaveLength(1);
     expect(toasts[0][0]).toBe('success');
     expect(toasts[0][1]).toContain('sin reembolso');

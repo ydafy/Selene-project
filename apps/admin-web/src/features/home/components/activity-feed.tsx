@@ -1,130 +1,144 @@
-import { Clock, AlertCircle, Inbox, User } from 'lucide-react';
+import { AlertCircle, History } from 'lucide-react';
 import { useAuditLogs } from '../hooks/use-audit-logs';
 import { getActionMeta } from './audit-actions';
+import { activityTime, initialOf } from '../logic/activity-days';
+import { COPY } from '../logic/inbox-copy';
 import { formatTime } from '@/shared/utils/format-date';
+import { workbenchFocus } from '@/shared/ui/workbench-focus';
 import type { Json } from '@selene/types';
 
 function isRecord(value: Json): value is Record<string, Json> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function SkeletonRow() {
-  return (
-    <div className="p-4 animate-pulse">
-      <div className="flex items-start gap-3">
-        <div className="mt-1 w-4 h-4 bg-white/10 rounded-full shrink-0" />
-        <div className="flex-1 space-y-2">
-          <div className="h-3 bg-white/10 rounded w-3/4" />
-          <div className="h-2 bg-white/5 rounded w-1/2" />
-        </div>
-        <div className="h-2 bg-white/5 rounded w-16" />
-      </div>
-    </div>
-  );
+const text = (details: Record<string, Json> | null, key: string) =>
+  typeof details?.[key] === 'string' ? details[key] : '';
+
+/** The product and seller an action names, when its audit row records them. */
+function detailOf(value: Json): string {
+  const details = isRecord(value) ? value : null;
+  const seller = text(details, 'seller_name');
+  return [text(details, 'product_name'), seller ? `@${seller}` : '']
+    .filter(Boolean)
+    .join(' · ');
 }
 
-export const ActivityFeed = () => {
+const SKELETON_CARDS = [1, 2, 3, 4];
+
+/**
+ * The latest actions side by side in one row below the panels (L22): one
+ * column on a phone, two when there is room, four across the content column
+ * of a 1440 px screen.
+ */
+const STRIP =
+  'm-0 grid list-none grid-cols-1 gap-4 p-0 @min-[560px]:grid-cols-2 @min-[960px]:grid-cols-4';
+
+const CARD =
+  'grid min-w-0 grid-cols-[32px_minmax(0,1fr)] gap-3 rounded-xl border border-white/5 bg-white/[0.03] p-4';
+
+/**
+ * Who did what last: a short strip of compact cards, newest first, without
+ * day groups (L21, L22). The full history is a later screen (#889). Icons
+ * stay neutral except outcome colors.
+ */
+export const ActivityFeed = ({ now }: { now: number }) => {
   const { data: logs, isLoading, isError, refetch } = useAuditLogs();
 
+  let body;
   if (isError) {
-    return (
-      <div className="bg-state-gray rounded-2xl border border-white/5 p-6 flex flex-col items-center justify-center gap-3 text-center min-h-75">
-        <AlertCircle size={24} className="text-fire" />
-        <p className="text-sm text-blue-light">Error al cargar la actividad.</p>
+    body = (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <AlertCircle size={16} aria-hidden="true" className="text-fire" />
+        <span>{COPY.feedError}</span>
         <button
-          onClick={() => refetch()}
-          className="text-xs font-semibold text-fire underline underline-offset-2 hover:text-platinum transition-colors"
+          type="button"
+          onClick={() => void refetch()}
+          className={`min-h-11 rounded-lg px-2 text-blue-text underline underline-offset-[3px] hover:text-platinum ${workbenchFocus}`}
         >
-          Reintentar
+          {COPY.feedRetry}
         </button>
       </div>
     );
-  }
-
-  if (isLoading) {
-    return (
-      <div className="bg-state-gray rounded-2xl border border-white/5 overflow-hidden">
-        <div className="p-4 border-b border-white/5 bg-white/5">
-          <h3 className="text-sm font-bold text-platinum uppercase tracking-widest flex items-center gap-2">
-            <Clock size={14} className="text-lion" /> Actividad Reciente
-          </h3>
-        </div>
-        <div className="divide-y divide-white/5">
-          {[1, 2, 3, 4, 5].map((i) => (
-            <SkeletonRow key={i} />
-          ))}
-        </div>
-      </div>
+  } else if (isLoading) {
+    body = (
+      <ul aria-hidden="true" className={STRIP}>
+        {SKELETON_CARDS.map((card) => (
+          <li key={card} className={CARD}>
+            <span className="size-8 rounded-full bg-white/[0.08] motion-safe:animate-pulse" />
+            <div className="space-y-2 pt-1.5">
+              <span className="block h-3 w-[40%] rounded-md bg-white/[0.08] motion-safe:animate-pulse" />
+              <span className="block h-2.5 w-[85%] rounded-md bg-white/[0.08] motion-safe:animate-pulse" />
+            </div>
+          </li>
+        ))}
+      </ul>
+    );
+  } else if (!logs?.length) {
+    body = <p className="text-sm text-blue-text">{COPY.feedEmpty}</p>;
+  } else {
+    body = (
+      <ul className={STRIP}>
+        {logs.map((log) => {
+          const name = log.admin?.username || COPY.feedFallbackAdmin;
+          const action = getActionMeta(log.action_type);
+          const Icon = action.icon;
+          const detail = detailOf(log.details);
+          return (
+            <li key={log.id} className={CARD}>
+              <span
+                aria-hidden="true"
+                className="grid size-8 place-items-center rounded-full border border-white/10 bg-state-gray text-[13px] font-bold shadow-[inset_0_0_0_32px_rgb(255_255_255/0.05)]"
+              >
+                {initialOf(log.admin?.username)}
+              </span>
+              {/* Read in order: who, what, when; the time shows beside the name. */}
+              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] content-start gap-x-2 text-sm leading-5">
+                <p className="truncate pt-1.5 font-semibold">{name}</p>
+                <p className="col-span-2 mt-1 flex items-start gap-1.5">
+                  <Icon
+                    size={14}
+                    aria-hidden="true"
+                    className={`mt-[3px] shrink-0 ${action.color}`}
+                  />
+                  <span className="min-w-0">
+                    {action.verb}
+                    {detail ? (
+                      <span className="block truncate text-[13px] text-blue-text">
+                        {detail}
+                      </span>
+                    ) : null}
+                  </span>
+                </p>
+                <time
+                  dateTime={log.created_at}
+                  title={formatTime(log.created_at)}
+                  className="col-start-2 row-start-1 pt-1.5 text-[13px] whitespace-nowrap text-blue-text tabular-nums"
+                >
+                  {activityTime(log.created_at, now)}
+                </time>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     );
   }
 
   return (
-    <div className="bg-state-gray rounded-2xl border border-white/5 overflow-hidden">
-      <div className="p-4 border-b border-white/5 bg-white/5">
-        <h3 className="text-sm font-bold text-platinum uppercase tracking-widest flex items-center gap-2">
-          <Clock size={14} className="text-lion" /> Actividad Reciente
-        </h3>
-      </div>
-
-      <div className="divide-y divide-white/5 max-h-100 overflow-y-auto">
-        {logs?.map((log) => {
-          const details = isRecord(log.details) ? log.details : null;
-          const productName =
-            typeof details?.product_name === 'string'
-              ? details.product_name
-              : '';
-          const sellerName =
-            typeof details?.seller_name === 'string' ? details.seller_name : '';
-
-          const action = getActionMeta(log.action_type);
-          const ActionIcon = action.icon;
-
-          return (
-            <div
-              key={log.id}
-              className="p-4 hover:bg-white/2 transition-colors"
-            >
-              <div className="flex items-start gap-3">
-                <div className={`mt-1 ${action.color} shrink-0`}>
-                  <ActionIcon size={16} />
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs text-platinum leading-relaxed">
-                    <span className="font-bold text-lion">
-                      {log.admin?.username || 'Sistema/Admin'}
-                    </span>{' '}
-                    {action.verb}{' '}
-                    {productName && (
-                      <span className="font-medium text-platinum">
-                        &ldquo;{productName}&rdquo;
-                      </span>
-                    )}
-                  </p>
-                  {sellerName && (
-                    <p className="text-[10px] text-blue-light mt-1 flex items-center gap-1">
-                      <User size={10} /> Vendedor: {sellerName}
-                    </p>
-                  )}
-                </div>
-
-                <span className="text-[10px] text-blue-light whitespace-nowrap ml-2">
-                  {formatTime(log.created_at)}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-
-        {(!logs || logs.length === 0) && (
-          <div className="p-8 flex flex-col items-center justify-center gap-2 text-center">
-            <Inbox size={24} className="text-blue-light" />
-            <p className="text-xs text-blue-light italic">
-              No hay actividad registrada hoy.
-            </p>
-          </div>
-        )}
-      </div>
-    </div>
+    <aside
+      aria-labelledby="activity-feed-title"
+      className="@container min-w-0 rounded-2xl border border-white/5 bg-state-gray shadow-xl @min-[560px]:rounded-3xl"
+    >
+      <header className="rounded-t-[inherit] border-b border-white/5 bg-white/5 px-4 py-4 @min-[560px]:px-6">
+        <h2
+          id="activity-feed-title"
+          className="flex items-center gap-2 text-lg leading-7 font-bold"
+        >
+          <History size={18} aria-hidden="true" className="text-blue-light" />
+          {COPY.feedTitle}
+        </h2>
+      </header>
+      <div className="p-4 @min-[560px]:p-6">{body}</div>
+    </aside>
   );
 };
