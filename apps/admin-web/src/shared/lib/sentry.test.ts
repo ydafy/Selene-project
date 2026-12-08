@@ -160,7 +160,7 @@ describe('filterEvent', () => {
     const sent = filterEvent(event, {});
     expect(sent).not.toBeNull();
     expect(JSON.stringify(sent)).not.toContain('ana@example.com');
-    expect(sent?.extra).toEqual({ other: 1 });
+    expect(sent?.extra).toBeUndefined();
   });
 
   it('drops an unhandled rejection the query rule does not report', () => {
@@ -215,6 +215,20 @@ describe('filterEvent', () => {
 });
 
 describe('filterEvent, review advisories', () => {
+  it('drops every extra, such as the listener arguments the SDK copies on a wrapped handler', () => {
+    const event: FilterableEvent = {
+      exception: { values: [{ type: 'Error', value: 'x' }] },
+      extra: {
+        arguments: [
+          { target: 'button[aria-label="Ver detalle de Ana Pérez"]' },
+        ],
+      },
+    };
+    const sent = filterEvent(event, {});
+    expect(sent?.extra).toBeUndefined();
+    expect(JSON.stringify(sent)).not.toContain('Ana Pérez');
+  });
+
   it('drops a rejection the React Query onError already reported', () => {
     const original = rpcRejection('42501');
     markReported(original);

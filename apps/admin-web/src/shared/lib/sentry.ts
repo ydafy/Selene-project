@@ -71,8 +71,8 @@ const maskEmails = (text: string) => text.replace(EMAIL, '[email]');
 
 /**
  * `beforeSend`: strips personal data, masks emails in the message and the
- * exception values, drops the SDK's `__serialized__` copy of a non-Error
- * exception (a PostgREST error object carries its message, details and hint),
+ * exception values, drops every extra (the SDK's `__serialized__` copy of a
+ * PostgREST error object, or a wrapped listener's arguments),
  * and runs unhandled promise rejections through the query rule
  * (`classifyQueryError`). A rejection the React Query `onError` already sent
  * is dropped, so one fault opens one Sentry issue; otherwise a reported RPC
@@ -85,7 +85,10 @@ export const filterEvent = <T extends FilterableEvent>(
   hint: { originalException?: unknown },
 ): T | null => {
   stripPersonalData(event);
-  if (event.extra) delete event.extra.__serialized__;
+  // admin-web sets no extras; the SDK's are copies of the raw exception
+  // (`__serialized__`) or of a wrapped listener's arguments, such as the
+  // clicked element with its `aria-label`.
+  delete event.extra;
   if (typeof event.message === 'string')
     event.message = maskEmails(event.message);
   const values = event.exception?.values ?? [];

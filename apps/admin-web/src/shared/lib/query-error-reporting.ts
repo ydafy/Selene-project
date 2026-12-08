@@ -37,6 +37,14 @@ const SERVER_FAULT_CLASSES: ReadonlySet<string> = new Set([
   'XX',
 ]);
 
+/** PostgREST codes outside groups 0, 2 and X that it still answers with a 500. */
+const PGRST_SERVER_FAULTS: ReadonlySet<string> = new Set([
+  'PGRST111',
+  'PGRST112',
+  'PGRST121',
+  'PGRST300',
+]);
+
 const PROGRAMMING_ERRORS: ReadonlySet<string> = new Set([
   'TypeError',
   'RangeError',
@@ -66,7 +74,8 @@ const isPostgrestError = (error: unknown): error is PostgrestErrorShape =>
 
 const isReportedRpcCode = (code: string): boolean => {
   if (code === '') return false; // network failure
-  if (code.startsWith('PGRST')) return /^PGRST[02X]/.test(code);
+  if (code.startsWith('PGRST'))
+    return /^PGRST[02X]/.test(code) || PGRST_SERVER_FAULTS.has(code);
   if (code.startsWith('42')) return true;
   if (code.startsWith('P0')) return code !== 'P0001';
   return SERVER_FAULT_CLASSES.has(code.slice(0, 2));

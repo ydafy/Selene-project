@@ -19,6 +19,10 @@ describe('classifyQueryError', () => {
     'PGRST000', // PostgREST cannot reach the database
     'PGRSTX00', // PostgREST internal error
     '09000', // triggered action exception
+    'PGRST111', // invalid response header set by the database
+    'PGRST112', // invalid status code set by the database
+    'PGRST121', // the database answered a raw media type PostgREST cannot parse
+    'PGRST300', // the server has no JWT secret
     'XX000', // Postgres internal error
     '57014', // statement timeout
     '53300', // too many connections
