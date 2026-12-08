@@ -219,7 +219,7 @@ Package updates are not a monthly check. The weekly report lists them, and the m
 
 Run the Sentry MCP tool `find_alert_rules` with project `all`. It must show the three paging rules of `docs/observability.md`, "Sentry alert rules": `Page: new or regressed issue`, `Page: high volume`, and `Page: cron monitor`. Each rule filters on its documented environment: `staging` until go-live, `production` after.
 
-Run the Sentry MCP tool `find_dropped_events` with dataset `errors` and a period of 30 days. Sum the accepted errors and compare the sum with the quota of 5,000 errors a month (`docs/observability.md`, "Keep within the error quota").
+Run the Sentry MCP tool `find_dropped_events` with dataset `errors` and a period of 30 days. Sum the accepted errors and compare the sum with the quota of 5,000 errors a month (`docs/observability.md`, "Keep within the error quota"). The quota resets on the billing date, not every 30 days, so this sum only estimates the month. When it is above about 4,000, ask the maintainer to read the errors accepted in the current period and the reset date in Sentry, **Stats** > **Usage**.
 
 Ask the maintainer to open each of the three paging rules in Sentry, **Monitors** > **Alerts**, and use **Send Test Notification**. The maintainer confirms that each mail reaches the paging label with a push notification on the phone.
 
