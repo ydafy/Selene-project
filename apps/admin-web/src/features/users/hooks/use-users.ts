@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/shared/lib/supabase';
+import { ilikeAnyFilter } from '@/shared/lib/postgrest-search';
 import type { AccountStatus } from '@selene/types';
 
 export const useUsers = (
@@ -29,10 +30,8 @@ export const useUsers = (
         if (isUUID) {
           query = query.eq('id', search);
         } else {
-          // Importante: ilike para que no importe mayúsculas/minúsculas
-          query = query.or(
-            `username.ilike.%${search}%,email.ilike.%${search}%`,
-          );
+          // Case-insensitive literal match; the helper escapes the text.
+          query = query.or(ilikeAnyFilter(['username', 'email'], search));
         }
       }
 
@@ -57,6 +56,10 @@ export const useUsers = (
           query = query.order('created_at', { ascending: false });
           break;
       }
+
+      // Unique tiebreaker: many users share a sold_count or created_at, and
+      // range pagination needs a stable order so no user repeats or goes missing.
+      query = query.order('id', { ascending: true });
 
       const { data, error, count } = await query.range(from, to);
 

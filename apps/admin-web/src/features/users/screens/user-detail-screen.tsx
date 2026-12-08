@@ -34,6 +34,15 @@ import { UserAddressesList } from '../components/user-addresses-list';
 import { UserReportsList } from '../components/user-reports-list';
 import { UserAdminHistory } from '../components/user-admin-history';
 import { UserDisputesList } from '../components/user-disputes-list';
+import { StripeAccountCard } from '../components/stripe-account-card';
+
+/** A stat card value whose read failed: never shown as zero (S8). */
+const FAILED_VALUE = '—';
+const FailedStat = () => (
+  <p role="alert" className="text-[10px] text-fire">
+    No se pudo cargar esta sección.
+  </p>
+);
 
 export const UserDetailPage = () => {
   const { id } = useParams();
@@ -110,26 +119,29 @@ export const UserDetailPage = () => {
 
   const {
     profile,
-
+    account,
     addresses,
     metrics,
     disputes,
     internalNotes,
     auditLogs,
     reports,
+    reviews,
+    avgRating,
     sellerTrustStats,
-    phoneNumber,
-    lastSignInAt,
   } = data;
 
-  const processedCount = sellerTrustStats?.processed_count ?? 0;
-  const verifiedCount = sellerTrustStats?.verified_count ?? 0;
   const soldCount = metrics.sales;
-  const totalListings = data.products.length;
-  const displayRatio =
-    processedCount > 0 ? Math.round((verifiedCount / processedCount) * 100) : 0;
+  // Null when the trust stats read failed: no ratio and no rank to show.
+  const displayRatio = sellerTrustStats.ok
+    ? (() => {
+        const processed = sellerTrustStats.data?.processed_count ?? 0;
+        const verified = sellerTrustStats.data?.verified_count ?? 0;
+        return processed > 0 ? Math.round((verified / processed) * 100) : 0;
+      })()
+    : null;
 
-  const rank = getRank(soldCount, displayRatio);
+  const rank = displayRatio === null ? null : getRank(soldCount, displayRatio);
   const closed = isClosedAccount(profile);
 
   return (
@@ -174,11 +186,13 @@ export const UserDetailPage = () => {
                 <h1 className="text-3xl font-bold text-platinum tracking-tight">
                   @{profile.username}
                 </h1>
-                <span
-                  className={`px-3 py-1 rounded-full text-[10px] font-black uppercase border ${rank.color}`}
-                >
-                  {rank.icon} {rank.label}
-                </span>
+                {rank && (
+                  <span
+                    className={`px-3 py-1 rounded-full text-[10px] font-black uppercase border ${rank.color}`}
+                  >
+                    {rank.icon} {rank.label}
+                  </span>
+                )}
                 <span
                   className={`px-3 py-1 rounded-full text-[10px] font-black uppercase border ${
                     profile.status === 'active'
@@ -213,15 +227,21 @@ export const UserDetailPage = () => {
                 </div>
                 <div className="flex items-center gap-2 text-blue-light text-sm">
                   <Phone size={14} className="text-lion" />
-                  <span>{phoneNumber || 'Sin teléfono'}</span>
+                  <span>
+                    {account.ok
+                      ? account.data.phoneNumber || 'Sin teléfono'
+                      : 'Teléfono: no se pudo cargar'}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2 text-blue-light text-sm">
                   <Clock size={14} className="text-lion" />
                   <span>
                     Última conexión:{' '}
-                    {lastSignInAt
-                      ? new Date(lastSignInAt).toLocaleString()
-                      : 'N/A'}
+                    {!account.ok
+                      ? 'no se pudo cargar'
+                      : account.data.lastSignInAt
+                        ? new Date(account.data.lastSignInAt).toLocaleString()
+                        : 'N/A'}
                   </span>
                 </div>
               </div>
@@ -285,10 +305,14 @@ export const UserDetailPage = () => {
               />
               <StatCard
                 title="Efectividad"
-                value={`${displayRatio}%`}
+                value={
+                  displayRatio === null ? FAILED_VALUE : `${displayRatio}%`
+                }
                 icon={Zap}
                 color="text-lion"
-              />
+              >
+                {displayRatio === null && <FailedStat />}
+              </StatCard>
               <StatCard
                 title="Volumen Total de Ventas"
                 value={formatCurrency(centsToMoney(metrics.totalVolumeCents))}
@@ -302,30 +326,41 @@ export const UserDetailPage = () => {
               {/* 1. RATING */}
               <StatCard
                 title="Rating Promedio"
-
-                value={data.avgRating.toFixed(1)}
+                value={avgRating.ok ? avgRating.data.toFixed(1) : FAILED_VALUE}
                 icon={Star}
               >
-                <div className="flex text-lion">
-                  {[...Array(5)].map((_, i) => (
-                    <Star
-                      key={i}
-                      size={12}
-                      fill={
-                        i < Math.round(data.avgRating) ? 'currentColor' : 'none'
-                      }
-                    />
-                  ))}
-                </div>
+                {avgRating.ok ? (
+                  <div className="flex text-lion">
+                    {[...Array(5)].map((_, i) => (
+                      <Star
+                        key={i}
+                        size={12}
+                        fill={
+                          i < Math.round(avgRating.data)
+                            ? 'currentColor'
+                            : 'none'
+                        }
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <FailedStat />
+                )}
               </StatCard>
 
               {/* 2. REPORTES AL PERFIL */}
               <StatCard
                 title="Reportes Recibidos"
-                value={data.reportsCount}
+                value={reports.ok ? reports.data.total : FAILED_VALUE}
                 icon={ShieldAlert}
-                color={data.reportsCount > 0 ? 'text-fire' : 'text-platinum'}
-              />
+                color={
+                  reports.ok && reports.data.total > 0
+                    ? 'text-fire'
+                    : 'text-platinum'
+                }
+              >
+                {!reports.ok && <FailedStat />}
+              </StatCard>
 
               {/* 3. DISPUTAS DE ÓRDENES */}
               <StatCard
@@ -396,15 +431,12 @@ export const UserDetailPage = () => {
             {/* NIVEL 3: ACTIVIDAD DETALLADA */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
               {/* LISTA DE PRODUCTOS (Lo que ya tenías) */}
-              <InventoryTable products={data.products} total={totalListings} />
+              <InventoryTable products={data.products} />
               <PurchasesTable items={data.purchasedItems} />
             </div>
             {/* ÚLTIMAS RESEÑAS (MVP++) */}
             <div className="w-full">
-              <UserReviewsList
-                reviews={data.reviews}
-                avgRating={data.avgRating}
-              />
+              <UserReviewsList reviews={reviews} avgRating={avgRating} />
             </div>
           </div>
         )}
@@ -412,44 +444,7 @@ export const UserDetailPage = () => {
         {activeTab === 'finance' && (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500">
             {/* Seller Stripe account status */}
-            {data.stripeAccountId && (
-              <div className="bg-state-gray border border-white/5 rounded-2xl p-5 space-y-3">
-                <div className="flex items-center gap-3">
-                  <span className="text-sm font-medium text-blue-light">
-                    Cuenta de Stripe
-                  </span>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                      data.stripeOnboardingStatus === 'complete'
-                        ? 'bg-forest/10 text-forest'
-                        : data.stripeOnboardingStatus === 'rejected'
-                          ? 'bg-fire/10 text-fire'
-                          : 'bg-sand/10 text-sand-dark'
-                    }`}
-                  >
-                    {data.stripeOnboardingStatus === 'complete'
-                      ? 'Lista para cobrar'
-                      : data.stripeOnboardingStatus === 'rejected'
-                        ? 'Rechazado'
-                        : 'Pendiente'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <code className="text-xs bg-night/40 px-2 py-1 rounded font-mono text-blue-light truncate max-w-[260px]">
-                    {data.stripeAccountId}
-                  </code>
-                  <button
-                    onClick={() =>
-                      navigator.clipboard.writeText(data.stripeAccountId!)
-                    }
-                    className="text-xs text-lion hover:underline shrink-0"
-                    title="Copiar ID"
-                  >
-                    Copiar
-                  </button>
-                </div>
-              </div>
-            )}
+            <StripeAccountCard account={account} />
 
             {/* LIBRETA DE DIRECCIONES (MVP++ COMPONENTE) */}
             <UserAddressesList addresses={addresses} />
@@ -460,7 +455,7 @@ export const UserDetailPage = () => {
             {/* COLUMNA 1: CONFLICTOS (DISPUTAS + REPORTES) */}
             <div className="space-y-6">
               <UserDisputesList disputes={disputes} currentUserId={id!} />
-              <UserReportsList reports={reports} total={data.reportsCount} />
+              <UserReportsList reports={reports} />
             </div>
 
             {/* COLUMNA 2: ACCIONES DE ADMIN Y NOTAS */}

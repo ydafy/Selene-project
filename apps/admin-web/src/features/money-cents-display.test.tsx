@@ -102,10 +102,12 @@ if (process.env.MONEY_CENTS_DISPLAY_CHILD !== '1') {
         status: 'verified',
         created_at: '2026-11-13T00:00:00.000Z',
       },
-    ] as unknown as Props<typeof InventoryTable>['products'];
-    const html = renderToStaticMarkup(
-      <InventoryTable products={products} total={1} />,
-    );
+    ];
+    const loaded = {
+      ok: true,
+      data: { rows: products, total: 1 },
+    } as unknown as Props<typeof InventoryTable>['products'];
+    const html = renderToStaticMarkup(<InventoryTable products={loaded} />);
     expect(html).toContain(DISPLAY);
   });
 

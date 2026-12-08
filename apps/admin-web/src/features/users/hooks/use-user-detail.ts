@@ -1,7 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/shared/lib/supabase';
+import { reportQueryError } from '@/shared/lib/query-error-reporting';
+import { captureError } from '@/shared/lib/sentry';
+import type { Section } from '../logic/section';
 
-/** Wrap a non-critical query so one failure doesn't crash the whole hook */
+/**
+ * Wrap a non-critical query so one failure doesn't crash the whole hook.
+ * Only the order and dispute reads still use it, until PR 2 of #870.
+ */
 async function safeQuery<T>(
   promise: PromiseLike<{
     data: T;
@@ -27,6 +33,43 @@ async function safeQuery<T>(
   }
 }
 
+/**
+ * Runs one section read. A failure stays visible as `{ ok: false }` instead
+ * of an empty list or a zero, and reaches Sentry the way a failed query does
+ * (`reportQueryError`): the section never throws, so the QueryCache handler
+ * would not see it.
+ */
+async function sectionQuery<T, R>(
+  section: string,
+  promise: PromiseLike<{
+    data: T;
+    error: unknown;
+    count?: number | null;
+  }>,
+  shape: (data: T, count: number | null) => R,
+): Promise<Section<R>> {
+  try {
+    const res = await promise;
+    if (res.error) {
+      reportQueryError(res.error, [`user-detail-${section}`], captureError);
+      return { ok: false };
+    }
+    return { ok: true, data: shape(res.data, res.count ?? null) };
+  } catch (err) {
+    reportQueryError(err, [`user-detail-${section}`], captureError);
+    return { ok: false };
+  }
+}
+
+/** A list read without error always has rows; `null` only types the error branch. */
+const list = <Row>(rows: Row[] | null): Row[] => rows ?? [];
+
+/** Rows plus the total PostgREST counted, which can exceed the rows read. */
+const withTotal = <Row>(rows: Row[] | null, count: number | null) => ({
+  rows: list(rows),
+  total: count ?? list(rows).length,
+});
+
 export const useUserDetail = (userId: string) => {
   return useQuery({
     queryKey: ['user-detail', userId],
@@ -34,17 +77,22 @@ export const useUserDetail = (userId: string) => {
       const results = await Promise.all([
         /* profile */ supabase
           .from('admin_user_directory_view')
-          .select('*')
+          .select(
+            'id, username, email, avatar_url, status, is_verified_seller, created_at',
+          )
           .eq('id', userId)
           .single(),
 
-        /* addresses */ safeQuery(
+        /* addresses */ sectionQuery(
+          'addresses',
           supabase
             .from('addresses')
-            .select('*')
+            .select(
+              'id, label, is_default, street_line1, street_line2, district, city, state, country, zip_code, phone',
+            )
             .eq('user_id', userId)
             .order('is_default', { ascending: false }),
-          [],
+          list,
         ),
         /* purchases */ safeQuery(
           supabase
@@ -55,34 +103,42 @@ export const useUserDetail = (userId: string) => {
             .neq('status', 'refunded'),
           [],
         ),
-        /* products */ safeQuery(
+        /* products */ sectionQuery(
+          'products',
           supabase
             .from('products')
-            .select('*')
+            .select('id, name, images, price_cents, status, created_at', {
+              count: 'exact',
+            })
             .eq('seller_id', userId)
             .order('created_at', { ascending: false })
             .limit(20),
-          [],
+          withTotal,
         ),
-        /* notes */ safeQuery(
+        /* notes */ sectionQuery(
+          'notes',
           supabase
             .from('admin_user_notes')
-            .select('*, admin:profiles!admin_id(username)')
+            .select(
+              'id, content, created_at, admin:profiles!admin_id(username)',
+            )
             .eq('user_id', userId)
             .order('created_at', { ascending: false })
             .limit(20),
-          [],
+          list,
         ),
-        /* auditLogs */ safeQuery(
+        /* auditLogs */ sectionQuery(
+          'audit-logs',
           supabase
             .from('admin_audit_logs')
-            .select('*, admin:profiles(username)')
+            .select('id, action_type, created_at, admin:profiles(username)')
             .eq('target_id', userId)
             .order('created_at', { ascending: false })
             .limit(20),
-          [],
+          list,
         ),
-        /* reports */ safeQuery(
+        /* reports */ sectionQuery(
+          'reports',
           supabase
             .from('reports')
             .select(
@@ -92,15 +148,20 @@ export const useUserDetail = (userId: string) => {
             .eq('target_user_id', userId)
             .order('created_at', { ascending: false })
             .limit(20),
-          [],
+          withTotal,
         ),
-        /* reviews */ safeQuery(
+        /* reviews */ sectionQuery(
+          'reviews',
           supabase
             .from('reviews')
-            .select('*, reviewer:profiles!reviews_reviewer_id_fkey(username)')
+            .select(
+              'id, rating, comment, created_at, reviewer:profiles!reviews_reviewer_id_fkey(username)',
+              { count: 'exact' },
+            )
             .eq('seller_id', userId)
-            .order('created_at', { ascending: false }),
-          [],
+            .order('created_at', { ascending: false })
+            .limit(20),
+          withTotal,
         ),
         /* cancelledSales */ safeQuery(
           supabase
@@ -160,7 +221,8 @@ export const useUserDetail = (userId: string) => {
             .limit(10),
           [],
         ),
-        /* profilesPrivate */ safeQuery(
+        /* profilesPrivate */ sectionQuery(
+          'account',
           supabase
             .from('profiles_private')
             .select(
@@ -168,15 +230,33 @@ export const useUserDetail = (userId: string) => {
             )
             .eq('id', userId)
             .maybeSingle(),
-          null,
+          // The account id only says whether the seller started onboarding;
+          // the screen never gets the id itself (S5).
+          (row) => ({
+            hasStripeAccount: !!row?.stripe_account_id,
+            stripeOnboardingStatus: row?.stripe_onboarding_status ?? null,
+            phoneNumber: row?.phone_number ?? null,
+            lastSignInAt: row?.last_sign_in_at ?? null,
+          }),
         ),
-        /* sellerTrustStats */ safeQuery(
+        /* sellerTrustStats */ sectionQuery(
+          'trust-stats',
           supabase
             .from('seller_trust_stats')
-            .select('*')
+            .select('processed_count, verified_count')
             .eq('seller_id', userId)
             .maybeSingle(),
-          null,
+          (row) => row,
+        ),
+        /* avgRating: fn_refresh_seller_stats keeps it on every review change */
+        sectionQuery(
+          'rating',
+          supabase
+            .from('profiles')
+            .select('average_rating')
+            .eq('id', userId)
+            .maybeSingle(),
+          (row) => Number(row?.average_rating ?? 0),
         ),
       ]);
 
@@ -195,6 +275,7 @@ export const useUserDetail = (userId: string) => {
       const disputeDetailsRes = results[12];
       const profilesPrivateRes = results[13];
       const sellerTrustStatsRes = results[14];
+      const avgRatingRes = results[15];
 
       if (profileRes.error) throw profileRes.error;
 
@@ -223,31 +304,19 @@ export const useUserDetail = (userId: string) => {
           0,
         ) || 0;
 
-      const reviews = reviewsRes.data || [];
-      const avgRating =
-        reviews.length > 0
-          ? reviews.reduce((acc: number, r) => acc + r.rating, 0) /
-            reviews.length
-          : 0;
-
       return {
         profile: profileRes.data,
-        addresses: addressRes.data || [],
-        products: productsRes.data || [],
+        addresses: addressRes,
+        products: productsRes,
         purchasedItems: purchasedItemsRes.data || [],
-        internalNotes: notesRes.data || [],
-        auditLogs: logsRes.data || [],
-        reportsCount: reportsRes.count || 0,
-        reports: reportsRes.data || [],
+        internalNotes: notesRes,
+        auditLogs: logsRes,
+        reports: reportsRes,
         disputes: disputeDetailsRes.data || [],
-        stripeAccountId: profilesPrivateRes.data?.stripe_account_id ?? null,
-        stripeOnboardingStatus:
-          profilesPrivateRes.data?.stripe_onboarding_status ?? null,
-        phoneNumber: profilesPrivateRes.data?.phone_number ?? null,
-        lastSignInAt: profilesPrivateRes.data?.last_sign_in_at ?? null,
-        sellerTrustStats: sellerTrustStatsRes.data,
-        reviews,
-        avgRating,
+        account: profilesPrivateRes,
+        sellerTrustStats: sellerTrustStatsRes,
+        reviews: reviewsRes,
+        avgRating: avgRatingRes,
         metrics: {
           sales: volumeRes.data?.length || 0,
           purchases: purchasesRes.count || 0,
