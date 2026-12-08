@@ -28,12 +28,8 @@ create function pg_temp.op_ins(p_ship integer, p_source text) returns void langu
   where s.id = pg_temp.mu(p_ship)
 $$;
 
--- Records a Stripe refund status on the operation of p_ship, in the columns and in the
--- refund record, as fn_record_shipment_cancellation_refund writes both (#648 P15).
+-- Records a Stripe refund status on the operation of p_ship in its refund record (#648).
 create function pg_temp.refund(p_ship integer, p_status text) returns void language sql as $$
-  update public.shipment_cancellation_operations
-  set refund_id = 're_test_' || p_ship, refund_status = p_status, refund_status_updated_at = '2026-11-01 12:00:00+00'
-  where shipment_id = pg_temp.mu(p_ship);
   insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
     cancellation_operation_id, status, status_updated_at)
   values ('re_test_' || p_ship, 'pi_test_' || p_ship, 10000, 'cancellation', pg_temp.mu(p_ship), pg_temp.mu(p_ship),

@@ -185,9 +185,7 @@ select pg_temp.rec(70103, 're_70103', 'failed');
 select is(pg_temp.resolve(70103, 70003, 'SPEI-70103')->>'resolved', 'true', 'resolve: a failed refund is resolved');
 select is(pg_temp.new_resolution(70103), pg_temp.old_resolution(70103),
   'resolve: both copies of the failed refund''s resolution agree');
-select is(pg_temp.resolution_refund(70103) || '|' || (select o.refund_id from public.shipment_cancellation_operations o
-    where o.shipment_id = pg_temp.mu(70103)),
-  're_70103|re_70103', 'resolve: the resolution stores the operation''s refund');
+select is(pg_temp.resolution_refund(70103), 're_70103', 'resolve: the resolution stores the operation''s refund');
 
 select pg_temp.escalate(70104, 'refund_ambiguous');
 select pg_temp.rec(70104, 're_70104', 'canceled');
@@ -202,12 +200,16 @@ select is((select details->>'escalation_reason' from public.admin_audit_logs
   'refund_ambiguous', 'resolve: the audit row still names the escalation reason');
 
 -- 6. The newest refund ------------------------------------------------------------------
--- An earlier failed refund of the same operation, written as the owner an hour before.
+-- Two failed refunds of the same operation, written as the owner: the earlier one an hour
+-- before. The writer takes one refund per operation, so both are inserted here.
 insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
   cancellation_operation_id, status, failure_reason, status_updated_at, created_at)
 values ('re_70106_old', 'pi_test_70206', 11000, 'cancellation', pg_temp.mu(70106), pg_temp.mu(70106),
   'failed', 'card_declined', now() - interval '1 hour', now() - interval '1 hour');
-select pg_temp.rec(70106, 're_70106', 'failed');
+insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
+  cancellation_operation_id, status, failure_reason, status_updated_at)
+values ('re_70106', 'pi_test_70206', 11000, 'cancellation', pg_temp.mu(70106), pg_temp.mu(70106),
+  'failed', null, now());
 select is(pg_temp.resolve(70106, 70003, 'SPEI-70106')->>'resolved', 'true', 'resolve: an operation with two refunds is resolved');
 select is(pg_temp.resolution_refund(70106), 're_70106', 'resolve: the resolution stores the operation''s newest refund');
 

@@ -93,7 +93,8 @@ create function pg_temp.stored() returns text language sql as $$
   select (select string_agg(s.id::text || ':' || s.status || ':' || coalesce(o.source, '-') || ':'
       || coalesce(o.actor_id::text, '-') || ':' || coalesce(o.claim_token::text, '-') || ':'
       || coalesce(o.claim_expires_at::text, '-') || ':' || coalesce(o.external_started_at::text, '-') || ':'
-      || coalesce(o.refund_status, '-') || ':' || coalesce(o.label_cost_loss_cents::text, '-'),
+      || coalesce((select r.status::text from public.refunds r where r.cancellation_operation_id = o.shipment_id
+        order by r.recorded_seq desc limit 1), '-') || ':' || coalesce(o.label_cost_loss_cents::text, '-'),
       ',' order by s.id)
     from public.shipments s left join public.shipment_cancellation_operations o on o.shipment_id = s.id
     where s.id in (select pg_temp.mu(n) from generate_series(9101, 9117) as n)) || '|' ||
@@ -116,7 +117,8 @@ $$;
 -- and 9114 to 9125): shipment, operation, mappings, runs, notices, audit rows and losses.
 create function pg_temp.resolution_state() returns text language sql as $$
   select (select string_agg(s.id::text || ':' || s.status || ':' || coalesce(s.stripe_transfer_id, '-') || ':'
-      || coalesce(o.refund_status, '-') || ':' || coalesce(o.refund_resolved_at::text, '-') || ':'
+      || coalesce((select r.status::text from public.refunds r where r.cancellation_operation_id = o.shipment_id
+        order by r.recorded_seq desc limit 1), '-') || ':' || coalesce(o.refund_resolved_at::text, '-') || ':'
       || coalesce(o.refund_resolution_reference, '-') || ':' || coalesce(o.label_cost_loss_cents::text, '-'),
       ',' order by s.id)
     from public.shipments s left join public.shipment_cancellation_operations o on o.shipment_id = s.id
@@ -187,16 +189,14 @@ select pg_temp.parked_run(9319, 9011, array[9119]);
 select pg_temp.parked_run(9324, 9011, array[9124, 9125]);
 -- 9122: a buyer cancellation whose refund failed, on a shipment that is completed.
 insert into public.shipment_cancellation_operations (shipment_id, order_id, source, actor_id, reason, claim_token,
-    claim_expires_at, external_started_at, refund_request, cancellation_loss_cents, refund_id, refund_status,
-    refund_status_updated_at)
+    claim_expires_at, external_started_at, refund_request, cancellation_loss_cents)
 values (pg_temp.mu(9122), pg_temp.mu(9222), 'buyer', pg_temp.mu(9019), 'Changed my mind',
   'f0000000-0000-4000-8000-000000097122', now() - interval '1 day', now() - interval '1 day',
-  jsonb_build_object('payment_intent', 'pi_test_9222', 'amount', 11000), 300, 're_test_9122', 'failed', now());
--- The refund record, as fn_record_shipment_cancellation_refund writes it with the columns (#648 P19).
+  jsonb_build_object('payment_intent', 'pi_test_9222', 'amount', 11000), 300);
+-- Its failed refund record (#648).
 insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
   cancellation_operation_id, status, status_updated_at)
-select refund_id, 'pi_test_9222', 11000, 'cancellation', shipment_id, shipment_id, 'failed', refund_status_updated_at
-from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(9122);
+values ('re_test_9122', 'pi_test_9222', 11000, 'cancellation', pg_temp.mu(9122), pg_temp.mu(9122), 'failed', now());
 
 -- The RPCs check the service_role claim; the assertions read tables only the
 -- owner can, so the file runs as the owner and proves the grants at the end
@@ -474,8 +474,9 @@ select is((select value from resolved_9114),
 select is(pg_temp.status(9114) || ':' || (select status::text from public.orders where id = pg_temp.mu(9214)),
   'refunded:refunded', 'the manual repayment refunds the shipment and its order');
 select is(
-  (select row(o.refund_status, o.refund_resolved_by, o.refund_resolution_reference, o.label_cost_loss_cents)::text
-   from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(9114)),
+  (select row(r.status::text, o.refund_resolved_by, o.refund_resolution_reference, o.label_cost_loss_cents)::text
+   from public.shipment_cancellation_operations o
+   join public.refunds r on r.cancellation_operation_id = o.shipment_id where o.shipment_id = pg_temp.mu(9114)),
   row('failed', pg_temp.mu(9010), 'SPEI 7781', 15000)::text,
   'the operation keeps the failed refund and records the admin, the reference and the lost label');
 select is((select cancellation_loss_cents from public.orders where id = pg_temp.mu(9214)), 300::bigint,

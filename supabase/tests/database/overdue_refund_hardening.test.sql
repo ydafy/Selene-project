@@ -53,7 +53,8 @@ $$;
 -- (lease included), orders and their losses, notices and audit rows.
 create function pg_temp.stored() returns text language sql as $$
   select (select string_agg(s.id::text || ':' || s.status || ':' || coalesce(o.claim_token::text, '-') || ':'
-      || coalesce(o.claim_expires_at::text, '-') || ':' || coalesce(o.refund_status, '-') || ':'
+      || coalesce(o.claim_expires_at::text, '-') || ':' || coalesce((select r.status::text from public.refunds r where r.cancellation_operation_id = o.shipment_id
+        order by r.recorded_seq desc limit 1), '-') || ':'
       || coalesce(o.refund_resolved_at::text, '-') || ':' || coalesce(o.refund_resolution_reference, '-') || ':'
       || coalesce(o.label_cost_loss_cents::text, '-'), ',' order by s.id)
     from public.shipments s left join public.shipment_cancellation_operations o on o.shipment_id = s.id
@@ -141,16 +142,14 @@ select pg_temp.rec(9406, 're_test_9406', 'succeeded');
 select public.fn_complete_overdue_payout_refund(pg_temp.mu(9406));
 update public.shipments set status = 'refunded' where id = pg_temp.mu(9407);
 insert into public.shipment_cancellation_operations (shipment_id, order_id, source, actor_id, reason, claim_token,
-    claim_expires_at, external_started_at, refund_request, cancellation_loss_cents, refund_id, refund_status,
-    refund_status_updated_at)
+    claim_expires_at, external_started_at, refund_request, cancellation_loss_cents)
 values (pg_temp.mu(9407), pg_temp.mu(9507), 'buyer', pg_temp.mu(9419), 'Changed my mind',
   'f0000000-0000-4000-8000-000000094407', now() - interval '1 day', now() - interval '1 day',
-  jsonb_build_object('payment_intent', 'pi_test_9507', 'amount', 11000), 300, 're_test_9407', 'failed', now());
--- The refund record, as fn_record_shipment_cancellation_refund writes it with the columns (#648 P19).
+  jsonb_build_object('payment_intent', 'pi_test_9507', 'amount', 11000), 300);
+-- Its failed refund record (#648).
 insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
   cancellation_operation_id, status, status_updated_at)
-select refund_id, 'pi_test_9507', 11000, 'cancellation', shipment_id, shipment_id, 'failed', refund_status_updated_at
-from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(9407);
+values ('re_test_9407', 'pi_test_9507', 11000, 'cancellation', pg_temp.mu(9407), pg_temp.mu(9407), 'failed', now());
 create temporary table before_resolution_refusals as select pg_temp.stored() as value;
 select throws_ok($$select pg_temp.resolve(9410, 9406)$$, 'P0001', 'REFUND_NOT_RESOLVABLE',
   'a refunded shipment whose refund still succeeded cannot be repaid by hand');
@@ -167,8 +166,9 @@ select is(pg_temp.resolve(9410, 9405, '  SPEI 4405  '),
   '{"resolved": true, "shipment_cancelled": false, "amount_owed_cents": 11000, "reference": "SPEI 4405"}'::jsonb,
   'an admin records the manual repayment of an overdue refund Stripe failed after it succeeded');
 select is(
-  (select row(o.refund_status, o.refund_resolved_by, o.refund_resolution_reference)::text
-   from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(9405)),
+  (select row(r.status::text, o.refund_resolved_by, o.refund_resolution_reference)::text
+   from public.shipment_cancellation_operations o
+   join public.refunds r on r.cancellation_operation_id = o.shipment_id where o.shipment_id = pg_temp.mu(9405)),
   row('failed', pg_temp.mu(9410), 'SPEI 4405')::text, 'the operation records the admin and the reference');
 select is(
   (select row(a.admin_id, a.details ->> 'refund_status', a.details ->> 'shipment_status_before',
@@ -237,8 +237,9 @@ create temporary table relet_9401 as select pg_temp.lease(9401) as value;
 select is((select value ->> 'status' from relet_9401), 'leased', 'an expired lease is taken again by the next retry');
 select is(pg_temp.lease(9401), '{"status": "busy"}'::jsonb, 'the renewed lease is exclusive again');
 select is(
-  (select external_started_at is not null and refund_id is null and recovery_escalated_at is not null
-   from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(9401)),
+  (select o.external_started_at is not null and o.recovery_escalated_at is not null
+     and not exists (select 1 from public.refunds r where r.cancellation_operation_id = o.shipment_id)
+   from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(9401)),
   true, 'the lease keeps the write-ahead fence and the escalation as they were');
 
 -- 4. Grants. ------------------------------------------------------------------------------

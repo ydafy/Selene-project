@@ -11,10 +11,6 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
   "created_at"                       timestamp with time zone NOT NULL DEFAULT now(),
   "refund_request"                   jsonb,
   "cancellation_loss_cents"          bigint,
-  "refund_id"                        text,
-  "refund_status"                    text,
-  "refund_failure_reason"            text,
-  "refund_status_updated_at"         timestamp with time zone,
   "recovery_escalated_at"            timestamp with time zone,
   "recovery_escalation_reason"       text,
   "refund_resolved_at"               timestamp with time zone,
@@ -53,20 +49,12 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
   CONSTRAINT "shipment_cancellation_operations_order_id_fkey" FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE RESTRICT,
   CONSTRAINT "shipment_cancellation_operations_pkey" PRIMARY KEY (shipment_id),
   CONSTRAINT "shipment_cancellation_operations_reason_check" CHECK ((length(btrim(reason)) > 0)),
-  CONSTRAINT "shipment_cancellation_operations_refund_recorded"
-    CHECK ((((refund_id IS NULL) = (refund_status IS NULL)) AND ((refund_status IS NULL) = (refund_status_updated_at IS NULL)))),
   CONSTRAINT "shipment_cancellation_operations_refund_resolution_recorded"
     CHECK ((((refund_resolved_at IS NULL) = (refund_resolved_by IS NULL)) AND ((refund_resolved_at IS NULL) = (refund_resolution_reference IS NULL)))),
   CONSTRAINT "shipment_cancellation_operations_refund_resolution_reference"
     CHECK
     (((refund_resolution_reference IS NULL) OR ((refund_resolution_reference = btrim(refund_resolution_reference)) AND ((char_length(refund_resolution_reference) >= 1) AND
     (char_length(refund_resolution_reference) <= 200))))),
-  CONSTRAINT "shipment_cancellation_operations_refund_resolution_status"
-    CHECK
-    (((refund_resolved_at IS NULL) OR COALESCE((refund_status = ANY (ARRAY['failed'::text, 'canceled'::text])), false) OR ((refund_id IS NULL) AND (refund_status IS NULL) AND
-    (recovery_escalated_at IS NOT NULL)))),
-  CONSTRAINT "shipment_cancellation_operations_refund_status_check"
-    CHECK ((refund_status = ANY (ARRAY['pending'::text, 'requires_action'::text, 'succeeded'::text, 'failed'::text, 'canceled'::text]))),
   CONSTRAINT "shipment_cancellation_operations_review_note_format"
     CHECK
     (((review_resolution_note IS NULL) OR ((review_resolution_note = btrim(review_resolution_note)) AND ((char_length(review_resolution_note) >= 1) AND
@@ -120,9 +108,6 @@ ALTER TABLE "public"."shipment_cancellation_operations"
 
 CREATE INDEX shipment_cancellation_operations_order_id_idx ON public.shipment_cancellation_operations USING btree (order_id);
 
-CREATE UNIQUE INDEX shipment_cancellation_operations_refund_id_key ON public.shipment_cancellation_operations USING btree (refund_id)
-  WHERE (refund_id IS NOT NULL);
-
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."cancellation_loss_cents" IS 'Frozen proportional actual Stripe fee loss for the later DB cancellation. NULL means reconciliation was unavailable, not zero.';
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."carrier_balance_returned" IS 'Whether the carrier returned the label cost (Envia balanceReturned). Only set with an accepted outcome; label cancellation and label money returned are separate facts.';
@@ -151,10 +136,6 @@ COMMENT ON COLUMN "public"."shipment_cancellation_operations"."recovery_escalate
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."recovery_escalation_reason" IS 'Why recovery escalated: refund_not_found or refund_ambiguous. Kept together with recovery_escalated_at.';
 
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_failure_reason" IS 'Stripe failure_reason, kept only while refund_status is failed.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_id" IS 'Stripe refund ID for this shipment''s frozen refund request. Written only by fn_record_shipment_cancellation_refund.';
-
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_request" IS 'Exact server-reconstructed Stripe refund params, frozen atomically with external_started_at. Not a refund result; existing B1.1 fences are never reopened.';
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_resolution_reference" IS 'Admin-provided proof of the manual repayment (for example a SPEI tracking key), 1-200 characters, trimmed.';
@@ -162,8 +143,6 @@ COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_resolution
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_resolved_at" IS 'When an admin marked a failed or canceled refund as resolved (money returned outside Stripe). Set once by fn_resolve_shipment_cancellation_refund.';
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_resolved_by" IS 'Admin profile that resolved the refund. Kept together with refund_resolved_at.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_status" IS 'Last accepted Stripe refund status. Only succeeded allows fn_cancel_shipment; succeeded may still move to failed later.';
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_reason" IS 'Why the preparing-timeout cancellation needs an admin: tracking_unknown, carrier_refused or carrier_ambiguous. Set once by fn_mark_shipment_cancellation_review; NULL together with review_required_at.';
 
@@ -177,7 +156,7 @@ COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_resolved_a
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_resolved_by" IS 'Admin profile that resolved the review. Kept together with review_resolution.';
 
-COMMENT ON TABLE "public"."shipment_cancellation_operations" IS 'One durable cancellation identity per shipment. Claim/start RPCs own the fence; fn_record_shipment_cancellation_refund records the Stripe refund. TTL never clears external_started_at. Retention: kept forever: money history (CFF art. 30).';
+COMMENT ON TABLE "public"."shipment_cancellation_operations" IS 'One durable cancellation identity per shipment. Claim/start RPCs own the fence; fn_record_shipment_cancellation_refund records the Stripe refund in public.refunds. TTL never clears external_started_at. Retention: kept forever: money history (CFF art. 30).';
 
 REVOKE ALL ON TABLE "public"."shipment_cancellation_operations" FROM "postgres";
 

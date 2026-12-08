@@ -58,16 +58,17 @@ returns jsonb language sql as $$
     p_amount, p_status, p_reason)
 $$;
 
--- shipment status|listing status|refund_id|refund_status|failure reason|status time|notices,
--- to prove a call changed nothing.
+-- shipment status|listing status|refund id|refund status|failure reason|status time|notices,
+-- from the operation's newest refund record (#648, P22c), to prove a call changed nothing.
 create function pg_temp.sig(p_n integer) returns text language sql as $$
-  select s.status::text || '|' || p.status::text || '|' || coalesce(o.refund_id, '-') || '|'
-    || coalesce(o.refund_status, '-') || '|' || coalesce(o.refund_failure_reason, '-') || '|'
-    || coalesce(o.refund_status_updated_at::text, '-') || '|'
+  select s.status::text || '|' || p.status::text || '|' || coalesce(r.stripe_refund_id, '-') || '|'
+    || coalesce(r.status::text, '-') || '|' || coalesce(r.failure_reason, '-') || '|'
+    || coalesce(r.status_updated_at::text, '-') || '|'
     || (select count(*) from public.notifications n where n.event_payload->>'shipment_id' = s.id::text)
   from public.shipments s
   join public.products p on p.id = s.id
-  left join public.shipment_cancellation_operations o on o.shipment_id = s.id
+  left join lateral (select * from public.refunds x where x.cancellation_operation_id = s.id
+    order by x.recorded_seq desc limit 1) r on true
   where s.id = pg_temp.mu(p_n)
 $$;
 
@@ -127,8 +128,8 @@ select is(pg_temp.sig(63101), 'paid|sold|-|-|-|-|0', 'record: the rejected calls
 select is(pg_temp.rec(63101, 're_1', 'pending'),
   '{"refund_id": "re_1", "refund_status": "pending", "refund_failure_reason": null, "changed": true}'::jsonb,
   'record: a pending refund on a started operation is recorded');
-select isnt((select refund_status_updated_at from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(63101)),
-  null, 'record: recording stamps refund_status_updated_at');
+select isnt((select status_updated_at from public.refunds where cancellation_operation_id = pg_temp.mu(63101)),
+  null, 'record: recording stamps the refund''s status_updated_at');
 create table pg_temp.sig_before (n integer primary key, v text);
 insert into pg_temp.sig_before values (63101, pg_temp.sig(63101)), (63102, pg_temp.sig(63102));
 select is(pg_temp.rec(63101, 're_1', 'pending')->>'changed', 'false', 'record: a replay of the same status reports changed false');
@@ -173,9 +174,9 @@ select is(pg_temp.row_of(4) || ' ' || pg_temp.row_of(5),
 select is((select count(*) from pg_temp.transitions where split_part(r, '>', 1) <> 'true'), 0::bigint,
   'record: a first status of any kind is recorded');
 select is(
-  (select string_agg(o.refund_status, ',' order by t.from_i)
-   from pg_temp.transitions t join public.shipment_cancellation_operations o
-     on o.shipment_id = pg_temp.mu(63300 + 10 * t.from_i + t.to_i)
+  (select string_agg(o.status::text, ',' order by t.from_i)
+   from pg_temp.transitions t join public.refunds o
+     on o.cancellation_operation_id = pg_temp.mu(63300 + 10 * t.from_i + t.to_i)
    where t.to_i = 1),
   'requires_action,pending,succeeded,failed,canceled', 'record: a refused transition keeps the stored status');
 

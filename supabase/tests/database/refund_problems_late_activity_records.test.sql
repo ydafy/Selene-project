@@ -1,12 +1,11 @@
 -- fn_list_shipment_refund_problems and fn_list_shipment_late_carrier_activity read the refund and
 -- cancellation records (#648, P19): public.refunds, public.shipment_refund_escalations,
--- public.shipment_refund_resolutions and public.shipment_late_carrier_activities, not the refund_*,
+-- public.shipment_refund_resolutions and public.shipment_late_carrier_activities, not the
 -- recovery_escalation_*, refund_resolved_* and late_carrier_activity_* columns of
 -- shipment_cancellation_operations (docs/specs/money-core.md, "Refund and cancellation records" and
--- "Code path changes"). Each fixture makes the two copies disagree, so only a function that reads
--- the records gets every answer right; the writers keep both copies equal (P8 to P13), and
--- shipment_cancellation_refund_problems, shipment_cancellation_tracking and shipment_tracking cover
--- that case. An operation's refund is its newest one, the one recorded last (recorded_seq,
+-- "Code path changes"). The fixtures that still have an old copy make it disagree with the records,
+-- so only a function that reads the records gets every answer right; P22d dropped the refund_*
+-- columns, so the refunds exist only as records. An operation's refund is its newest one, the one recorded last (recorded_seq,
 -- refund_newest_order.test.sql); dispute refunds of the same shipment are not the operation's.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
@@ -39,14 +38,7 @@ begin
     case when p_started then 300 end);
 end $$;
 
--- The old copy: the operation's refund_*, recovery_escalation_*, refund_resolved_* and
--- late_carrier_activity_* columns.
-create function pg_temp.old_refund(p_case integer, p_status text, p_hours integer) returns void language sql as $$
-  update public.shipment_cancellation_operations
-  set refund_id = 're_old_' || p_case, refund_status = p_status, refund_status_updated_at = pg_temp.t(p_hours),
-    refund_failure_reason = case when p_status = 'failed' then 'old_reason' end
-  where shipment_id = pg_temp.mu(82200 + p_case)
-$$;
+-- The old copy: the operation's recovery_escalation_* and late_carrier_activity_* columns.
 create function pg_temp.old_escalation(p_case integer, p_reason text, p_hours integer) returns void language sql as $$
   update public.shipment_cancellation_operations
   set recovery_escalated_at = pg_temp.t(p_hours), recovery_escalation_reason = p_reason
@@ -95,43 +87,37 @@ $$;
 -- 1. fn_list_shipment_refund_problems ----------------------------------------------
 select pg_temp.op(n) from generate_series(1, 10) n;
 select pg_temp.op(11, false);
--- 1: the newest refund failed; the old copy says succeeded.
-select pg_temp.old_refund(1, 'succeeded', -6);
+-- 1: the newest refund failed.
 select pg_temp.new_refund(1, 're_new_1', 'failed', 1);
--- 2: the newest refund was canceled; the old copy says pending.
-select pg_temp.old_refund(2, 'pending', -6);
+-- 2: the newest refund was canceled.
 select pg_temp.new_refund(2, 're_new_2', 'canceled', 2);
 -- 3: escalated refund_ambiguous with no refund; the old copy has nothing.
 select pg_temp.new_escalation(3, 'refund_ambiguous', 3);
 -- 4: escalated refund_not_found; the old copy says refund_ambiguous at another time.
 select pg_temp.old_escalation(4, 'refund_ambiguous', -5);
 select pg_temp.new_escalation(4, 'refund_not_found', 4);
--- 5: a failed refund that is resolved; the old copy says unresolved.
-select pg_temp.old_refund(5, 'failed', -6);
+-- 5: a failed refund that is resolved.
 select pg_temp.new_refund(5, 're_new_5', 'failed', 5);
 select pg_temp.new_resolution(5);
--- 6: the newest refund succeeded; the old copy says failed.
-select pg_temp.old_refund(6, 'failed', -6);
+-- 6: the newest refund succeeded.
 select pg_temp.new_refund(6, 're_new_6', 'succeeded', 6);
 -- 7: escalated, then a pending refund; the old copy has the escalation only.
 select pg_temp.old_escalation(7, 'refund_not_found', -6);
 select pg_temp.new_escalation(7, 'refund_not_found', -6);
 select pg_temp.new_refund(7, 're_new_7', 'pending', 7);
--- 8: a failed refund, then a succeeded one recorded last; the old copy keeps the failure.
-select pg_temp.old_refund(8, 'failed', -6);
+-- 8: a failed refund, then a succeeded one recorded last.
 select pg_temp.new_refund(8, 're_new_8a', 'failed', -6);
 select pg_temp.new_refund(8, 're_new_8b', 'succeeded', 8);
 -- 9: a canceled refund created later, then a failed one recorded last but created earlier.
 select pg_temp.new_refund(9, 're_new_9a', 'canceled', 0, -2);
 select pg_temp.new_refund(9, 're_new_9b', 'failed', 9, -8);
--- 10: a failed dispute refund of the same shipment, which is not the operation's; the old copy has nothing.
+-- 10: a failed dispute refund of the same shipment, which is not the operation's.
 select pg_temp.money_dispute(82310, 82210, 'waiting_return');
 insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
   dispute_id, status, failure_reason, status_updated_at)
 values ('re_dispute_10', 'pi_test_82110', 11000, 'dispute', pg_temp.mu(82210), pg_temp.mu(82310), 'failed',
   'lost_or_stolen_card', pg_temp.t(10));
--- 11: a failed refund on an operation that never started; the old copy says failed too.
-select pg_temp.old_refund(11, 'failed', -6);
+-- 11: a failed refund on an operation that never started.
 select pg_temp.new_refund(11, 're_new_11', 'failed', 11);
 -- 12: a failed overdue payout refund of the operation is the operation's refund too.
 select pg_temp.op(12);
@@ -172,7 +158,7 @@ select is(pg_temp.problem(4), row('refund_not_found', null, null, pg_temp.t(4)):
 select is((select count(*) from pg_temp.problems where shipment_id = pg_temp.mu(82205)), 0::bigint,
   'problems: a resolution record closes a failed refund');
 select is((select count(*) from pg_temp.problems where shipment_id = pg_temp.mu(82206)), 0::bigint,
-  'problems: a succeeded refund record is not a problem, whatever the old columns say');
+  'problems: a succeeded refund record is not a problem');
 select is((select count(*) from pg_temp.problems where shipment_id = pg_temp.mu(82207)), 0::bigint,
   'problems: an escalated operation with a pending refund record is not a problem');
 select is((select count(*) from pg_temp.problems where shipment_id = pg_temp.mu(82208)), 0::bigint,
@@ -194,10 +180,9 @@ select pg_temp.new_activity(22, -4, 'in_transit', true);
 -- 23: the record's time and event type differ from the old copy's.
 select pg_temp.old_activity(23, -7);
 select pg_temp.new_activity(23, 3, 'delivered');
--- 24: the newest refund record failed; the old copy says succeeded.
+-- 24: the newest refund record failed.
 select pg_temp.old_activity(24, 4);
 select pg_temp.new_activity(24, 4, 'in_transit');
-select pg_temp.old_refund(24, 'succeeded', -6);
 select pg_temp.new_refund(24, 're_new_24', 'failed', 0);
 -- 25: a canceled refund created later, then a pending one recorded last but created earlier.
 select pg_temp.new_activity(25, 5, 'exception');
@@ -205,9 +190,8 @@ select pg_temp.new_refund(25, 're_new_25a', 'canceled', 0, -2);
 select pg_temp.new_refund(25, 're_new_25b', 'pending', 0, -8);
 -- 26: only the old copy has an activity.
 select pg_temp.old_activity(26, 6);
--- 27: an activity with no refund; the old copy says pending.
+-- 27: an activity with no refund.
 select pg_temp.new_activity(27, 7, 'in_transit');
-select pg_temp.old_refund(27, 'pending', -6);
 
 create table pg_temp.late as
 select row_number() over () as i, l.* from public.fn_list_shipment_late_carrier_activity() l

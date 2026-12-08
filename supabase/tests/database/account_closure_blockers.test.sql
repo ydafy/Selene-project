@@ -116,12 +116,12 @@ update public.products set status = 'sold' where id in ('d0000000-0000-4000-8000
 select pg_temp.make_sale(6, 'd0000000-0000-4000-8000-000000000016', 'd0000000-0000-4000-8000-000000000018', 'cancelled', null);
 insert into public.shipment_cancellation_operations (
   shipment_id, order_id, source, actor_id, reason, claim_token, claim_expires_at,
-  external_started_at, refund_id, refund_status, refund_status_updated_at
+  external_started_at
 ) values (
   'd0000000-0000-4000-8000-0000000c0006', 'd0000000-0000-4000-8000-0000000b0006', 'buyer',
   'd0000000-0000-4000-8000-000000000016', 'test cancellation', gen_random_uuid(), now(),
-  now(), 're_test_pending', 'pending', now());
--- The refund record the writers keep next to those columns (#648).
+  now());
+-- Its pending refund record (#648).
 insert into public.refunds (
   stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
   cancellation_operation_id, status, status_updated_at
@@ -209,7 +209,7 @@ update public.disputes set status = 'resolved'
 where id in ('d0000000-0000-4000-8000-0000000d0004', 'd0000000-0000-4000-8000-0000000d0005');
 -- 16: an admin resolved the failed refund.
 update public.shipment_cancellation_operations set
-  refund_status = 'failed', refund_resolved_at = now(),
+  refund_resolved_at = now(),
   refund_resolved_by = 'd0000000-0000-4000-8000-000000000018', refund_resolution_reference = 'manual-ref-1'
 where shipment_id = 'd0000000-0000-4000-8000-0000000c0006';
 update public.refunds set status = 'failed', failure_reason = 'card_lost', status_updated_at = now()

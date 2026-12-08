@@ -641,9 +641,10 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     },
   ],
   [
-    'CHECKs reject resolution columns on a succeeded or unrecorded operation, partial sets and invalid references',
+    // The succeeded or unrecorded case left with the refund_resolution_status CHECK (#648 P22c);
+    // fn_resolve_shipment_cancellation_refund refuses it (REFUND_NOT_RESOLVABLE).
+    'CHECKs reject partial resolution columns and invalid references',
     async (tx) => {
-      await start(tx, ids.shipment);
       await start(tx, ids.sibling);
       await apply(tx, ids.sibling, 're_2', 'failed');
       await asOwner(tx);
@@ -659,12 +660,6 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
           WHERE shipment_id = ${shipmentId}`;
       const all = { at: true, by: true, ref: reference };
       const check = 'shipment_cancellation_operations_refund_resolution';
-      // No refund recorded yet, then succeeded: nothing to resolve either way.
-      await rejects(tx, (sp) => set(sp, ids.shipment, all), check);
-      await tx`UPDATE public.shipment_cancellation_operations
-        SET refund_id = 're_1', refund_status = 'succeeded', refund_status_updated_at = now()
-        WHERE shipment_id = ${ids.shipment}`;
-      await rejects(tx, (sp) => set(sp, ids.shipment, all), check);
       // Partial sets and invalid references on a failed operation.
       await rejects(tx, (sp) => set(sp, ids.sibling, { at: true }), check);
       await rejects(

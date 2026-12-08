@@ -51,11 +51,11 @@ select pg_temp.money_shipment(17201, 17101, 17001, 17002, 'delivered');
 select pg_temp.money_dispute(17301, 17101, 'waiting_return');
 select pg_temp.money_shipment(17202, 17102, 17001, 17002, 'paid');
 insert into public.shipment_cancellation_operations (shipment_id, order_id, source, actor_id, reason, claim_token,
-    claim_expires_at, external_started_at, refund_request, refund_id, refund_status, refund_status_updated_at)
+    claim_expires_at, external_started_at, refund_request)
 values (pg_temp.mu(17102), pg_temp.mu(17202), 'buyer', pg_temp.mu(17002), 'Changed my mind',
   'f0000000-0000-4000-8000-000000097102', now() - interval '1 day', now() - interval '1 day',
-  jsonb_build_object('payment_intent', 'pi_test_17202', 'amount', 100000), 're_test_17102', 'succeeded', now());
--- The refund record, as fn_record_shipment_cancellation_refund writes it with the columns (#648 P15).
+  jsonb_build_object('payment_intent', 'pi_test_17202', 'amount', 100000));
+-- The succeeded refund record (#648).
 insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
   cancellation_operation_id, status, status_updated_at)
 values ('re_test_17102', 'pi_test_17202', 100000, 'cancellation', pg_temp.mu(17102), pg_temp.mu(17102), 'succeeded', now());

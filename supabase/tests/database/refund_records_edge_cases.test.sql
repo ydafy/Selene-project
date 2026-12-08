@@ -1,6 +1,6 @@
 -- Edge cases of cancellation refund records (#648): redelivered events, corrections,
 -- foreign event or refund ids, a 0 amount, and an escalated operation resolved without a refund.
--- While the writers write both (P8, P9), each case also checks the operation's refund columns.
+-- Each case also checks the operation's newest refund record, which the writers fill alone since P22c.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
 select plan(12);
@@ -28,10 +28,12 @@ returns jsonb language sql as $$
 create function pg_temp.events(p_n int) returns bigint language sql as $$
   select count(*) from internal.refund_events e join public.refunds r on r.id = e.refund_id
   where r.cancellation_operation_id = pg_temp.mu(p_n) $$;
--- The operation's refund columns (written until P22 drops them): refund_id|status|failure reason.
+-- The operation's newest refund record: stripe id|status|failure reason.
 create function pg_temp.old(p_n int) returns text language sql as $$
-  select coalesce(refund_id, '-') || '|' || coalesce(refund_status, '-') || '|' || coalesce(refund_failure_reason, '-')
-  from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(p_n) $$;
+  select coalesce(max(r.stripe_refund_id), '-') || '|' || coalesce(max(r.status::text), '-') || '|'
+    || coalesce(max(r.failure_reason), '-')
+  from (select * from public.refunds where cancellation_operation_id = pg_temp.mu(p_n)
+    order by recorded_seq desc limit 1) r $$;
 create function pg_temp.totals() returns text language sql as $$
   select (select count(*) from public.refunds) || ':' || (select count(*) from internal.refund_events) $$;
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
@@ -51,7 +53,7 @@ select is(pg_temp.ev(94101, 're_e1', 'succeeded', 'evt_e3')->>'refund_status' ||
 select is(pg_temp.old(94101) || ' ' || (select r.status || '|' || r.failure_reason from public.refunds r
     where r.cancellation_operation_id = pg_temp.mu(94101)),
   're_e1|failed|expired_or_canceled_card failed|expired_or_canceled_card',
-  'the operation columns and the refund row agree after the correction');
+  'the newest refund record holds the correction');
 create table pg_temp.totals_before as select pg_temp.totals() as v;
 select throws_ok($$select pg_temp.ev(94102, 're_e2', 'pending', 'evt_e1')$$, 'P0001', 'REFUND_EVENT_MISMATCH',
   'an event id of another refund is refused');

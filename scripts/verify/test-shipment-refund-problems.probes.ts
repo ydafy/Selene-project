@@ -452,7 +452,7 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
     },
   ],
   [
-    'Q9 the relaxed CHECK still rejects resolution columns on a recorded non-failed refund (even escalated) and on an unescalated unrecorded op',
+    'Q9 without the refund_resolution_status CHECK (#648 P22c) the resolve RPC still refuses a recorded non-failed refund (even escalated) and an unescalated unrecorded op, and a refund recorded after a resolution without one records nothing',
     async (tx) => {
       await start(tx, 1);
       await escalate(tx, 1, 'refund_ambiguous');
@@ -460,27 +460,23 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       await start(tx, 2);
       await start(tx, 3);
       await escalate(tx, 3, 'refund_not_found');
-      await asOwner(tx);
-      for (const n of [1, 2]) {
-        const msg = await rejectsWith(
-          tx,
-          (sp) => sp`UPDATE public.shipment_cancellation_operations
-        SET refund_resolved_at = now(), refund_resolved_by = ${ids.admin}, refund_resolution_reference = 'X' WHERE shipment_id = ${shipmentId(n)}`,
+      for (const n of [1, 2])
+        assert.match(
+          await rejectsWith(tx, (sp) => resolveResult(sp, n)),
+          /REFUND_NOT_RESOLVABLE/,
         );
-        assert.match(msg, /refund_resolution_status/);
-      }
-      await asOwnerFor(
-        tx,
-        () => tx`UPDATE public.shipment_cancellation_operations
-      SET refund_resolved_at = now(), refund_resolved_by = ${ids.admin}, refund_resolution_reference = 'X' WHERE shipment_id = ${shipmentId(3)}`,
-      );
-      const msg = await rejectsWith(
-        tx,
-        (sp) => sp`UPDATE public.shipment_cancellation_operations
-      SET refund_id = 're_x', refund_status = 'succeeded', refund_status_updated_at = now() WHERE shipment_id = ${shipmentId(3)}`,
-      );
-      assert.match(msg, /refund_resolution_status/);
-      await asService(tx);
+      assert.equal((await resolveResult(tx, 3)).resolved, true);
+      const before = await state(tx, 3);
+      const [{ r }] =
+        await tx`SELECT public.fn_record_shipment_cancellation_refund(
+        ${shipmentId(3)}::uuid, 're_x', ${paymentIntent(3)}, ${amount(3)}::bigint, 'succeeded') AS r`;
+      assert.deepEqual(r, {
+        refund_id: null,
+        refund_status: null,
+        refund_failure_reason: null,
+        changed: false,
+      });
+      assert.equal(await state(tx, 3), before);
     },
   ],
   [

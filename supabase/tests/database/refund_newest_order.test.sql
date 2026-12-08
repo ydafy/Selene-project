@@ -85,17 +85,13 @@ select is(pg_temp.recovery(4), 're_n4b:pending',
   'recovery: among refunds recorded in one transaction, the one recorded last is returned');
 
 -- 5 and 6: the resolution names the refund recorded last. The shipments are already cancelled, so
--- resolving records the resolution and completes nothing else. The operation columns name the last
--- refund too, as the writers keep them until P22.
+-- resolving records the resolution and completes nothing else.
 select pg_temp.op(5, 'cancelled');
 select pg_temp.op(6, 'cancelled');
 select pg_temp.refund(5, 're_n5a', 'failed', -7, -3);
 select pg_temp.refund(5, 're_n5b', 'failed', -6, -9);
 select pg_temp.refund(6, 're_n6a', 'canceled', -6, null, 'ffffffff-ffff-4fff-bfff-ffffffffff06'::uuid);
 select pg_temp.refund(6, 're_n6b', 'failed', -2, null, '00000000-0000-4000-8000-000000000003'::uuid);
-update public.shipment_cancellation_operations
-  set refund_id = 're_n' || n || 'b', refund_status = 'failed', refund_status_updated_at = pg_temp.t(-2)
-  from generate_series(5, 6) n where shipment_id = pg_temp.mu(82200 + n);
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 select public.fn_resolve_shipment_cancellation_refund(pg_temp.mu(82200 + n), pg_temp.mu(82099), 'SPEI-' || n)
   from generate_series(5, 6) n;

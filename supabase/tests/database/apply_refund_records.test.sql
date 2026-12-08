@@ -1,57 +1,54 @@
 -- fn_apply_shipment_cancellation_refund_event reads the operation's refund (the newest
 -- public.refunds row by recorded_seq) and its resolution (public.shipment_refund_resolutions)
--- from the records (#648, P22b), not from the refund_* columns of
--- shipment_cancellation_operations, which P22d drops. Cases 1-8 and 11-16 make the two copies
--- disagree, so only a function that reads the records gets every answer right; cases 9-10 use
--- only the writers, which keep both copies equal until P22c, and pin the outcomes main already
--- had. Cases 11-14 are overdue payout refunds (#549) of a completed shipment; 15-16 a canceled
--- refund.
+-- from the records (#648, P22b), not from the refund_resolved_* columns of
+-- shipment_cancellation_operations. P22d dropped the refund_* columns, and with them the cases
+-- that put a refund only there (4, 6, 8, 12, 14, 16). Cases 2-3 still resolve in the old
+-- resolution columns, so only a function that reads the resolution record gets them right.
+-- Cases 9-10 use only the writers. Cases 11 and 13 are overdue payout refunds (#549) of a
+-- completed shipment; 15 a canceled refund; 17-18 two refunds of one operation with opposite
+-- statuses, where the one recorded last decides.
 -- No time is compared across copies (#847).
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(20);
+select plan(17);
 \ir ../fixtures/money.psql
 
 -- Users: 78500 seller, 78599 admin; case n is bought by n, order n + 100, shipment n + 200.
 select pg_temp.money_user(78500);
 select pg_temp.money_user(78599, 'admin');
-select pg_temp.money_user(n) from generate_series(78501, 78516) n;
+select pg_temp.money_user(n) from generate_series(78501, 78518) n;
 select pg_temp.money_shipment(n + 100, n + 200, 78500, n,
   case when n between 78511 and 78514 then 'completed' else 'paid' end::public.order_status)
-from generate_series(78501, 78516) n;
+from generate_series(78501, 78518) n;
 -- An overdue payout refund starts on a shipment completed long ago whose label was used.
 update public.shipments set completed_at = now() - interval '40 days', label_provider_cost_cents = 15000
 where id in (select pg_temp.mu(n + 200) from generate_series(78511, 78514) n);
 
--- A started operation of 11000 cents with no refund and no resolution in either copy.
+-- A started operation of 11000 cents with no refund and no resolution.
 insert into public.shipment_cancellation_operations (shipment_id, order_id, source, actor_id, reason,
   claim_token, claim_expires_at, external_started_at, refund_request, cancellation_loss_cents)
 select pg_temp.mu(n + 200), pg_temp.mu(n + 100),
   case when n between 78511 and 78514 then 'admin_overdue_payout' else 'preparing_timeout' end,
   case when n between 78511 and 78514 then pg_temp.mu(78599) end, 'records test', gen_random_uuid(),
   now() + interval '15 minutes', now(), jsonb_build_object('payment_intent', 'pi_test_' || (n + 100), 'amount', 11000), 0
-from generate_series(78501, 78516) n where n not in (78509, 78510);
--- The old copies: the operation's refund and resolution columns.
-create function pg_temp.old(p_n integer, p_status text, p_resolved boolean default false) returns void language sql as $$
+from generate_series(78501, 78518) n where n not in (78509, 78510);
+-- The old copy of the resolution: the operation's escalation (p_escalated) and refund_resolved_* columns.
+create function pg_temp.old(p_n integer, p_escalated boolean) returns void language sql as $$
   update public.shipment_cancellation_operations
-    set refund_id = case when p_status is not null then 're_' || p_n end, refund_status = p_status,
-        refund_status_updated_at = case when p_status is not null then now() end,
-        recovery_escalated_at = case when p_resolved and p_status is null then now() end,
-        recovery_escalation_reason = case when p_resolved and p_status is null then 'refund_not_found' end,
-        refund_resolved_at = case when p_resolved then now() end,
-        refund_resolved_by = case when p_resolved then pg_temp.mu(78599) end,
-        refund_resolution_reference = case when p_resolved then 'old-' || p_n end
+    set recovery_escalated_at = case when p_escalated then now() end,
+        recovery_escalation_reason = case when p_escalated then 'refund_not_found' end,
+        refund_resolved_at = now(), refund_resolved_by = pg_temp.mu(78599), refund_resolution_reference = 'old-' || p_n
   where shipment_id = pg_temp.mu(p_n + 200)
 $$;
 -- The records: a public.refunds row and/or a resolution naming it.
-create function pg_temp.rec(p_n integer, p_status public.refund_status, p_resolved boolean default false)
-returns void language plpgsql as $$
+create function pg_temp.rec(p_n integer, p_status public.refund_status, p_resolved boolean default false,
+  p_ref text default null) returns void language plpgsql as $$
 declare v_refund uuid;
 begin
   if p_status is not null then
     insert into public.refunds (stripe_refund_id, stripe_payment_intent_id, amount_cents, purpose, shipment_id,
       cancellation_operation_id, status, failure_reason, status_updated_at)
-    select 're_' || p_n, 'pi_test_' || (p_n + 100), 11000,
+    select coalesce(p_ref, 're_' || p_n), 'pi_test_' || (p_n + 100), 11000,
       case when c.source = 'admin_overdue_payout' then 'overdue_payout' else 'cancellation' end::public.refund_purpose,
       c.shipment_id, c.shipment_id, p_status, case when p_status = 'failed' then 'card_lost' end, now()
     from public.shipment_cancellation_operations c where c.shipment_id = pg_temp.mu(p_n + 200)
@@ -63,10 +60,10 @@ begin
   end if;
 end $$;
 -- The webhook RPC for case p_n's refund re_<n>; an error is returned as its message.
-create function pg_temp.apply(p_n integer, p_status text, p_event text default null) returns text
-language plpgsql as $$
+create function pg_temp.apply(p_n integer, p_status text, p_event text default null, p_ref text default null)
+returns text language plpgsql as $$
 begin
-  return public.fn_apply_shipment_cancellation_refund_event(pg_temp.mu(p_n + 200), 're_' || p_n,
+  return public.fn_apply_shipment_cancellation_refund_event(pg_temp.mu(p_n + 200), coalesce(p_ref, 're_' || p_n),
     'pi_test_' || (p_n + 100), 11000, p_status, null, p_event)::text;
 exception when others then return 'error: ' || sqlerrm;
 end $$;
@@ -87,19 +84,15 @@ returns text language sql as $$
 $$;
 
 select pg_temp.rec(78501, null, true);                                  -- resolution only in the record
-select pg_temp.old(78502, 'failed', true);                              -- resolution and refund only in old columns
-select pg_temp.old(78503, null, true); select pg_temp.rec(78503, 'failed', true);  -- resolved; refund only recorded
-select pg_temp.old(78504, 'failed', true); select pg_temp.rec(78504, null, true);  -- resolved; refund only old
-select pg_temp.rec(78505, 'succeeded');                                 -- refund only in the record
-select pg_temp.old(78506, 'succeeded');                                 -- refund only in old columns
+select pg_temp.old(78502, false);                                       -- resolution only in old columns
+select pg_temp.old(78503, true); select pg_temp.rec(78503, 'failed', true);  -- resolved in both; refund recorded
+select pg_temp.rec(78505, 'succeeded');
 select pg_temp.rec(78507, 'failed');
-select pg_temp.old(78508, 'failed');
-select pg_temp.rec(78511, 'succeeded');                                 -- overdue: refund only in the record
-select pg_temp.old(78512, 'succeeded');                                 -- overdue: refund only in old columns
+select pg_temp.rec(78511, 'succeeded');                                 -- overdue
 select pg_temp.rec(78513, 'failed');
-select pg_temp.old(78514, 'failed');
 select pg_temp.rec(78515, 'canceled');
-select pg_temp.old(78516, 'canceled');
+select pg_temp.rec(78517, 'succeeded', false, 're_78517_old'); select pg_temp.rec(78517, 'failed');  -- success, then failure
+select pg_temp.rec(78518, 'failed', false, 're_78518_old'); select pg_temp.rec(78518, 'succeeded');  -- failure, then success
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 
 -- Resolution: only the record's resolution stops the event.
@@ -107,50 +100,43 @@ select is(pg_temp.apply(78501, 'succeeded') || ' ' || pg_temp.state(78501),
   pg_temp.out('re_78501', 'succeeded', null, 'after_resolution', '{"resolution_reference": "new-78501"}') || ' 0|0|paid|-',
   '1: a resolution only in the record answers after_resolution and records nothing');
 select is(pg_temp.apply(78502, 'succeeded') || ' ' || pg_temp.state(78502),
-  pg_temp.out(null, null, null, 'unchanged') || ' 0|0|paid|-',
+  pg_temp.out('re_78502', 'succeeded', null, 'completed') || ' 1|1|cancelled|-',
   '2: a resolution only in the old columns does not answer after_resolution');
 -- On a resolved operation, unchanged means the event repeats the recorded refund.
 select is(pg_temp.apply(78503, 'failed'), pg_temp.out('re_78503', 'failed', 'card_lost', 'unchanged'),
   '3: an event repeating the recorded refund of a resolved operation is unchanged, with the record''s fields');
-select is(pg_temp.apply(78504, 'failed'),
-  pg_temp.out('re_78504', 'failed', null, 'after_resolution', '{"resolution_reference": "new-78504"}'),
-  '4: a refund only in the old columns of a resolved operation is not the recorded one');
 -- After the record call, the outcome follows the recorded refund.
 select is(pg_temp.apply(78505, 'succeeded', 'evt_78505') || ' ' || pg_temp.state(78505),
   pg_temp.out('re_78505', 'succeeded', null, 'completed') || ' 1|0|cancelled|-',
-  '5: a recorded success completes the cancellation, whatever the old columns say');
-select is(pg_temp.apply(78506, 'succeeded') || ' ' || pg_temp.state(78506),
-  pg_temp.out(null, null, null, 'unchanged') || ' 0|0|paid|-',
-  '6: a success only in the old columns neither completes nor fails');
+  '5: a recorded success completes the cancellation');
 select is(pg_temp.apply(78507, 'failed') || ' ' || pg_temp.state(78507),
   pg_temp.out('re_78507', 'failed', 'card_lost', 'failed_before_cancellation')
     || ' 1|0|paid|shipment.refund_failed:s:re_78507',
   '7: a recorded failure notifies the buyer under the recorded refund''s key');
-select is(pg_temp.apply(78508, 'failed') || ' ' || pg_temp.state(78508),
-  pg_temp.out(null, null, null, 'unchanged') || ' 0|0|paid|-',
-  '8: a failure only in the old columns notifies nobody');
 -- An overdue payout refund: only a recorded success refunds the completed shipment.
 select is(pg_temp.apply(78511, 'succeeded', 'evt_78511') || ' ' || pg_temp.state(78511),
   pg_temp.out('re_78511', 'succeeded', null, 'completed') || ' 1|0|refunded|-',
-  '11: a recorded success of an overdue payout refund refunds the shipment, whatever the old columns say');
-select is(pg_temp.apply(78512, 'succeeded') || ' ' || pg_temp.state(78512),
-  pg_temp.out(null, null, null, 'unchanged') || ' 0|0|completed|-',
-  '12: an overdue payout refund''s success only in the old columns neither refunds nor fails');
+  '11: a recorded success of an overdue payout refund refunds the shipment');
 select is(pg_temp.apply(78513, 'failed') || ' ' || pg_temp.state(78513),
   pg_temp.out('re_78513', 'failed', 'card_lost', 'failed_before_cancellation')
     || ' 1|0|completed|shipment.refund_failed:s:re_78513',
   '13: a recorded failure of an overdue payout refund notifies the buyer under the recorded refund''s key');
-select is(pg_temp.apply(78514, 'failed') || ' ' || pg_temp.state(78514),
-  pg_temp.out(null, null, null, 'unchanged') || ' 0|0|completed|-',
-  '14: an overdue payout refund''s failure only in the old columns notifies nobody');
 -- A canceled refund takes the failure notice too.
 select is(pg_temp.apply(78515, 'canceled') || ' ' || pg_temp.state(78515),
   pg_temp.out('re_78515', 'canceled', null, 'failed_before_cancellation')
     || ' 1|0|paid|shipment.refund_failed:s:re_78515',
   '15: a recorded cancellation of the refund notifies the buyer under the recorded refund''s key');
-select is(pg_temp.apply(78516, 'canceled') || ' ' || pg_temp.state(78516),
-  pg_temp.out(null, null, null, 'unchanged') || ' 0|0|paid|-',
-  '16: a cancellation of the refund only in the old columns notifies nobody');
+-- Two refunds with opposite statuses: the one recorded last decides (CodeRabbit, #898).
+select is(pg_temp.apply(78517, 'failed') || ' ' || pg_temp.state(78517),
+  pg_temp.out('re_78517', 'failed', 'card_lost', 'failed_before_cancellation')
+    || ' 2|0|paid|shipment.refund_failed:s:re_78517',
+  '17: a failure recorded after a success decides: the buyer is notified and the shipment stays paid');
+select is(pg_temp.apply(78517, 'succeeded', null, 're_78517_old') || ' ' || pg_temp.state(78517),
+  'error: REFUND_ID_MISMATCH 2|0|paid|shipment.refund_failed:s:re_78517',
+  '17: the older success does not complete the cancellation whose newest refund failed');
+select is(pg_temp.apply(78518, 'succeeded') || ' ' || pg_temp.state(78518),
+  pg_temp.out('re_78518', 'succeeded', null, 'completed') || ' 2|0|cancelled|-',
+  '18: a success recorded after a failure decides: the cancellation completes and nobody is notified');
 
 -- Writers only: claim and start, then the record, escalation and resolution RPCs.
 select public.fn_start_shipment_cancellation_refund(pg_temp.mu(n + 200),
