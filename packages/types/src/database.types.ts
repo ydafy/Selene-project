@@ -2390,10 +2390,6 @@ export type Database = {
         Row: {
           actor_id: string | null;
           cancellation_loss_cents: number | null;
-          carrier_balance_returned: boolean | null;
-          carrier_balance_returned_at: string | null;
-          carrier_cancellation_outcome: string | null;
-          carrier_cancellation_recorded_at: string | null;
           claim_expires_at: string;
           claim_token: string;
           created_at: string;
@@ -2422,10 +2418,6 @@ export type Database = {
         Insert: {
           actor_id?: string | null;
           cancellation_loss_cents?: number | null;
-          carrier_balance_returned?: boolean | null;
-          carrier_balance_returned_at?: string | null;
-          carrier_cancellation_outcome?: string | null;
-          carrier_cancellation_recorded_at?: string | null;
           claim_expires_at: string;
           claim_token: string;
           created_at?: string;
@@ -2453,10 +2445,6 @@ export type Database = {
         Update: {
           actor_id?: string | null;
           cancellation_loss_cents?: number | null;
-          carrier_balance_returned?: boolean | null;
-          carrier_balance_returned_at?: string | null;
-          carrier_cancellation_outcome?: string | null;
-          carrier_cancellation_recorded_at?: string | null;
           claim_expires_at?: string;
           claim_token?: string;
           created_at?: string;

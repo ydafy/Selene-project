@@ -7,7 +7,7 @@
 -- fn_start_shipment_cancellation is unreachable for every client role.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(47);
+select plan(42);
 \ir ../fixtures/money.psql
 
 -- Users: 7001 seller, 7002 buyer.
@@ -284,22 +284,9 @@ select is(
    from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(7115)),
   'true|-|false|-|-|-', 'start: the paid_timeout start is stored without a carrier outcome');
 
--- 7. Constraints on the carrier columns ------------------------------------------------------
-create function pg_temp.upd(p_set text) returns text language sql as $$
-  select pg_temp.chk(format('update public.shipment_cancellation_operations set %s where shipment_id = %L',
-    p_set, pg_temp.mu(7106)))
-$$;
-select is(pg_temp.upd($$carrier_cancellation_outcome = 'cancelled', carrier_cancellation_recorded_at = now()$$),
-  'shipment_cancellation_operat_carrier_cancellation_outcome_check', 'check: the outcome is accepted, refused or ambiguous');
-select is(pg_temp.upd($$carrier_cancellation_outcome = 'refused'$$),
-  'shipment_cancellation_operations_carrier_outcome_recorded', 'check: an outcome needs its recorded time');
-select is(pg_temp.upd($$carrier_cancellation_recorded_at = now()$$),
-  'shipment_cancellation_operations_carrier_outcome_recorded', 'check: a recorded time needs an outcome');
-select is(pg_temp.upd($$carrier_cancellation_outcome = 'accepted', carrier_cancellation_recorded_at = now(), carrier_balance_returned = false, carrier_balance_returned_at = now()$$),
-  'shipment_cancellation_operations_carrier_balance_date', 'check: a balance date needs the balance returned');
-select is(pg_temp.upd($$carrier_cancellation_outcome = 'accepted', carrier_cancellation_recorded_at = now(), carrier_balance_returned = true, label_cost_loss_cents = 8900$$),
-  'shipment_cancellation_operations_carrier_balance_no_loss', 'check: a returned balance means no label loss');
-select is(pg_temp.upd($$carrier_cancellation_outcome = 'accepted', carrier_cancellation_recorded_at = now(), carrier_balance_returned = false, label_cost_loss_cents = -1$$),
+-- 7. The label loss stays on the operation and is not negative ------------------------------
+select is(pg_temp.chk(format('update public.shipment_cancellation_operations set label_cost_loss_cents = -1 where shipment_id = %L',
+    pg_temp.mu(7106))),
   'shipment_cancellation_operations_label_cost_loss_cents_check', 'check: the label loss is not negative');
 
 select * from finish();

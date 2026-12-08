@@ -11,10 +11,6 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
   "created_at"                       timestamp with time zone NOT NULL DEFAULT now(),
   "refund_request"                   jsonb,
   "cancellation_loss_cents"          bigint,
-  "carrier_cancellation_outcome"     text,
-  "carrier_cancellation_recorded_at" timestamp with time zone,
-  "carrier_balance_returned"         boolean,
-  "carrier_balance_returned_at"      timestamp with time zone,
   "label_cost_loss_cents"            bigint,
   "review_reason"                    text,
   "review_required_at"               timestamp with time zone,
@@ -23,12 +19,7 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
   "review_resolved_by"               uuid,
   "review_resolution_note"           text,
   "late_carrier_activity_at"         timestamp with time zone,
-  CONSTRAINT "shipment_cancellation_operat_carrier_cancellation_outcome_check"
-    CHECK ((carrier_cancellation_outcome = ANY (ARRAY['accepted'::text, 'refused'::text, 'ambiguous'::text]))),
   CONSTRAINT "shipment_cancellation_operations_cancellation_loss_cents_check" CHECK ((cancellation_loss_cents >= 0)),
-  CONSTRAINT "shipment_cancellation_operations_carrier_balance_date" CHECK (((carrier_balance_returned_at IS NULL) OR (carrier_balance_returned IS TRUE))),
-  CONSTRAINT "shipment_cancellation_operations_carrier_balance_no_loss" CHECK (((carrier_balance_returned IS NOT TRUE) OR (label_cost_loss_cents = 0))),
-  CONSTRAINT "shipment_cancellation_operations_carrier_outcome_recorded" CHECK (((carrier_cancellation_outcome IS NULL) = (carrier_cancellation_recorded_at IS NULL))),
   CONSTRAINT "shipment_cancellation_operations_check" CHECK ((((source = ANY (ARRAY['buyer'::text, 'seller'::text, 'admin_overdue_payout'::text])) AND (actor_id IS
     NOT NULL)) OR ((source = ANY (ARRAY['paid_timeout'::text, 'preparing_timeout'::text])) AND (actor_id IS NULL)))),
   CONSTRAINT "shipment_cancellation_operations_label_cost_loss_cents_check" CHECK ((label_cost_loss_cents >= 0)),
@@ -90,14 +81,6 @@ ALTER TABLE "public"."shipment_cancellation_operations"
 CREATE INDEX shipment_cancellation_operations_order_id_idx ON public.shipment_cancellation_operations USING btree (order_id);
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."cancellation_loss_cents" IS 'Frozen proportional actual Stripe fee loss for the later DB cancellation. NULL means reconciliation was unavailable, not zero.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."carrier_balance_returned" IS 'Whether the carrier returned the label cost (Envia balanceReturned). Only set with an accepted outcome; label cancellation and label money returned are separate facts.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."carrier_balance_returned_at" IS 'When the carrier returned the label cost (Envia balanceReturnDate). Only with carrier_balance_returned true; may stay NULL if the carrier gave no date.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."carrier_cancellation_outcome" IS 'What the carrier answered to the label cancellation: accepted, refused or ambiguous. NULL means no carrier cancellation was recorded. Set once by fn_record_shipment_carrier_cancellation; only accepted lets a preparing-timeout refund start.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."carrier_cancellation_recorded_at" IS 'When the carrier outcome was recorded. NULL together with carrier_cancellation_outcome.';
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."external_started_at" IS 'Write-ahead fence set before a possible external call. Not proof of Stripe success. Once set, no claim or repeated start authorizes another call, regardless of lease expiry.';
 
