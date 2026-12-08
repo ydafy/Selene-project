@@ -12,8 +12,8 @@ DECLARE
   v_reference TEXT := btrim(p_reference);
   v_shipment_status TEXT;
   v_operation public.shipment_cancellation_operations%ROWTYPE;
+  v_refund public.refunds%ROWTYPE;
   v_amount_owed BIGINT;
-  v_refund_id UUID;
   v_now TIMESTAMPTZ;
   v_unrecorded_escalated BOOLEAN;
   v_cancelled BOOLEAN := FALSE;
@@ -53,10 +53,14 @@ BEGIN
   IF NOT FOUND OR v_operation.external_started_at IS NULL OR v_operation.refund_request IS NULL THEN
     RAISE EXCEPTION 'REFUND_NOT_RESOLVABLE';
   END IF;
+  -- The operation's newest refund (highest recorded_seq), read under the operation lock;
+  -- the resolution row stores it, NULL when none was recorded.
+  SELECT * INTO v_refund FROM public.refunds
+    WHERE cancellation_operation_id = p_shipment_id
+    ORDER BY recorded_seq DESC LIMIT 1;
   -- Escalation markers stay as history: this function never clears them.
-  v_unrecorded_escalated := v_operation.refund_id IS NULL AND v_operation.refund_status IS NULL
-    AND v_operation.recovery_escalated_at IS NOT NULL;
-  IF NOT v_unrecorded_escalated AND (v_operation.refund_id IS NULL OR v_operation.refund_status IS NULL) THEN
+  v_unrecorded_escalated := v_refund.id IS NULL AND v_operation.recovery_escalated_at IS NOT NULL;
+  IF NOT v_unrecorded_escalated AND v_refund.id IS NULL THEN
     RAISE EXCEPTION 'REFUND_NOT_RESOLVABLE';
   END IF;
   v_amount_owed := (v_operation.refund_request->>'amount')::BIGINT;
@@ -67,7 +71,7 @@ BEGIN
       'amount_owed_cents', v_amount_owed, 'reference', v_operation.refund_resolution_reference);
   END IF;
 
-  IF NOT v_unrecorded_escalated AND v_operation.refund_status NOT IN ('failed', 'canceled') THEN
+  IF NOT v_unrecorded_escalated AND v_refund.status NOT IN ('failed', 'canceled') THEN
     RAISE EXCEPTION 'REFUND_NOT_RESOLVABLE';
   END IF;
   IF v_operation.source = 'admin_overdue_payout' THEN
@@ -86,11 +90,7 @@ BEGIN
   END IF;
 
   -- Until the operation columns are dropped (#648), both copies get the same
-  -- reference, admin and time. The resolution row stores the operation's newest
-  -- refund (highest recorded_seq), read under the operation lock; NULL when none was recorded.
-  SELECT r.id INTO v_refund_id FROM public.refunds r
-    WHERE r.cancellation_operation_id = p_shipment_id
-    ORDER BY r.recorded_seq DESC LIMIT 1;
+  -- reference, admin and time.
   v_now := clock_timestamp();
   UPDATE public.shipment_cancellation_operations
     SET refund_resolved_at = v_now,
@@ -98,13 +98,13 @@ BEGIN
         refund_resolution_reference = v_reference
     WHERE shipment_id = p_shipment_id;
   INSERT INTO public.shipment_refund_resolutions (shipment_id, refund_id, reference, resolved_by, resolved_at)
-    VALUES (p_shipment_id, v_refund_id, v_reference, p_admin_id, v_now);
+    VALUES (p_shipment_id, v_refund.id, v_reference, p_admin_id, v_now);
 
   INSERT INTO public.admin_audit_logs (admin_id, action_type, target_id, details)
   VALUES (p_admin_id, 'SHIPMENT_REFUND_RESOLVED', p_shipment_id,
     jsonb_build_object(
-      'refund_id', v_operation.refund_id,
-      'refund_status', v_operation.refund_status,
+      'refund_id', v_refund.stripe_refund_id,
+      'refund_status', v_refund.status::text,
       'amount_owed_cents', v_amount_owed,
       'reference', v_reference,
       'shipment_status_before', v_shipment_status)

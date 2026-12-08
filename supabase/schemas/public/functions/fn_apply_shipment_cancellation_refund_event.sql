@@ -17,6 +17,8 @@ DECLARE
   v_shipment_status TEXT;
   v_order_id UUID;
   v_operation public.shipment_cancellation_operations%ROWTYPE;
+  v_refund public.refunds%ROWTYPE;
+  v_resolution public.shipment_refund_resolutions%ROWTYPE;
   v_recorded JSONB;
   v_outcome TEXT;
   v_buyer_id UUID;
@@ -52,7 +54,10 @@ BEGIN
 
   -- A resolved operation is settled by hand (the buyer may already have been paid another way):
   -- never write to it. Validate against the frozen request first so a foreign event is not accepted.
-  IF v_operation.refund_resolved_at IS NOT NULL THEN
+  -- The resolution and the refund come from their records (#648), not the operation's columns.
+  SELECT * INTO v_resolution FROM public.shipment_refund_resolutions
+    WHERE shipment_id = p_shipment_id;
+  IF FOUND THEN
     IF p_refund_id IS NULL OR btrim(p_refund_id) = '' THEN RAISE EXCEPTION 'INVALID_REFUND_ID'; END IF;
     IF p_status IS NULL OR p_status NOT IN ('pending', 'requires_action', 'succeeded', 'failed', 'canceled') THEN
       RAISE EXCEPTION 'INVALID_REFUND_STATUS';
@@ -63,11 +68,15 @@ BEGIN
     IF p_amount_cents IS DISTINCT FROM (v_operation.refund_request->>'amount')::BIGINT THEN
       RAISE EXCEPTION 'REFUND_AMOUNT_MISMATCH';
     END IF;
-    IF p_refund_id = v_operation.refund_id AND p_status = v_operation.refund_status THEN
+    -- The operation's newest refund is the one recorded last.
+    SELECT * INTO v_refund FROM public.refunds
+      WHERE cancellation_operation_id = p_shipment_id
+      ORDER BY recorded_seq DESC LIMIT 1;
+    IF p_refund_id = v_refund.stripe_refund_id AND p_status = v_refund.status::text THEN
       RETURN jsonb_build_object(
-        'refund_id', v_operation.refund_id,
-        'refund_status', v_operation.refund_status,
-        'refund_failure_reason', v_operation.refund_failure_reason,
+        'refund_id', v_refund.stripe_refund_id,
+        'refund_status', v_refund.status::text,
+        'refund_failure_reason', v_refund.failure_reason,
         'amount_owed_cents', (v_operation.refund_request->>'amount')::BIGINT,
         'outcome', 'unchanged');
     END IF;
@@ -76,7 +85,7 @@ BEGIN
       'refund_status', p_status,
       'refund_failure_reason', p_failure_reason,
       'amount_owed_cents', (v_operation.refund_request->>'amount')::BIGINT,
-      'resolution_reference', v_operation.refund_resolution_reference,
+      'resolution_reference', v_resolution.reference,
       'outcome', 'after_resolution');
   END IF;
 
@@ -87,15 +96,18 @@ BEGIN
 
   SELECT * INTO v_operation FROM public.shipment_cancellation_operations
     WHERE shipment_id = p_shipment_id;
+  SELECT * INTO v_refund FROM public.refunds
+    WHERE cancellation_operation_id = p_shipment_id
+    ORDER BY recorded_seq DESC LIMIT 1;
   v_outcome := CASE WHEN (v_recorded->>'changed')::BOOLEAN THEN 'recorded' ELSE 'unchanged' END;
 
-  IF v_operation.refund_status = 'succeeded' AND v_operation.source = 'admin_overdue_payout' THEN
+  IF v_refund.status = 'succeeded' AND v_operation.source = 'admin_overdue_payout' THEN
     -- The one refund of a completed shipment; a refunded one is already done.
     IF v_shipment_status = 'completed' THEN
       PERFORM public.fn_complete_overdue_payout_refund(p_shipment_id);
       v_outcome := 'completed';
     END IF;
-  ELSIF v_operation.refund_status = 'succeeded' AND v_shipment_status IN ('paid', 'preparing') THEN
+  ELSIF v_refund.status = 'succeeded' AND v_shipment_status IN ('paid', 'preparing') THEN
     -- Complete with the stored winner, reason and frozen loss, never the event's.
     SELECT c.success, c.error_message INTO v_cancel_success, v_cancel_error
       FROM public.fn_cancel_shipment(
@@ -110,7 +122,7 @@ BEGIN
   -- A redelivered failure event reports again while the operation is unresolved (resolved ones
   -- returned above): the webhook alerts after this commits, so a crash in between must not lose
   -- the alert. The buyer notice below is idempotent, so a redelivery never adds a second one.
-  ELSIF v_operation.refund_status IN ('failed', 'canceled')
+  ELSIF v_refund.status IN ('failed', 'canceled')
         AND ((v_recorded->>'changed')::BOOLEAN OR p_status IN ('failed', 'canceled')) THEN
     SELECT buyer_id INTO v_buyer_id FROM public.orders WHERE id = v_order_id;
     INSERT INTO public.notifications (
@@ -120,9 +132,9 @@ BEGIN
     VALUES (
       v_buyer_id,
       'shipment.refund_failed',
-      'shipment.refund_failed:' || p_shipment_id::text || ':' || v_operation.refund_id,
+      'shipment.refund_failed:' || p_shipment_id::text || ':' || v_refund.stripe_refund_id,
       jsonb_build_object('order_id', v_order_id, 'shipment_id', p_shipment_id,
-                         'refund_id', v_operation.refund_id, 'recipient_role', 'buyer'),
+                         'refund_id', v_refund.stripe_refund_id, 'recipient_role', 'buyer'),
       'error',
       'Reembolso con problemas',
       CASE WHEN v_shipment_status = 'cancelled'
@@ -139,9 +151,9 @@ BEGIN
   END IF;
 
   RETURN jsonb_build_object(
-    'refund_id', v_operation.refund_id,
-    'refund_status', v_operation.refund_status,
-    'refund_failure_reason', v_operation.refund_failure_reason,
+    'refund_id', v_refund.stripe_refund_id,
+    'refund_status', v_refund.status::text,
+    'refund_failure_reason', v_refund.failure_reason,
     'amount_owed_cents', (v_operation.refund_request->>'amount')::BIGINT,
     'outcome', v_outcome);
 END;
@@ -149,7 +161,7 @@ $function$;
 
 GRANT EXECUTE ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text, text, timestamp with time zone) TO "service_role";
 
-COMMENT ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text, text, timestamp with time zone) IS 'Service-only (SECURITY DEFINER): applies a Stripe refund event to a started shipment cancellation, completes the cancellation on succeeded (an overdue payout refund through fn_complete_overdue_payout_refund) and notifies the buyer on failure. The amount owed is the frozen request amount, never the event. p_stripe_event_id and p_stripe_created name the webhook event, which the refund history keeps; a redelivered event id and an event on a resolved operation record nothing.';
+COMMENT ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text, text, timestamp with time zone) IS 'Service-only (SECURITY DEFINER): applies a Stripe refund event to a started shipment cancellation, completes the cancellation on succeeded (an overdue payout refund through fn_complete_overdue_payout_refund) and notifies the buyer on failure. The amount owed is the frozen request amount, never the event. It reads the refund from public.refunds (the operation''s newest by recorded_seq) and the resolution from public.shipment_refund_resolutions. p_stripe_event_id and p_stripe_created name the webhook event, which the refund history keeps; a redelivered event id and an event on a resolved operation record nothing.';
 
 REVOKE ALL ON FUNCTION "public"."fn_apply_shipment_cancellation_refund_event"(uuid, text, text, bigint, text, text, text, timestamp with time zone) FROM "postgres";
 

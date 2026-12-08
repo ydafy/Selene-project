@@ -111,7 +111,16 @@ If the sync fails, the watchdog reports every unhealthy job directly, `http-fail
 
 Every deploy creates a Sentry release named after the deployed commit, so a regression points at the deploy that caused it.
 
-Today: events carry no release. Pending: #732.
+- The release is `selene-edge-functions@<commit sha>`. Sentry release names are global per organization, so the prefix keeps them apart from the mobile app's `com.selene.marketplace@<version>+<build>`.
+- `supabase/functions/_shared/release.ts` is committed with `RELEASE` undefined, and `scripts/guards/sentry-release-placeholder.test.ts` fails if a commit gives it a value. Right before the function deploy, `.github/workflows/deploy-staging.yml` overwrites the file with the commit it deploys, and `withSentry` passes that value to Sentry as `release`. Without a value, events carry no release. No Edge Function secret is involved.
+- After the deploy, the workflow runs `scripts/ci/sentry-release.ts`. The script creates the release in the project `selene-edge-functions`, finalizes it (`dateReleased`), and records a deploy for the environment `staging`, limited to that project so a commit shared with production does not add a staging deploy to the production project. A rollback run records the release of the older commit it deployed. The script needs the `SENTRY_AUTH_TOKEN` secret of the GitHub environment, an Organization Auth Token.
+- A release that already exists keeps its `dateReleased`. The script finalizes it only when it has none, as after an earlier run that created it and then failed, or when Sentry's answer cannot be parsed. Every run records a deploy, so a rerun or a rollback to a commit already deployed adds another deploy to the same release. This is by design: each deploy record is one deploy that happened.
+- The step never fails the deploy. A missing token, an HTTP error, or a timeout leaves one line in the run summary, and the deploy run stays green.
+- Every event also carries the tag `deno_deployment_id` when the runtime sets `DENO_DEPLOYMENT_ID` (`<project ref>_<function id>_<version>`). It names the code version of one function, so it tells a rollback apart from the deploy it replaced, even when both carry the same release.
+
+When you fix an issue, resolve it with **Resolved in next release** in Sentry. Sentry then reopens it as a regression only when it happens again in a later release, not in events that the old release still sends.
+
+Today: in place on staging since #732. Production gets its own token and project at go-live (`docs/go-live.md`, "Staging and production"). Suspect commits, which need the Sentry GitHub integration, are not set up.
 
 ## Correlate an event with its logs
 
