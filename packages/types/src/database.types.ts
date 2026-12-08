@@ -4604,6 +4604,23 @@ export type Database = {
           error_code: string;
         }[];
       };
+      fn_ops_failures_mark_reported: {
+        Args: { p_reports: Json };
+        Returns: number;
+      };
+      fn_ops_failures_sync: {
+        Args: { p_limit: number };
+        Returns: {
+          code: string;
+          context: Json;
+          failure_count: number;
+          first_seen_at: string;
+          last_seen_at: string;
+          reported_at: string;
+          source: string;
+          subject: string;
+        }[];
+      };
       fn_park_payout_run_from_fence: {
         Args: { p_expected_stage_version: number; p_run_id: string };
         Returns: {
