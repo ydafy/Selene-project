@@ -3702,9 +3702,12 @@ export type Database = {
           email: string | null;
           id: string;
           is_verified_seller: boolean;
+          processed_count: number | null;
           role: Database['public']['Enums']['user_role'] | null;
+          sold_count: number | null;
           status: Database['public']['Enums']['account_status'] | null;
           username: string | null;
+          verified_count: number | null;
         };
         ComputedFields: never;
         Relationships: [];

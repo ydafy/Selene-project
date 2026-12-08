@@ -137,6 +137,13 @@ if (process.env.USE_USERS_CHILD !== '1') {
     ]);
   });
 
+  it('sorts by most sales first', async () => {
+    const { steps } = await load(() => useUsers('', 0, 'all', 'sales'));
+    expect(named(steps, 'order')).toEqual([
+      ['order', 'sold_count', { ascending: false }],
+    ]);
+  });
+
   it('reads one page of 20 users', async () => {
     const first = await load(() => useUsers('', 0));
     expect(named(first.steps, 'range')).toEqual([['range', 0, 19]]);
