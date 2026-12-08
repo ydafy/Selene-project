@@ -133,14 +133,12 @@ export function useConnectPayoutReleaseQueue(
       );
     },
     onSuccess: async (result) => {
-      toast.success(`Payout release queued: ${result.runId}`);
+      toast.success(`Liberación de pago en proceso: ${result.runId}`);
       await refreshQueueAndCounts();
     },
     onError: (error) => {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : 'Connect payout release failed',
+        error instanceof Error ? error.message : 'No se pudo liberar el pago',
       );
     },
   });
@@ -149,12 +147,13 @@ export function useConnectPayoutReleaseQueue(
     mutationFn: ({ retryRunId }: { retryRunId: string }) =>
       releaseConnectPayout({ retryRunId }),
     onSuccess: async (result) => {
-      toast.success(`Payout retry queued: ${result.runId}`);
+      toast.success(`Reintento de pago en proceso: ${result.runId}`);
       await refreshQueueAndCounts();
     },
     onError: (error) => {
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      toast.error(`Payout retry failed: ${message}`);
+      const message =
+        error instanceof Error ? error.message : 'Error desconocido';
+      toast.error(`No se pudo reintentar el pago: ${message}`);
     },
   });
 

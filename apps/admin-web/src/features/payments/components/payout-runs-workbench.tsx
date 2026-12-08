@@ -650,7 +650,7 @@ export const PayoutRunsWorkbench = ({
           <Icon size={30} className={`mx-auto mb-4 ${tone}`} />
           <h3 className="font-bold text-platinum">
             {isLoading
-              ? 'Consultando cola de dispersión en Stripe Connect...'
+              ? 'Consultando la cola de pagos en Stripe...'
               : emptyTitles[mode]}
           </h3>
           <p className="mt-2 text-sm text-blue-light">

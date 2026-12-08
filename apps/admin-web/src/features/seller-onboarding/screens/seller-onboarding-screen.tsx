@@ -19,9 +19,9 @@ import { summarizeSellerOnboarding } from '../logic/connect-onboarding';
 import { ErrorState } from '@/shared/ui/error-state';
 
 const statusLabel: Record<string, string> = {
-  complete: 'Complete',
-  pending: 'Pending',
-  rejected: 'Rejected',
+  complete: 'Lista',
+  pending: 'Pendiente',
+  rejected: 'Rechazada por Stripe',
 };
 
 const SellerOnboardingPageSkeleton = () => (
@@ -81,33 +81,36 @@ export const SellerOnboardingPage = () => {
         <div>
           <h1 className="text-3xl font-bold">Alta de vendedores en Stripe</h1>
           <p className="text-blue-light text-sm">
-            Track Stripe Connect account status before sellers generate labels.
+            Revisa si la cuenta de Stripe de cada vendedor está lista. La
+            necesita para generar guías y recibir sus pagos.
           </p>
         </div>
         <button
           onClick={() => refetch()}
           className="flex items-center gap-2 px-4 py-2 bg-state-gray border border-white/10 text-platinum rounded-xl text-sm font-bold hover:bg-white/10 transition-all"
         >
-          <RefreshCw size={16} /> Refresh
+          <RefreshCw size={16} /> Actualizar
         </button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
           <p className="text-xs text-blue-light uppercase font-bold">
-            Complete
+            Cuentas listas
           </p>
           <p className="text-2xl font-bold text-emerald-400">
             {summary.complete}
           </p>
         </div>
         <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
-          <p className="text-xs text-blue-light uppercase font-bold">Pending</p>
+          <p className="text-xs text-blue-light uppercase font-bold">
+            Pendientes
+          </p>
           <p className="text-2xl font-bold text-lion">{summary.pending}</p>
         </div>
         <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
           <p className="text-xs text-blue-light uppercase font-bold">
-            Rejected
+            Rechazadas por Stripe
           </p>
           <p className="text-2xl font-bold text-fire">{summary.rejected}</p>
         </div>
@@ -117,18 +120,18 @@ export const SellerOnboardingPage = () => {
         <table className="w-full text-sm">
           <thead className="bg-white/5 text-blue-light uppercase text-xs">
             <tr>
-              <th className="text-left p-4">Seller</th>
-              <th className="text-left p-4">Stripe Account</th>
-              <th className="text-left p-4">Status</th>
-              <th className="text-left p-4">Charges</th>
-              <th className="text-left p-4">Actions</th>
+              <th className="text-left p-4">Vendedor</th>
+              <th className="text-left p-4">Cuenta de Stripe</th>
+              <th className="text-left p-4">Estado</th>
+              <th className="text-left p-4">¿Puede cobrar?</th>
+              <th className="text-left p-4">Acciones</th>
             </tr>
           </thead>
           <tbody>
             {data.length === 0 ? (
               <tr>
                 <td className="p-6 text-blue-light" colSpan={5}>
-                  No sellers found.
+                  Todavía no hay vendedores con cuenta de Stripe.
                 </td>
               </tr>
             ) : (
@@ -139,17 +142,19 @@ export const SellerOnboardingPage = () => {
                       {seller.username ?? seller.id}
                     </p>
                     <p className="text-xs text-blue-light">
-                      {seller.email ?? 'No email'}
+                      {seller.email ?? 'Sin correo'}
                     </p>
                   </td>
                   <td className="p-4 font-mono text-xs">
-                    {seller.stripe_account_id ?? 'Not created'}
+                    {seller.stripe_account_id ?? 'Aún sin cuenta'}
                   </td>
                   <td className="p-4">
                     {statusLabel[seller.stripe_onboarding_status ?? 'pending']}
                   </td>
                   <td className="p-4">
-                    {seller.charges_enabled ? 'Enabled' : 'Not enabled'}
+                    {seller.charges_enabled
+                      ? 'Puede cobrar'
+                      : 'Aún no puede cobrar'}
                   </td>
                   <td className="p-4">
                     <button
@@ -168,7 +173,7 @@ export const SellerOnboardingPage = () => {
                             : undefined
                         }
                       />
-                      Refresh from Stripe
+                      Actualizar desde Stripe
                     </button>
                   </td>
                 </tr>

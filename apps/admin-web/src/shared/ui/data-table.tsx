@@ -193,7 +193,7 @@ export function DataTable<TData extends RowData>({
                     <th key={header.id} className="p-4 text-left">
                       <button
                         onClick={header.column.getToggleSortingHandler()}
-                        aria-label={`Sort by ${label}`}
+                        aria-label={`Ordenar por ${label}`}
                         className="flex items-center gap-1.5 uppercase cursor-pointer transition-opacity duration-150 outline-none focus:ring-2 focus:ring-lion/50 rounded"
                       >
                         {flexRender(
@@ -259,7 +259,7 @@ export function DataTable<TData extends RowData>({
             <button
               onClick={() => table.previousPage()}
               disabled={!table.getCanPreviousPage()}
-              aria-label="Previous page"
+              aria-label="Página anterior"
               className="flex items-center gap-2 px-4 py-2 bg-state-gray rounded-xl border border-white/5 text-sm disabled:opacity-30 hover:bg-white/10 transition-all outline-none focus:ring-2 focus:ring-lion/50 cursor-pointer"
             >
               <ChevronLeft size={14} />
@@ -269,7 +269,7 @@ export function DataTable<TData extends RowData>({
             <button
               onClick={() => table.nextPage()}
               disabled={!table.getCanNextPage()}
-              aria-label="Next page"
+              aria-label="Página siguiente"
               className="flex items-center gap-2 px-4 py-2 bg-state-gray rounded-xl border border-white/5 text-sm disabled:opacity-30 hover:bg-white/10 transition-all outline-none focus:ring-2 focus:ring-lion/50 cursor-pointer"
             >
               Siguiente
@@ -295,7 +295,7 @@ export function DataTable<TData extends RowData>({
                 })
               }
               disabled={pagination.pageIndex === 0}
-              aria-label="Previous page"
+              aria-label="Página anterior"
               className="flex items-center gap-2 px-4 py-2 bg-state-gray rounded-xl border border-white/5 text-sm disabled:opacity-30 hover:bg-white/10 transition-all outline-none focus:ring-2 focus:ring-lion/50 cursor-pointer"
             >
               <ChevronLeft size={14} />
@@ -312,7 +312,7 @@ export function DataTable<TData extends RowData>({
               disabled={
                 pageCount !== undefined && pagination.pageIndex >= pageCount - 1
               }
-              aria-label="Next page"
+              aria-label="Página siguiente"
               className="flex items-center gap-2 px-4 py-2 bg-state-gray rounded-xl border border-white/5 text-sm disabled:opacity-30 hover:bg-white/10 transition-all outline-none focus:ring-2 focus:ring-lion/50 cursor-pointer"
             >
               Siguiente

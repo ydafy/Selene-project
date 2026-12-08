@@ -188,7 +188,7 @@ export const PayoutReleaseWorkbench = ({
           className="rounded-3xl border border-white/5 bg-state-gray p-12 text-center text-sm text-blue-light"
         >
           <div className="mx-auto mb-4 h-7 w-7 animate-spin rounded-full border-2 border-lion border-t-transparent" />
-          Consultando cola de dispersión en Stripe Connect...
+          Consultando la cola de pagos en Stripe...
         </div>
       </div>
     );

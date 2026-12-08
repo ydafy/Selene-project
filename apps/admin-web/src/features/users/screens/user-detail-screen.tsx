@@ -411,12 +411,12 @@ export const UserDetailPage = () => {
 
         {activeTab === 'finance' && (
           <div className="space-y-6 animate-in fade-in slide-in-from-bottom-2 duration-500">
-            {/* Stripe Connect Onboarding Status */}
+            {/* Seller Stripe account status */}
             {data.stripeAccountId && (
               <div className="bg-state-gray border border-white/5 rounded-2xl p-5 space-y-3">
                 <div className="flex items-center gap-3">
                   <span className="text-sm font-medium text-blue-light">
-                    Stripe Connect
+                    Cuenta de Stripe
                   </span>
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
@@ -428,7 +428,7 @@ export const UserDetailPage = () => {
                     }`}
                   >
                     {data.stripeOnboardingStatus === 'complete'
-                      ? 'Onboarding completo'
+                      ? 'Lista para cobrar'
                       : data.stripeOnboardingStatus === 'rejected'
                         ? 'Rechazado'
                         : 'Pendiente'}

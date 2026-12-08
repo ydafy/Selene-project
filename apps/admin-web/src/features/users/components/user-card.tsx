@@ -53,7 +53,7 @@ export const UserCard = ({
         <div className="absolute top-0 left-0 bg-lion px-4 py-1.5 rounded-br-2xl rounded-tl-3xl shadow-lg z-10 flex items-center gap-2">
           <div className="w-1.5 h-1.5 bg-night rounded-full animate-pulse" />
           <span className="text-[10px] font-black text-night uppercase tracking-tighter">
-            Selene Staff
+            Equipo Selene
           </span>
         </div>
       )}

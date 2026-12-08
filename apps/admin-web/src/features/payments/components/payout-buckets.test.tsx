@@ -144,9 +144,7 @@ if (process.env.A65_SSR_CHILD !== '1') {
       loading = true;
       const html = renderTab(tab);
       expect(html).not.toContain(empty);
-      expect(html).toContain(
-        'Consultando cola de dispersión en Stripe Connect...',
-      );
+      expect(html).toContain('Consultando la cola de pagos en Stripe...');
     });
     it(`${tab}: a new unresolved search does not claim empty`, () => {
       loading = true;
@@ -157,9 +155,7 @@ if (process.env.A65_SSR_CHILD !== '1') {
       populated = true;
       try {
         const html = renderTab(tab);
-        expect(html).toContain(
-          'Consultando cola de dispersión en Stripe Connect...',
-        );
+        expect(html).toContain('Consultando la cola de pagos en Stripe...');
         expect(html).not.toContain(runId);
       } finally {
         populated = false;
@@ -188,9 +184,7 @@ if (process.env.A65_SSR_CHILD !== '1') {
         }
         expect(html).toContain('SSR Seller');
         expect(html).not.toContain(empty);
-        expect(html).not.toContain(
-          'Consultando cola de dispersión en Stripe Connect...',
-        );
+        expect(html).not.toContain('Consultando la cola de pagos en Stripe...');
       } finally {
         populated = false;
       }

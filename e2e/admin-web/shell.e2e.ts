@@ -174,5 +174,18 @@ test('the nav and the seller accounts title are in Spanish', async ({
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(
     'Alta de vendedores en Stripe',
   );
+  await expect(page.getByRole('columnheader')).toHaveText([
+    'Vendedor',
+    'Cuenta de Stripe',
+    'Estado',
+    '¿Puede cobrar?',
+    'Acciones',
+  ]);
+  await expect(
+    page.getByRole('cell', {
+      name: 'Todavía no hay vendedores con cuenta de Stripe.',
+      exact: true,
+    }),
+  ).toBeVisible();
   expect(unexpected).toEqual([]);
 });

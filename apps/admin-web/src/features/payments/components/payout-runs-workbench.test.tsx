@@ -402,7 +402,7 @@ it('removes history details when their paid run leaves the refreshed queue and g
   h.openDetail();
   h.props.isLoading = true;
   let html = renderToStaticMarkup(h.render());
-  expect(html).toContain('Consultando cola');
+  expect(html).toContain('Consultando la cola de pagos en Stripe...');
   expect(html).not.toContain('<dialog');
   h.props.isLoading = false;
   h.props.runs = [];
