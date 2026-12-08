@@ -215,6 +215,23 @@ describe('filterEvent', () => {
 });
 
 describe('filterEvent, review advisories', () => {
+  it('masks uuids and long digit runs, such as a phone, in exception values', () => {
+    const event: FilterableEvent = {
+      exception: {
+        values: [
+          {
+            type: 'Error',
+            value:
+              'Cliente 0f8fad5b-d9cb-469f-a165-70867728950e, teléfono 5512345678, fila 42',
+          },
+        ],
+      },
+    };
+    expect(filterEvent(event, {})?.exception?.values?.[0].value).toBe(
+      'Cliente [id], teléfono [number], fila 42',
+    );
+  });
+
   it('drops every extra, such as the listener arguments the SDK copies on a wrapped handler', () => {
     const event: FilterableEvent = {
       exception: { values: [{ type: 'Error', value: 'x' }] },
@@ -279,6 +296,35 @@ describe('filterEvent, review advisories', () => {
 });
 
 describe('scrubBreadcrumb', () => {
+  it('replaces uuids in navigation paths with :id', () => {
+    expect(
+      scrubBreadcrumb({
+        category: 'navigation',
+        data: {
+          from: '/users',
+          to: '/users/0f8fad5b-d9cb-469f-a165-70867728950e?tab=x',
+        },
+      }),
+    ).toEqual({
+      category: 'navigation',
+      data: { from: '/users', to: '/users/:id' },
+    });
+  });
+
+  it('cuts Storage URLs after the bucket, dropping the object path with its user id', () => {
+    expect(
+      scrubBreadcrumb({
+        category: 'fetch',
+        data: {
+          url: 'https://x.supabase.co/storage/v1/object/sign/evidence/0f8fad5b-d9cb-469f-a165-70867728950e/order-1/photo.jpg',
+        },
+      }),
+    ).toEqual({
+      category: 'fetch',
+      data: { url: 'https://x.supabase.co/storage/v1/object/sign/evidence' },
+    });
+  });
+
   it('drops console breadcrumbs', () => {
     expect(
       scrubBreadcrumb({
