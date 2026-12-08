@@ -1,5 +1,7 @@
 import { MessageSquare, Clock, AlertCircle } from 'lucide-react';
 import type { AdminAuditLog } from '@selene/types';
+import type { Section } from '../logic/section';
+import { SectionError } from './section-error';
 
 interface AdminNote {
   id: string;
@@ -8,12 +10,17 @@ interface AdminNote {
   admin: { username: string | null } | null;
 }
 
+type UserAuditLog = Pick<
+  AdminAuditLog,
+  'id' | 'action_type' | 'created_at' | 'admin'
+>;
+
 export const UserAdminHistory = ({
   logs,
   notes,
 }: {
-  logs: AdminAuditLog[];
-  notes: AdminNote[];
+  logs: Section<UserAuditLog[]>;
+  notes: Section<AdminNote[]>;
 }) => {
   // 1. Traductor de Acciones (MVP++)
   const getActionLabel = (type: string) => {
@@ -38,8 +45,10 @@ export const UserAdminHistory = ({
           </h3>
         </div>
         <div className="p-4 space-y-3 max-h-75 overflow-y-auto">
-          {logs.length > 0 ? (
-            logs.map((log: AdminAuditLog) => (
+          {!logs.ok ? (
+            <SectionError />
+          ) : logs.data.length > 0 ? (
+            logs.data.map((log) => (
               <div
                 key={log.id}
                 className="flex gap-3 text-xs p-3 bg-night/30 rounded-xl border border-white/5 transition-colors"
@@ -72,8 +81,10 @@ export const UserAdminHistory = ({
           </h3>
         </div>
         <div className="p-6 space-y-4 max-h-100 overflow-y-auto">
-          {notes.length > 0 ? (
-            notes.map((note: AdminNote) => (
+          {!notes.ok ? (
+            <SectionError />
+          ) : notes.data.length > 0 ? (
+            notes.data.map((note) => (
               <div
                 key={note.id}
                 className="bg-night/30 p-4 rounded-2xl border-l-4 border-lion/40"

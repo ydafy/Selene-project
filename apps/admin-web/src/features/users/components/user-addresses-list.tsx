@@ -1,8 +1,25 @@
 import { MapPin, Phone } from 'lucide-react';
 import type { Address } from '@selene/types';
+import type { Section } from '../logic/section';
+import { SectionError } from './section-error';
+
+type UserAddress = Pick<
+  Address,
+  | 'id'
+  | 'label'
+  | 'is_default'
+  | 'street_line1'
+  | 'street_line2'
+  | 'district'
+  | 'city'
+  | 'state'
+  | 'country'
+  | 'zip_code'
+  | 'phone'
+>;
 
 interface Props {
-  addresses: Address[];
+  addresses: Section<UserAddress[]>;
 }
 
 export const UserAddressesList = ({ addresses }: Props) => {
@@ -12,9 +29,11 @@ export const UserAddressesList = ({ addresses }: Props) => {
         <MapPin size={18} className="text-lion" /> Libreta de Direcciones
       </h3>
 
-      {addresses.length > 0 ? (
+      {!addresses.ok ? (
+        <SectionError />
+      ) : addresses.data.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {addresses.map((addr: Address) => (
+          {addresses.data.map((addr) => (
             <div
               key={addr.id}
               className={`p-5 rounded-2xl border transition-all ${

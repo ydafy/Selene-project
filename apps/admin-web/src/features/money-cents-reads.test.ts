@@ -135,7 +135,8 @@ if (process.env.MONEY_CENTS_READS_CHILD !== '1') {
 
   it('reads the user purchases and sales volume in cents', async () => {
     const detail = (await run(() => useUserDetail('user-1'), {
-      'admin_user_directory_view|*': { id: 'user-1' },
+      'admin_user_directory_view|id, username, email, avatar_url, status, is_verified_seller, created_at':
+        { id: 'user-1' },
       'order_items|price_at_purchase_cents, orders!inner(status)': [
         { price_at_purchase_cents: 123456, orders: { status: 'completed' } },
         { price_at_purchase_cents: 1, orders: { status: 'completed' } },

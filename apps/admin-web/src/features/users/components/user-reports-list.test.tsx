@@ -23,9 +23,12 @@ const resolved: UserReport = {
   reporter: null,
 };
 
+const loaded = (rows: UserReport[], total: number) =>
+  ({ ok: true, data: { rows, total } }) as const;
+
 it('shows the reason label, the details and the open status', () => {
   const html = renderToStaticMarkup(
-    <UserReportsList reports={[open]} total={1} />,
+    <UserReportsList reports={loaded([open], 1)} />,
   );
   expect(html).toContain('Fraude o estafa');
   expect(html).toContain('Pidió el pago fuera de la app');
@@ -36,7 +39,7 @@ it('shows the reason label, the details and the open status', () => {
 
 it('shows the outcome of a resolved report and no details when there are none', () => {
   const html = renderToStaticMarkup(
-    <UserReportsList reports={[resolved]} total={1} />,
+    <UserReportsList reports={loaded([resolved], 1)} />,
   );
   expect(html).toContain('Spam');
   expect(html).toContain('Resuelta: usuario advertido');
@@ -45,14 +48,26 @@ it('shows the outcome of a resolved report and no details when there are none', 
 });
 
 it('keeps the empty state when the user has no reports', () => {
-  const html = renderToStaticMarkup(<UserReportsList reports={[]} total={0} />);
+  const html = renderToStaticMarkup(
+    <UserReportsList reports={loaded([], 0)} />,
+  );
   expect(html).toContain('Este usuario no tiene denuncias.');
   expect(html).toContain('0 reportes');
 });
 
 it('counts every report in the header, not only the listed ones', () => {
   const html = renderToStaticMarkup(
-    <UserReportsList reports={[open]} total={23} />,
+    <UserReportsList reports={loaded([open], 23)} />,
   );
   expect(html).toContain('23 reportes');
+});
+
+it('shows the reports error instead of "0 reportes" or "no reports"', () => {
+  const html = renderToStaticMarkup(
+    <UserReportsList reports={{ ok: false }} />,
+  );
+  expect(html).toContain('Denuncias Recibidas');
+  expect(html).toContain('No se pudo cargar esta sección.');
+  expect(html).not.toContain('reportes');
+  expect(html).not.toContain('no tiene denuncias');
 });

@@ -7,14 +7,27 @@ import { centsToMoney } from '@/shared/utils/cents-to-money';
 import { formatCurrency } from '@/shared/utils/format-currency';
 import type { StatusType } from '@/shared/ui/status-badge';
 import type { Product } from '@selene/types';
+import type { Section } from '../logic/section';
+import { SectionError } from './section-error';
+
+type InventoryProduct = Pick<
+  Product,
+  'id' | 'name' | 'images' | 'price_cents' | 'status' | 'created_at'
+>;
 
 interface Props {
-  products: Product[];
-  total: number;
+  /** The newest 20 products and the seller's total count. */
+  products: Section<{ rows: InventoryProduct[]; total: number }>;
 }
 
-export const InventoryTable = ({ products, total }: Props) => {
-  const columns: ColumnDef<Product>[] = useMemo(
+const Title = () => (
+  <h3 className="font-bold text-platinum flex items-center gap-2">
+    <Package size={18} className="text-lion" /> Inventario Reciente
+  </h3>
+);
+
+export const InventoryTable = ({ products }: Props) => {
+  const columns: ColumnDef<InventoryProduct>[] = useMemo(
     () => [
       {
         accessorKey: 'name',
@@ -67,17 +80,24 @@ export const InventoryTable = ({ products, total }: Props) => {
     [],
   );
 
+  if (!products.ok)
+    return (
+      <div className="bg-state-gray rounded-2xl border border-white/5 p-6">
+        <Title />
+        <SectionError />
+      </div>
+    );
+
+  const { rows, total } = products.data;
   return (
-    <DataTable<Product>
+    <DataTable<InventoryProduct>
       columns={columns}
-      data={products}
+      data={rows}
       header={
         <>
-          <h3 className="font-bold text-platinum flex items-center gap-2">
-            <Package size={18} className="text-lion" /> Inventario Reciente
-          </h3>
+          <Title />
           <span className="text-xs text-blue-light">
-            {products.length} de {total} publicados
+            {rows.length} de {total} publicados
           </span>
         </>
       }
