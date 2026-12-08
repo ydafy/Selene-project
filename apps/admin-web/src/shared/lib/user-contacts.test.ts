@@ -40,6 +40,23 @@ describe('toContactLookup', () => {
   });
 });
 
+describe('toContactLookup with data already loaded', () => {
+  it('keeps a loaded contact when a later refetch fails', () => {
+    const lookup = toContactLookup({ isError: true, data: [ana] });
+    expect(lookup('user-1')).toEqual({ status: 'ready', contact: ana });
+  });
+
+  it('shows loading, not missing, for an id the previous read did not ask for', () => {
+    const lookup = toContactLookup({
+      isError: false,
+      data: [ana],
+      isPlaceholderData: true,
+    });
+    expect(lookup('user-1')).toEqual({ status: 'ready', contact: ana });
+    expect(lookup('user-2')).toEqual({ status: 'loading' });
+  });
+});
+
 describe('contactThrough', () => {
   const lookup = toContactLookup({ isError: false, data: [ana] });
 

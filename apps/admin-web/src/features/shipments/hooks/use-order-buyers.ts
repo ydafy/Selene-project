@@ -23,8 +23,10 @@ export function useOrderBuyers(
     },
   });
   return (orderId) => {
+    // Loaded data wins over a later failed refetch.
+    if (query.data)
+      return { status: 'ready', id: query.data.get(orderId) ?? null };
     if (query.isError) return { status: 'error' };
-    if (!query.data) return { status: 'loading' };
-    return { status: 'ready', id: query.data.get(orderId) ?? null };
+    return { status: 'loading' };
   };
 }

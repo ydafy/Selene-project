@@ -32,17 +32,24 @@ export function uniqueIds(
   return [...new Set(ids.filter((id): id is string => Boolean(id)))].sort();
 }
 
+/**
+ * Loaded data wins over a later failed refetch, so a contact on screen never
+ * flips to an error. While the list's ids change, the previous read is kept as
+ * placeholder: its contacts stay, and an id it did not ask for shows loading.
+ */
 export function toContactLookup(query: {
   isError: boolean;
   data: readonly UserContact[] | undefined;
+  isPlaceholderData?: boolean;
 }): ContactLookup {
   const byId = new Map(query.data?.map((contact) => [contact.id, contact]));
   return (id) => {
     if (!id) return { status: 'missing' };
-    if (query.isError) return { status: 'error' };
-    if (!query.data) return { status: 'loading' };
     const contact = byId.get(id);
-    return contact ? { status: 'ready', contact } : { status: 'missing' };
+    if (contact) return { status: 'ready', contact };
+    if (query.data && !query.isPlaceholderData) return { status: 'missing' };
+    if (query.isError) return { status: 'error' };
+    return { status: 'loading' };
   };
 }
 

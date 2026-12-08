@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { supabase } from '@/shared/lib/supabase';
 import {
   toContactLookup,
@@ -19,6 +19,7 @@ export function useUserContacts(
   const query = useQuery({
     queryKey: ['user-contacts', unique],
     enabled: unique.length > 0,
+    placeholderData: keepPreviousData,
     queryFn: async (): Promise<UserContact[]> => {
       const { data, error } = await supabase
         .from('admin_user_directory_view')
