@@ -130,6 +130,19 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: supabase db push --remote --yes
+      # The functions send this commit as their Sentry release: `_shared/sentry.ts`
+      # reads it from `_shared/release.ts`, committed as undefined. The "Check that
+      # the commit is on main" step proved HEAD is the target, also on a rollback,
+      # so the release names the commit whose functions this run deploys. An older
+      # commit without `_shared/release.ts` ignores the file.
+      - name: Write the Sentry release
+        id: release
+        if: steps.target.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          release="selene-edge-functions@$(git rev-parse HEAD)"
+          printf "export const RELEASE: string | undefined = '%s';\n" "$release" > supabase/functions/_shared/release.ts
+          echo "release=$release" >> "$GITHUB_OUTPUT"
       # No name deploys every function in supabase/functions/; each verify_jwt
       # comes from supabase/config.toml. --use-api bundles on Supabase's side,
       # without Docker.
@@ -148,6 +161,36 @@ jobs:
             git show origin/main:scripts/ci/retry-transient.ts > "$script"
           fi
           bun "$script" -- supabase functions deploy --use-api --yes
+      # Creates and finalizes the release and records the deploy in Sentry
+      # (scripts/ci/sentry-release.ts). Never fails the deploy: a missing token or
+      # a Sentry error leaves a line in the run summary.
+      - name: Record the Sentry release
+        if: steps.target.outputs.skip != 'true'
+        continue-on-error: true
+        env:
+          RELEASE: ${{ steps.release.outputs.release }}
+          ROLLBACK: ${{ steps.target.outputs.rollback }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A failure before the script, such as the copy from main, still
+          # leaves one line in the run summary.
+          trap 'echo "Sentry release step failed; see the step log." >> "$GITHUB_STEP_SUMMARY"' ERR
+          script=scripts/ci/sentry-release.ts
+          if [ "$ROLLBACK" = true ]; then
+            # An older commit may lack the script: take it from main.
+            script="$RUNNER_TEMP/sentry-release.ts"
+            git show origin/main:scripts/ci/sentry-release.ts > "$script"
+          fi
+          trap - ERR
+          status=0
+          bun "$script" --release "$RELEASE" --environment staging --project selene-edge-functions || status=$?
+          # Exit 0 and 1 already wrote their line; any other exit (2 is a usage
+          # error) did not.
+          if [ "$status" -gt 1 ]; then
+            echo "Sentry release step failed; see the step log." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
       # A rollback compares with the head of main: the remote keeps main's
       # migrations, and functions added after the rolled-back commit stay deployed.
       - name: Check drift

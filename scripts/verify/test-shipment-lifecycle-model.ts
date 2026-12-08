@@ -968,8 +968,8 @@ const mutants: Mutant[] = [
     edits: [
       {
         fn: 'fn_apply_shipment_cancellation_refund_event',
-        from: "ELSIF v_operation.refund_status = 'succeeded' AND v_shipment_status IN ('paid', 'preparing') THEN",
-        to: "ELSIF v_operation.refund_status = 'failed' AND v_shipment_status IN ('paid', 'preparing') THEN",
+        from: "ELSIF v_refund.status = 'succeeded' AND v_shipment_status IN ('paid', 'preparing') THEN",
+        to: "ELSIF v_refund.status = 'failed' AND v_shipment_status IN ('paid', 'preparing') THEN",
       },
       {
         fn: 'fn_cancel_shipment',
