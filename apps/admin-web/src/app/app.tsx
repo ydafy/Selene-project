@@ -20,6 +20,7 @@ import { PaymentsPage } from '@/features/payments/screens/payments-screen';
 import { ShipmentsPage } from '@/features/shipments/screens/shipments-screen';
 import { ProductManagementPage } from '@/features/products/screens/product-management-screen';
 import { SellerOnboardingPage } from '@/features/seller-onboarding/screens/seller-onboarding-screen';
+import { NotFoundPage } from '@/features/not-found/screens/not-found-screen';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, profile, loading, initialized } = useAuthStore();
@@ -74,6 +75,7 @@ function App() {
               element={<SellerOnboardingPage />}
             />
             <Route path="products" element={<ProductManagementPage />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>
       </ErrorBoundary>

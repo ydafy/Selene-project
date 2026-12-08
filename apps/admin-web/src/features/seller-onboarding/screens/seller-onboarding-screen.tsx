@@ -79,7 +79,7 @@ export const SellerOnboardingPage = () => {
     <div className="space-y-6">
       <div className="flex justify-between items-end">
         <div>
-          <h1 className="text-3xl font-bold">Seller Connect Onboarding</h1>
+          <h1 className="text-3xl font-bold">Alta de vendedores en Stripe</h1>
           <p className="text-blue-light text-sm">
             Track Stripe Connect account status before sellers generate labels.
           </p>

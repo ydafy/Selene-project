@@ -45,8 +45,8 @@ if (process.env.ADMIN_LAYOUT_CHILD !== '1') {
 
   it('writes no caption under 11 px and no blue-light text on the sidebar', () => {
     expect(html).not.toContain('text-[10px]');
-    expect(doc.paragraph('Admin Panel')).toContain('text-[11px]');
-    expect(doc.paragraph('Admin Panel')).toContain('text-platinum');
+    expect(doc.paragraph('Panel de administración')).toContain('text-[11px]');
+    expect(doc.paragraph('Panel de administración')).toContain('text-platinum');
     expect(doc.paragraph('admin')).toContain('text-[11px]');
     expect(doc.paragraph('admin')).toContain('text-platinum');
   });
