@@ -117,6 +117,12 @@ if (process.env.ADMIN_PRODUCT_HOOK_CHILD !== '1') {
     { queryKey: ['admin-products'] },
     { queryKey: ['admin-products-counts'] },
   ];
+  // A hide or restore can move a product in review out of or back into the
+  // home's Verificación count.
+  const countsThenBothTabs = [
+    { queryKey: ['admin-attention-counts'] },
+    ...bothTabsAndCounts,
+  ];
 
   beforeEach(() => {
     builderCalls = [];
@@ -147,7 +153,7 @@ if (process.env.ADMIN_PRODUCT_HOOK_CHILD !== '1') {
         softDelete({ productId: 'p1', reason: 'Motivo válido' }),
       ),
     ).toBe('resolved');
-    expect(invalidations).toEqual(bothTabsAndCounts);
+    expect(invalidations).toEqual(countsThenBothTabs);
   });
 
   it('settles a restore and a refused hide without waiting for the refetches', async () => {
@@ -160,7 +166,10 @@ if (process.env.ADMIN_PRODUCT_HOOK_CHILD !== '1') {
         softDelete({ productId: 'p1', reason: 'Motivo válido' }),
       ),
     ).toBe('rejected');
-    expect(invalidations).toEqual([...bothTabsAndCounts, ...bothTabsAndCounts]);
+    expect(invalidations).toEqual([
+      ...countsThenBothTabs,
+      ...bothTabsAndCounts,
+    ]);
   });
 
   it('lists the active tab with its statuses, newest first, 20 per page', async () => {
@@ -248,7 +257,7 @@ if (process.env.ADMIN_PRODUCT_HOOK_CHILD !== '1') {
         { p_product_id: 'p1', p_reason: 'Fotos engañosas' },
       ],
     ]);
-    expect(invalidations).toEqual(bothTabsAndCounts);
+    expect(invalidations).toEqual(countsThenBothTabs);
     expect(toasts).toEqual([['success', 'Producto ocultado correctamente.']]);
   });
 
@@ -258,7 +267,7 @@ if (process.env.ADMIN_PRODUCT_HOOK_CHILD !== '1') {
     expect(rpcCalls).toEqual([
       ['fn_admin_restore_product', { p_product_id: 'p1' }],
     ]);
-    expect(invalidations).toEqual(bothTabsAndCounts);
+    expect(invalidations).toEqual(countsThenBothTabs);
     expect(toasts).toEqual([['success', 'Producto restaurado correctamente.']]);
   });
 

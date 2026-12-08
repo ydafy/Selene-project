@@ -8,6 +8,7 @@ import type {
 } from '@selene/types';
 
 import { supabase } from '@/shared/lib/supabase';
+import { ADMIN_ATTENTION_COUNTS_KEY } from '@/shared/lib/admin-attention-key';
 import {
   buildReleasePayload,
   createReleaseIdempotencyKey,
@@ -107,6 +108,15 @@ export function useConnectPayoutReleaseQueue(
     refetchInterval: 30000,
   });
 
+  // A release or retry moves a group out of the home's ready or failed count.
+  const refreshQueueAndCounts = () =>
+    Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: CONNECT_PAYOUT_RELEASE_QUEUE_KEY,
+      }),
+      queryClient.invalidateQueries({ queryKey: ADMIN_ATTENTION_COUNTS_KEY }),
+    ]);
+
   const releaseMutation = useMutation({
     mutationFn: ({ batch, shipmentIds }: ReleaseSelectedShipmentsInput) => {
       const idempotencyKey = createReleaseIdempotencyKey(
@@ -124,9 +134,7 @@ export function useConnectPayoutReleaseQueue(
     },
     onSuccess: async (result) => {
       toast.success(`Payout release queued: ${result.runId}`);
-      await queryClient.invalidateQueries({
-        queryKey: CONNECT_PAYOUT_RELEASE_QUEUE_KEY,
-      });
+      await refreshQueueAndCounts();
     },
     onError: (error) => {
       toast.error(
@@ -142,9 +150,7 @@ export function useConnectPayoutReleaseQueue(
       releaseConnectPayout({ retryRunId }),
     onSuccess: async (result) => {
       toast.success(`Payout retry queued: ${result.runId}`);
-      await queryClient.invalidateQueries({
-        queryKey: CONNECT_PAYOUT_RELEASE_QUEUE_KEY,
-      });
+      await refreshQueueAndCounts();
     },
     onError: (error) => {
       const message = error instanceof Error ? error.message : 'Unknown error';

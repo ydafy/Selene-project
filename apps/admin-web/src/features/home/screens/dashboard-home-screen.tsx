@@ -1,139 +1,116 @@
-import {
-  ShieldCheck,
-  Gavel,
-  Wallet,
-  TrendingUp,
-  DollarSign,
-  Receipt,
-} from 'lucide-react';
-import { useAdminStats } from '../hooks/use-admin-stats';
+import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
+import { useAttentionCounts } from '../hooks/use-attention-counts';
+import { useNow } from '../hooks/use-now';
+import { AttentionPanels } from '../components/attention-inbox';
 import { ActivityFeed } from '../components/activity-feed';
-import { StatCard } from '@/shared/ui/stat-card';
-import { centsToMoney } from '@/shared/utils/cents-to-money';
-import { formatCurrency } from '@/shared/utils/format-currency';
-import { CatalogHealthCard } from '../components/catalog-health-card';
-import { ErrorState } from '@/shared/ui/error-state';
+import { buildPanels, failedText, updatedText } from '../logic/attention-inbox';
+import { COPY } from '../logic/inbox-copy';
+import { workbenchFocus } from '@/shared/ui/workbench-focus';
 
-export const DashboardHome = () => {
-  const {
-    data: stats,
-    isLoading,
-    isFetching,
-    isError,
-    refetch,
-  } = useAdminStats();
-
-  if (isError) {
-    return (
-      <div className="space-y-8">
-        <div>
-          <h1 className="text-3xl font-bold text-platinum">
-            Centro de Control
-          </h1>
-          <p className="text-blue-light mt-1">
-            Métricas operativas y financieras en tiempo real.
-          </p>
-        </div>
-        <ErrorState onRetry={refetch} isRetrying={isFetching} />
+function ErrorBanner({
+  onRetry,
+  isRetrying,
+}: {
+  onRetry: () => void;
+  isRetrying: boolean;
+}) {
+  return (
+    <div
+      role="alert"
+      className="mb-6 flex flex-wrap items-start gap-3 rounded-2xl border border-fire bg-fire/10 p-4 @min-[560px]:flex-nowrap"
+    >
+      <AlertCircle
+        size={20}
+        aria-hidden="true"
+        className="shrink-0 text-fire"
+      />
+      <div>
+        <p className="text-base font-semibold">{COPY.errorTitle}</p>
+        <p className="mt-0.5 text-sm">{COPY.errorBody}</p>
       </div>
-    );
-  }
+      <button
+        type="button"
+        onClick={onRetry}
+        disabled={isRetrying}
+        className={`ml-8 inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-lion px-4 font-bold text-night disabled:opacity-60 @min-[560px]:ml-auto ${workbenchFocus}`}
+      >
+        <RefreshCw
+          size={16}
+          aria-hidden="true"
+          className={isRetrying ? 'motion-safe:animate-spin' : ''}
+        />
+        {COPY.retry}
+      </button>
+    </div>
+  );
+}
+
+function ClearLine() {
+  return (
+    <div
+      role="status"
+      className="mb-6 flex items-center gap-3 rounded-2xl border border-white/5 bg-state-gray px-5 py-4 shadow-xl"
+    >
+      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-forest/10 text-forest">
+        <CheckCircle2 size={20} aria-hidden="true" />
+      </span>
+      <p className="text-sm">
+        <span className="font-bold">{COPY.clearTitle}</span>{' '}
+        <span className="text-blue-text">{COPY.clearBody}</span>
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The admin home (#867): the queues that need a decision in three area panels
+ * (design/admin-home-inbox/02-paneles-por-area.html) with the refinements of
+ * 04-refinado.html, and a short strip of the latest actions below them at
+ * every width (L19, L22), so the panels get the whole content column and the
+ * page fits a 1440x900 screen.
+ */
+export const DashboardHome = () => {
+  const counts = useAttentionCounts();
+  const now = useNow();
+  const status = counts.isError ? 'error' : counts.queues ? 'ready' : 'loading';
+  const meta =
+    status === 'loading'
+      ? COPY.loading
+      : status === 'error'
+        ? failedText(counts.failedAt ?? now)
+        : updatedText(counts.updatedAt ?? now, now);
+  const refresh = () => void counts.refetch();
+  const { panels, allClear } = buildPanels(status, counts.queues, now);
 
   return (
-    <div className="space-y-8">
-      {/* ── Header ── */}
-      <div>
-        <h1 className="text-3xl font-bold text-platinum">Centro de Control</h1>
-        <p className="text-blue-light mt-1">
-          Métricas operativas y financieras en tiempo real.
-        </p>
-      </div>
-
-      {/* ── NIVEL 1: CENTRO DE COMANDO OPERATIVO (Acción Inmediata) ── */}
-      <div>
-        <h3 className="text-xs font-bold text-blue-light uppercase tracking-widest mb-3">
-          Colas de Trabajo Urgentes
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <StatCard
-            title="Pendientes de Verificación"
-            value={stats?.pendingProducts ?? 0}
-            icon={ShieldCheck}
-            color="text-lion"
-            isLoading={isLoading}
-            href="/verify"
-          />
-          <StatCard
-            title="Disputas Activas"
-            value={stats?.activeDisputes ?? 0}
-            icon={Gavel}
-            color="text-fire"
-            isLoading={isLoading}
-            href="/disputes"
-          />
-          <StatCard
-            title="Por Dispersar (Connect)"
-            value={formatCurrency(centsToMoney(stats?.totalToPayCents ?? 0))}
-            icon={Wallet}
-            color="text-forest"
-            isLoading={isLoading}
-            href="/payments"
-          />
-          <StatCard
-            title="Órdenes del Mes"
-            value={stats?.monthlySalesCount ?? 0}
-            icon={Receipt}
-            color="text-blue-light"
-            isLoading={isLoading}
-            trend={stats?.trends.monthlySales ?? null}
-          />
+    <div className="@container mx-auto w-full max-w-[1600px]">
+      <header className="mb-6 flex flex-col items-stretch gap-4 pb-2 @min-[560px]:flex-row @min-[560px]:items-end @min-[560px]:justify-between">
+        <div>
+          <h1 className="text-2xl leading-8 font-bold tracking-tight @min-[560px]:text-3xl @min-[560px]:leading-9">
+            {COPY.title}
+          </h1>
+          <p className="mt-2 text-sm text-blue-light tabular-nums">{meta}</p>
         </div>
-      </div>
-
-      {/* ── NIVEL 2: SALUD FINANCIERA & UNIT ECONOMICS (El Negocio) ── */}
-      <div>
-        <h3 className="text-xs font-bold text-blue-light uppercase tracking-widest mb-3">
-          Métricas Financieras del Mes
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <StatCard
-            title="GMV Mensual (Volumen Total)"
-            value={formatCurrency(centsToMoney(stats?.monthlyGmvCents ?? 0))}
-            icon={DollarSign}
-            color="text-platinum"
-            isLoading={isLoading}
-            trend={stats?.trends.monthlyGmv ?? null}
+        <button
+          type="button"
+          onClick={refresh}
+          className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-white/10 bg-state-gray px-4 text-[13px] font-semibold transition-colors hover:border-lion/40 ${workbenchFocus}`}
+        >
+          <RefreshCw
+            size={16}
+            aria-hidden="true"
+            className={counts.isFetching ? 'motion-safe:animate-spin' : ''}
           />
-          <StatCard
-            title="Ingresos Selene (Comisiones 6%)"
-            value={formatCurrency(
-              centsToMoney(stats?.monthlyRevenueCents ?? 0),
-            )}
-            icon={TrendingUp}
-            color="text-forest"
-            isLoading={isLoading}
-          />
-          <StatCard
-            title="Ticket Promedio (AOV)"
-            value={formatCurrency(centsToMoney(stats?.averageTicketCents ?? 0))}
-            icon={Wallet}
-            color="text-purple-200"
-            isLoading={isLoading}
-          />
-        </div>
-      </div>
-
-      {/* ── NIVEL 3: INVENTARIO & AUDITORÍA EN VIVO ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Columna Izquierda: Estado del Catálogo */}
-        <CatalogHealthCard
-          stats={stats}
-          isLoading={isLoading}
-          isFetching={isFetching}
-        />
-
-        {/* Columna Derecha: Feed de Auditoría */}
-        <ActivityFeed />
+          {COPY.refresh}
+        </button>
+      </header>
+      {status === 'error' ? (
+        <ErrorBanner onRetry={refresh} isRetrying={counts.isFetching} />
+      ) : null}
+      {allClear ? <ClearLine /> : null}
+      <div className="grid grid-cols-1 gap-6 @min-[1000px]:gap-8">
+        <AttentionPanels panels={panels} />
+        <ActivityFeed now={now} />
       </div>
     </div>
   );

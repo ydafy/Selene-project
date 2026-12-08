@@ -44,18 +44,20 @@ Selene must never look like:
 
 Both apps use the same palette and typeface. Names differ by platform.
 
-| Role           | Value       | App (Restyle)                  | Admin (Tailwind) |
-| -------------- | ----------- | ------------------------------ | ---------------- |
-| Background     | `#121212`   | `background` (`night`)         | `night`          |
-| Card / surface | `#1e1e1e`   | `cardBackground` (`stateGray`) | `state-gray`     |
-| Primary text   | `#e4e4e4`   | `textPrimary` (`platinum`)     | `platinum`       |
-| Secondary text | `#6f839f`   | `textSecondary` (`blueLight`)  | `blue-light`     |
-| Accent         | `#bd9f65`   | `primary` (`lion`)             | `lion`           |
-| Success        | `#28a745`   | `success` (`forest`)           | `forest`         |
-| Error          | `#dc3545`   | `error` (`fire`)               | `fire`           |
-| Warning        | `#f59e0b`   | `warning` (`amber`)            | (none)           |
-| Error panel    | `#dc35451a` | `errorSubtle` (`fireSubtle`)   | (none)           |
+| Role                            | Value       | App (Restyle)                  | Admin (Tailwind) |
+| ------------------------------- | ----------- | ------------------------------ | ---------------- |
+| Background                      | `#121212`   | `background` (`night`)         | `night`          |
+| Card / surface                  | `#1e1e1e`   | `cardBackground` (`stateGray`) | `state-gray`     |
+| Primary text                    | `#e4e4e4`   | `textPrimary` (`platinum`)     | `platinum`       |
+| Secondary text                  | `#6f839f`   | `textSecondary` (`blueLight`)  | `blue-light`     |
+| Secondary text on cards (admin) | `#7d91ad`   | (none)                         | `blue-text`      |
+| Accent                          | `#bd9f65`   | `primary` (`lion`)             | `lion`           |
+| Success                         | `#28a745`   | `success` (`forest`)           | `forest`         |
+| Error                           | `#dc3545`   | `error` (`fire`)               | `fire`           |
+| Warning                         | `#f59e0b`   | `warning` (`amber`)            | (none)           |
+| Error panel                     | `#dc35451a` | `errorSubtle` (`fireSubtle`)   | (none)           |
 
+- `blue-light` measures 4.31:1 on `state-gray`, under WCAG AA for small text. Small secondary text on cards uses `blue-text` (5.18:1). `blue-light` stays for icons, borders, and text on `night`.
 - `warning` is for caution icons, borders, and status dots. `errorSubtle` is the background of an error panel, always with an `error` border or text.
 - App only: `shadow` (`#000000`) for `shadowColor`, `mediaBackground` (`#000000`) behind full-screen photos and video.
 - App only, translucent: `surfaceSubtle` (white 3%) for inactive cards and chips; `primarySubtle` (gold 15%) for a selected fill with a `primary` border; `glassSurface` (card gray 30%) under a `BlurView`; `scrimLight`, `scrim`, `scrimStrong` (black 20%, 60%, 70%) for overlays on photos; `backdrop` (black 40%) behind menus and modals; `backgroundFade` (background 80%) to end a fade-out gradient; `skeleton` and `skeletonShimmer` for loading placeholders. Borders use `separator` (white 10%).

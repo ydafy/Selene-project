@@ -22,6 +22,7 @@ Base palette, shared by both apps. App name is the Restyle role; admin name is t
 | `#0d0d0d`   | `black`                        | (none)       | Deepest surface in the app                      | `tokens.ts`              |
 | `#e4e4e4`   | `textPrimary` (`platinum`)     | `platinum`   | Primary text                                    | `tokens.ts`, `index.css` |
 | `#6f839f`   | `textSecondary` (`blueLight`)  | `blue-light` | Secondary text, captions, icons                 | `tokens.ts`, `index.css` |
+| `#7d91ad`   | (none)                         | `blue-text`  | Small secondary text on `state-gray` cards      | `index.css`              |
 | `#bd9f65`   | `primary` (`lion`)             | `lion`       | The one accent: main action, selection, figures | `tokens.ts`, `index.css` |
 | `#28a745`   | `success` (`forest`)           | `forest`     | Success                                         | `tokens.ts`, `index.css` |
 | `#dc3545`   | `error` (`fire`)               | `fire`       | Error, destructive action                       | `tokens.ts`, `index.css` |

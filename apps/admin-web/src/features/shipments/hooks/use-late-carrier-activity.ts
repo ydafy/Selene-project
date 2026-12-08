@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { ADMIN_ATTENTION_COUNTS_KEY } from '@/shared/lib/admin-attention-key';
 import {
   acknowledgeLateCarrierActivity,
   fetchLateCarrierActivity,
@@ -30,9 +31,12 @@ export function useAcknowledgeLateCarrierActivity() {
       acknowledgeLateCarrierActivity(shipmentId, note),
     onSuccess: async () => {
       toast.success('Caso marcado como revisado');
-      await queryClient.invalidateQueries({
-        queryKey: LATE_CARRIER_ACTIVITY_KEY,
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: LATE_CARRIER_ACTIVITY_KEY,
+        }),
+        queryClient.invalidateQueries({ queryKey: ADMIN_ATTENTION_COUNTS_KEY }),
+      ]);
     },
   });
   return {

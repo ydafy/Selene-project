@@ -504,6 +504,7 @@ if (process.env.A65_HOOK_CHILD !== '1') {
       expect(successMessages).toEqual(['Payout retry queued: run-retry-child']);
       expect(invalidationCalls).toEqual([
         { queryKey: CONNECT_PAYOUT_RELEASE_QUEUE_KEY },
+        { queryKey: ['admin-attention-counts'] },
       ]);
     });
 
@@ -542,6 +543,7 @@ if (process.env.A65_HOOK_CHILD !== '1') {
       expect(successMessages).toEqual(['Payout release queued: run-release']);
       expect(invalidationCalls).toEqual([
         { queryKey: CONNECT_PAYOUT_RELEASE_QUEUE_KEY },
+        { queryKey: ['admin-attention-counts'] },
       ]);
     });
 

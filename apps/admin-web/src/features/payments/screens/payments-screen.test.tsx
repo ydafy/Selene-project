@@ -91,6 +91,20 @@ if (process.env.PAYOUT_PAGING_PAGE_CHILD !== '1') {
   let pageRevision = 1;
   let queryLastSuccess: number | null = null;
   let visibleOverride: ReleaseQueueBatch[] | null = null;
+  let urlSearch = '';
+  const originalLocation = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'location',
+  );
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true,
+    get: () => ({ search: urlSearch }),
+  });
+  afterAll(() => {
+    if (originalLocation)
+      Object.defineProperty(globalThis, 'location', originalLocation);
+    else Reflect.deleteProperty(globalThis, 'location');
+  });
   mock.module('@/shared/hooks/use-debounce', () => ({
     useDebounce: (value: string) => value,
   }));
@@ -164,6 +178,8 @@ if (process.env.PAYOUT_PAGING_PAGE_CHILD !== '1') {
     OverduePayoutsPanel: () => null,
   }));
   const { PaymentsPage } = await import('./payments-screen');
+  const { ActionRequiredPanel } =
+    await import('../components/action-required-panel');
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { PayoutReleaseWorkbench } =
     await import('../components/payout-release-workbench');
@@ -244,8 +260,53 @@ if (process.env.PAYOUT_PAGING_PAGE_CHILD !== '1') {
     pageRevision = 1;
     queryLastSuccess = null;
     visibleOverride = null;
+    urlSearch = '';
   });
   afterEach(() => mock.restore());
+  const selectedTab = (tree: React.ReactNode) =>
+    nodes(tree)
+      .filter((node) => node.props.role === 'tab')
+      .filter((node) => node.props['aria-selected'] === true)
+      .map((node) => node.props.id);
+  it('opens the tab the home inbox links to (?tab=)', () => {
+    for (const [search, tab] of [
+      ['?tab=overdue', 'payments-tab-overdue'],
+      ['?tab=action-required', 'payments-tab-action-required'],
+      ['?tab=ready', 'payments-tab-ready'],
+    ]) {
+      urlSearch = search;
+      const h = harness();
+      expect(selectedTab(h.render())).toEqual([tab]);
+      expect(lastOptions.bucket).toBe(tab.replace('payments-tab-', ''));
+      mock.restore();
+    }
+  });
+  it('opens the Necesita atención chip the home inbox links to (&view=)', () => {
+    for (const [search, view] of [
+      ['?tab=action-required&view=refunds', 'refunds'],
+      ['?tab=action-required&view=payouts', 'payouts'],
+      ['?tab=action-required', 'payouts'],
+      ['?tab=action-required&view=unknown', 'payouts'],
+    ]) {
+      urlSearch = search;
+      const h = harness();
+      const tree = h.render();
+      expect(selectedTab(tree)).toEqual(['payments-tab-action-required']);
+      expect(
+        nodes(tree).find((node) => node.type === ActionRequiredPanel)?.props
+          .initialView,
+      ).toBe(view);
+      mock.restore();
+    }
+  });
+  it('keeps Por liberar when the URL names no tab or an unknown one', () => {
+    for (const search of ['', '?tab=unknown']) {
+      urlSearch = search;
+      const h = harness();
+      expect(selectedTab(h.render())).toEqual(['payments-tab-ready']);
+      mock.restore();
+    }
+  });
   it('renders the active page last successful query without claiming Stripe synchronization', () => {
     const h = harness();
     expect(renderToStaticMarkup(h.render())).toContain(
