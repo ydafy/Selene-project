@@ -23,4 +23,4 @@
 ## Consequences
 
 - A change is verified on fresh data (`supabase db reset` and the seed). An old row that breaks on a local stack or staging is deleted, not repaired.
-- Once real users and real money exist, this record no longer holds, and a record that replaces it says how old rows are protected.
+- From the first real user in production (a sign-up or a listing, before any real payment), this record no longer holds, and a record that replaces it says how old rows are protected.

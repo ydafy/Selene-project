@@ -9,7 +9,8 @@ Decisions from before 2026-12-08 are in [`docs/decision-log.md`](../decision-log
 1. Copy [`template.md`](template.md) to a new file named with the next free number and a short kebab-case title, such as 0003-short-title.md.
 2. Fill it from the conversation. List only alternatives someone actually considered.
 3. Add it to the list below in the same commit as the change it governs.
-4. Never rewrite the decision of an `Accepted` record. A new record replaces it: set the old one's status to `Superseded by NNNN` and link back.
+4. Never rewrite the decision of an `Accepted` record. A new record replaces it: set the old one's status to `Superseded by NNNN`, in its file and in the table below, and link back.
+5. If `main` gained a record with your number while your branch was open, take the next free number when you rebase and fix every link to it.
 
 ## Records
 

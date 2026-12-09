@@ -6,7 +6,7 @@
 
 ## Context
 
-`AGENTS.md` sent agents to Engram for "what was decided before, and why", and some rules lived only there. Engram is curated by the agent: what it stores is not reviewed in a pull request, does not change when a commit is reverted or a branch differs, and is found by search, which can miss. CI, other harnesses, code review tools, and new contributors cannot read it. An audit of the 1,108 Engram decisions, architecture notes, conventions, and patterns (#936) found most rules already written in the repository, about fifteen rules only in memory, and about sixty memories that contradict current rules.
+`AGENTS.md` sent agents to Engram for "what was decided before, and why", and some rules lived only there. Engram is curated by the agent: what it stores is not reviewed in a pull request, does not change when a commit is reverted or a branch differs, and is found by search, which can miss. CI, other harnesses, code review tools, and new contributors cannot read it. An audit of the 1,108 Engram decisions, architecture notes, conventions, and patterns of 2026-12-08 (#936; `engram export --project selene-project`, scope `project`) found most rules already written in the repository, about fifteen rules only in memory, and about sixty memories that contradict current rules.
 
 ## Decision
 

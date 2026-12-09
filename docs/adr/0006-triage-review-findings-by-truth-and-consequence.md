@@ -13,7 +13,7 @@ CodeRabbit and native review read diffs, and they can be wrong or miss context. 
 - Verify each finding with a test or a reproduction. If you cannot show it, reply in its thread with the reason and resolve the thread.
 - Fix a true finding that fails open (it lets something unreviewed or unsafe through) now, even when it is labeled minor.
 - Answer a finding that conflicts with an accepted decision with a reply that names the decision. Do not change the code unless the maintainer reopens the decision.
-- Move a true finding that fails closed (it only adds friction) and costs a lot to fix to a follow-up issue, linked in its thread.
+- Move a true finding that fails closed (it only adds friction) and costs a lot to fix to a follow-up issue, linked in its thread. A finding that shows the change stops an existing workflow, such as rejecting a valid purchase, is not friction: fix it before the merge, whatever it costs.
 - Fix a cheap minor finding now. After the round cap in `docs/worktrees.md`, the cap wins, and a cheap minor finding goes to a follow-up issue too.
 - Open each non-blocking advisory note of a native review as a Finding issue ([`docs/findings.md`](../findings.md)), and cite the issue in the feature's `## Log`.
 

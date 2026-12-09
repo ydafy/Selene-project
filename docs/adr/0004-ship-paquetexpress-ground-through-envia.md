@@ -17,7 +17,7 @@ Selene's catalog is used PC hardware. For used electrical and electronic equipme
 
 ## Alternatives considered
 
-- **Move to Skydropx.** Its protection also excludes used goods. A claim closes 48 business hours after delivery, the item must be shipped to Skydropx in Monterrey, refunds come as Skydropx credit, and its API was being replaced. The move would rewrite seven shipping functions, about 3,830 lines with tests.
+- **Move to Skydropx.** Its protection also excludes used goods. A claim closes 48 business hours after delivery, the item must be shipped to Skydropx in Monterrey, refunds come as Skydropx credit, and its API was being replaced. The move would rewrite the shipping functions and their tests.
 - **Use `ground_do` or `ground_od`.** Neither is documented or proven at a branch.
 
 ## Consequences

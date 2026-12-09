@@ -6,7 +6,7 @@
 
 ## Context
 
-`docs/decision-log.md` held every decision in one file, 495 lines long by December 2026. Several worktrees append to it in parallel, so entries collide in merges. A log entry has no status, so a replaced decision reads like a current one unless the reader finds the later entry, and entries never record the options that lost.
+`docs/decision-log.md` held every decision in one file, 495 lines long by December 2026 (`wc -l docs/decision-log.md`). Several worktrees append to it in parallel, so entries collide in merges. A log entry has no status, so a replaced decision reads like a current one unless the reader finds the later entry, and entries never record the options that lost.
 
 ## Decision
 
