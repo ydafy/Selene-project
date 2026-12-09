@@ -5,7 +5,7 @@ Roadmap #935, item 1 (#936). Some rules that protect money and data live only in
 ## Specs
 
 - S1. Inventory: every `selene-project` observation of scope `project` and type `decision`, `architecture`, `config`, `preference`, or `pattern` is classified as one of: rule in force already in the repository (cite the file), rule in force missing from the repository, history or learning that stays only in Engram, or superseded (cite what replaced it).
-- S2. Each rule in force that is missing from the repository is written where it belongs (`docs/decision-log.md`, an `AGENTS.md`, `docs/conventions.md`, a `docs/specs/` document, or a skill we own), after the maintainer reviews the list. Wording follows `selene-technical-writing`.
+- S2. Each rule in force that is missing from the repository is written where it belongs (a record in `docs/adr/`, an `AGENTS.md`, `docs/conventions.md`, a `docs/specs/` document, or a skill we own), after the maintainer reviews the list. Wording follows `selene-technical-writing`.
 - S3. Each Engram observation whose rule now lives in the repository points to that file, so the memory keeps the learning and the repository keeps the rule.
 - S4. `AGENTS.md`, "Where truth lives", says the repository is the record for rules and decisions in force, and Engram is the agent memory for learning, history, and session continuity. `AGENTS.md` stays within its 150-line limit.
 - S5. Superseded or contradictory observations are listed for the maintainer; none is deleted without the maintainer's decision.

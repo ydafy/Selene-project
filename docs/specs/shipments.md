@@ -453,7 +453,7 @@ Refund:
 - Capped against `charge.amount - charge.amount_refunded` when charge is available
 - Idempotency key: `cancel_shipment_{shipmentId}`
 - Metadata: `{ shipment_id, order_id, caller_role, reason }`
-- No cancellation refund sets `reverse_transfer`. Only a `paid` shipment cancels, and Selene creates a Transfer only for a `completed` shipment.
+- No cancellation refund sets `reverse_transfer`. A manual cancellation needs a `paid` shipment and `auto-cancel-preparing` cancels `preparing` ones, while Selene creates a Transfer only for a `completed` shipment.
 
 DB mutation: calls `fn_cancel_shipment(p_shipment_id, p_cancelled_by_role : 'buyer' | 'seller', p_reason)` using a service-role Supabase client after Edge Function actor validation and refund sequencing.
 
