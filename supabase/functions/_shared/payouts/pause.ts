@@ -24,14 +24,14 @@ export type PayoutsPauseQuery = () => Promise<{
 export async function readPayoutsPause(
   query: PayoutsPauseQuery,
 ): Promise<PayoutsPause> {
-  let result: Awaited<ReturnType<PayoutsPauseQuery>>;
+  let result: Awaited<ReturnType<PayoutsPauseQuery>> | undefined;
   try {
     result = await query();
   } catch {
     return { paused: true, source: 'read_failed' };
   }
 
-  if (result.error) return { paused: true, source: 'read_failed' };
+  if (!result || result.error) return { paused: true, source: 'read_failed' };
   if (!result.data) return { paused: true, source: 'missing_row' };
 
   const value = result.data.payouts_paused;

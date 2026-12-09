@@ -47,6 +47,13 @@ describe('readPayoutsPause (#777, S4)', () => {
     ).toEqual({ paused: true, source: 'read_failed' });
   });
 
+  it('treats a query resolving to nothing as paused', async () => {
+    expect(await readPayoutsPause(async () => undefined as never)).toEqual({
+      paused: true,
+      source: 'read_failed',
+    });
+  });
+
   it('treats a value that is not a boolean as paused', async () => {
     for (const value of [null, 'false', 0, undefined]) {
       expect(

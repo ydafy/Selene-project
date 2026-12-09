@@ -931,3 +931,49 @@ describe('resume-pending-payouts emergency payout pause (#777, S4, S6)', () => {
     });
   }
 });
+
+describe('resume-pending-payouts pause turned on mid-tick (#777, S6, S8)', () => {
+  test('finishes the run it claimed, claims no other, and logs the pause with the claimed count', async () => {
+    let pauseReads = 0;
+    const result = await invoke({
+      rpc: {
+        fn_claim_awaiting_balance_payout_run: [ok([run]), ok([run])],
+        fn_claim_payout_create_reconciliation: [ok(null)],
+        fn_get_connect_account_actionability: [
+          ok([{ is_actionable: true, blocked_reason: null }]),
+        ],
+        fn_verify_payout_claim: [ok(true)],
+        fn_begin_payout_create_fence: [ok(4)],
+        fn_complete_payout_create_fence: [ok(true)],
+      },
+      query: (query) => {
+        if (query.table !== 'system_settings') return defaultQuery(query);
+        pauseReads += 1;
+        return { data: { payouts_paused: pauseReads > 1 }, error: null };
+      },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ paused: true, claimed: 1, resumed: 1 });
+    expect(
+      result.effects.filter(
+        (effect) => 'stripe' in effect && effect.stripe === 'payouts.create',
+      ),
+    ).toHaveLength(1);
+    expect(
+      result.effects.filter(
+        (effect) =>
+          'rpc' in effect &&
+          effect.rpc === 'fn_claim_awaiting_balance_payout_run',
+      ),
+    ).toHaveLength(1);
+    const pauseLog = logSpy.mock.calls
+      .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .find((entry) => String(entry.msg).startsWith('Payouts are paused'));
+    expect(pauseLog).toMatchObject({
+      level: 'WARN',
+      msg: 'Payouts are paused: no further awaiting-balance run was claimed',
+      claimedBeforePause: 1,
+    });
+  });
+});

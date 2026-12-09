@@ -415,7 +415,14 @@ const serveRequest = async (
     });
 
     if (summary.paused) {
-      log('WARN', 'Payouts are paused: no awaiting-balance run was claimed');
+      // Runs claimed before the pause turned on in this tick finish (S8).
+      log(
+        'WARN',
+        'Payouts are paused: no further awaiting-balance run was claimed',
+        {
+          claimedBeforePause: summary.claimed,
+        },
+      );
     }
     log('INFO', 'Awaiting-balance payout resume batch finished', {
       paused: summary.paused,
