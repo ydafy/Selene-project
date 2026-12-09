@@ -2,7 +2,7 @@
 
 One file per decision that people, CI, or agents must follow or audit: a money or data rule, an architecture choice, a product scope limit, or a workflow rule. Write one when the maintainer settles a question that the code alone cannot explain.
 
-Decisions from before 2026-12-08 are in [`docs/decision-log.md`](../decision-log.md), which is frozen. Engram keeps how a decision was reached (the discussion, the debugging, the dead ends); the record here keeps the decision itself ([0002](0002-repository-holds-rules-engram-holds-memory.md)).
+Decisions up to 2026-12-09 are in [`docs/decision-log.md`](../decision-log.md), which is frozen. Engram keeps how a decision was reached (the discussion, the debugging, the dead ends); the record here keeps the decision itself ([0002](0002-repository-holds-rules-engram-holds-memory.md)).
 
 ## Write one
 
