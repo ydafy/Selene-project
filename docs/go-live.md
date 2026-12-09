@@ -109,8 +109,9 @@ Install `pg_net` in the `extensions` schema, not `public` (security advisor `ext
 ## 3. Database
 
 1. Link the new project. Before the first deploy, create the Vault secrets (section 5) and set the Edge Function secrets (section 6). Then run the first deploy through the production deploy workflow ("Staging and production"). It runs `supabase db push --remote`, which applies the baseline and every later migration in version order, records them in the remote migration history, and creates the cron jobs (section 8). Then it deploys the functions (section 7). Until the function step finishes, the HTTP cron jobs call functions that do not exist yet and fail. The window lasts as long as the function step, which the run shows. A new project has no users, so accept that window. After the run, check that the next runs of each job answer 2xx (section 8, "HTTP job results").
-2. Run `get_advisors` (security and performance) and resolve new findings.
-3. Run the schema drift check (`supabase/AGENTS.md`, "Schema drift check"). The types need no step: `bun run db:types` generates them from the local database, and CI checks them against the migrations.
+2. Before the first listing is published, confirm the rates in the `system_settings` row. The migration `supabase/migrations/20261209090000_system_settings_row.sql` creates it with staging's values: 6% commission, 1.2% Seguro Selene, a 3000-cent shipping buffer, a 30000-cent return label fee, and the Paquetexpress label settings. Each product freezes its rates at publication, so a rate changed after the first listing does not reach that listing. To change one, the maintainer runs an `update` on the row from the Dashboard SQL editor.
+3. Run `get_advisors` (security and performance) and resolve new findings.
+4. Run the schema drift check (`supabase/AGENTS.md`, "Schema drift check"). The types need no step: `bun run db:types` generates them from the local database, and CI checks them against the migrations.
 
 ## 4. Storage buckets
 
