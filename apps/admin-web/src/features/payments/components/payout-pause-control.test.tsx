@@ -37,7 +37,8 @@ describe('PayoutPausePanel (#777, S7)', () => {
       state: {
         paused: true,
         reason: 'Revisión de fraude',
-        pausedAt: '2026-12-08T18:30:00.000Z',
+        // Midday UTC, so the date is the same in every time zone from -11 to +11.
+        pausedAt: '2026-12-08T12:00:00.000Z',
         pausedByUsername: 'ana',
       },
     });
@@ -61,6 +62,24 @@ describe('PayoutPausePanel (#777, S7)', () => {
     expect(html).toContain('No se pudo leer la pausa de pagos.');
     expect(html).not.toContain('Pausar pagos');
     expect(html).not.toContain('Reanudar pagos');
+  });
+
+  it('keeps showing a known pause and its resume button when a later read fails', () => {
+    const html = render({
+      isError: true,
+      state: {
+        paused: true,
+        reason: 'Revisión de fraude',
+        pausedAt: '2026-12-08T12:00:00.000Z',
+        pausedByUsername: 'ana',
+      },
+    });
+    expect(html).toContain('Pagos a vendedores pausados');
+    expect(html).toContain('Reanudar pagos');
+    expect(html).toContain(
+      'No se pudo actualizar el estado; se muestra la última lectura.',
+    );
+    expect(html).not.toContain('No se pudo leer la pausa de pagos.');
   });
 
   it('disables the action while a change is saving', () => {

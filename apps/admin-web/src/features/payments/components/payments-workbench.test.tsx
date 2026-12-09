@@ -94,7 +94,6 @@ if (process.env.PAYMENTS_WORKBENCH_CHILD !== '1') {
   const retryCalls: { retryRunId: string }[] = [];
   const queueSearches: string[] = [];
   let queueRefreshes = 0;
-  // Contacts are read by their own query; these pages are checked without one.
   // The payout pause panel (#777) has its own tests; here it shows payouts running.
   mock.module('../hooks/use-payouts-pause', () => ({
     usePayoutsPause: () => ({
@@ -111,6 +110,7 @@ if (process.env.PAYMENTS_WORKBENCH_CHILD !== '1') {
       resume: async () => undefined,
     }),
   }));
+  // Contacts are read by their own query; these pages are checked without one.
   mock.module('@/shared/hooks/use-user-contacts', () => ({
     useUserContacts: () => () => ({ status: 'missing' }),
   }));

@@ -74,7 +74,6 @@ if (process.env.A65_SSR_CHILD !== '1') {
     { ...row, payout_run_status: 'failed', payout_run_id: 'run-failed' },
     row,
   ]);
-  // Contacts are read by their own query; these pages are checked without one.
   // The payout pause panel (#777) has its own tests; here it shows payouts running.
   mock.module('../hooks/use-payouts-pause', () => ({
     usePayoutsPause: () => ({
@@ -91,6 +90,7 @@ if (process.env.A65_SSR_CHILD !== '1') {
       resume: async () => undefined,
     }),
   }));
+  // Contacts are read by their own query; these pages are checked without one.
   mock.module('@/shared/hooks/use-user-contacts', () => ({
     useUserContacts: () => () => ({ status: 'missing' }),
   }));

@@ -48,7 +48,9 @@ export const PayoutPausePanel = ({
     );
   }
 
-  if (isError || !state) {
+  // A failed refetch keeps the last state TanStack Query read: show it, so an
+  // admin never loses a known pause or its resume button.
+  if (!state) {
     return (
       <p
         role="alert"
@@ -59,6 +61,12 @@ export const PayoutPausePanel = ({
       </p>
     );
   }
+
+  const staleNote = isError ? (
+    <p className="mt-2 text-xs text-fire">
+      No se pudo actualizar el estado; se muestra la última lectura.
+    </p>
+  ) : null;
 
   if (state.paused) {
     return (
@@ -84,6 +92,7 @@ export const PayoutPausePanel = ({
               {state.pausedByUsername ? `@${state.pausedByUsername}` : 'Admin'}{' '}
               · {formatTime(state.pausedAt)}
             </p>
+            {staleNote}
           </div>
           {confirmingResume ? (
             <div className="flex shrink-0 gap-2">
@@ -138,6 +147,7 @@ export const PayoutPausePanel = ({
             En una emergencia, pausa todas las liberaciones y pagos automáticos
             sin afectar los reembolsos.
           </p>
+          {staleNote}
         </div>
         {!writing && (
           <button
