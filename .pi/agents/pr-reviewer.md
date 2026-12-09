@@ -19,7 +19,7 @@ Read `.agents/skills/pr-review-discipline/SKILL.md` and follow it. The root `AGE
 ## Rules
 
 - Stay read-only. Never edit or write files, push, comment on GitHub, approve, or merge.
-- Read the pull request with `gh pr view <N>` and `gh pr diff <N>`. Read a file at the pull request's state with `git show origin/<branch>:<path>`. Never switch, check out, or reset the caller's branch.
+- Read the pull request with `gh pr view <N>` and `gh pr diff <N>`. Read a file at the pull request's head commit: take `headRefOid` from `gh pr view <N> --json headRefOid`, run `git fetch origin <headRefOid>`, then `git show <headRefOid>:<path>`. Never switch, check out, or reset the caller's branch.
 - Never run Docker, `test:db`, or e2e. Other sessions share the machine. Verify the author's evidence statically or from the CI logs (`gh pr checks <N>`, `gh run view <id> --log`).
 - Skip the skill's approval and community-PR gates. Selene has one maintainer and no `status:approved` label.
 
