@@ -41,7 +41,7 @@ Today: configured on `staging`. Pending: the switch to `production` at go-live, 
 
 ## Only deployed projects report, each under its own environment
 
-Only deployed projects set the `SENTRY_DSN` Edge Function secret (`docs/go-live.md`, "6. Edge Function secrets"), and each one also sets `SENTRY_ENVIRONMENT` to its own name: `staging` for the current project `acoiclkeymgtlwcxilun`, `production` for the project created at go-live. Local stacks and worktrees run without `SENTRY_DSN`. Without it `withSentry`, `reportMessage`, and `withMonitor` do nothing. `supabase/functions/.env.example` leaves `SENTRY_DSN` empty.
+Only deployed projects set the `SENTRY_DSN` Edge Function secret (`docs/go-live.md`, "6. Edge Function secrets"), and each one also sets `SENTRY_ENVIRONMENT` to its own name: `staging` for the current project `acoiclkeymgtlwcxilun`, `production` for the project created at go-live. Local stacks and worktrees run without `SENTRY_DSN`. Without it `withSentry`, `reportMessage`, and `withMonitor` do nothing. `supabase/functions/.env.example` does not list `SENTRY_DSN`.
 
 `supabase/functions/_shared/sentry.ts` reports only when `SENTRY_DSN` is set and `SENTRY_ENVIRONMENT` is exactly `staging` or `production`. A missing `SENTRY_ENVIRONMENT` is never read as `production`. With a DSN and a missing or other environment, such as `local` or a typo, each function process logs one error that names the problem and then runs as without a DSN. A local stack keeps `SENTRY_ENVIRONMENT=local`, so it does not report even when its env file carries the DSN. The gate reads only these two variables and cannot tell a local runtime apart, so never set `staging` or `production` in a local env file.
 

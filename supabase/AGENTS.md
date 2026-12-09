@@ -79,7 +79,7 @@ ALTER TABLE public.shipments DROP COLUMN label_url;
 
 `bun run test:db` (`supabase test db`) runs the pgTAP files in `supabase/tests/database/*.test.sql` against this worktree's local database. Run `supabase start` first (and `supabase db reset` after a migration change). It never touches the remote project. CI runs it too (job `db-test` in `.github/workflows/ci.yml`), but still run it yourself when you change auth, grants, account status, closure or listing-release SQL, so a failure shows up before the push.
 
-- Each file is `begin; select plan(n); ... select * from finish(); rollback;`, creates its own users and rows, and leaves nothing behind. It does not depend on seed rows or Bruno state.
+- Each file is `begin; select plan(n); ... select * from finish(); rollback;`, creates its own users and rows, and leaves nothing behind. It does not depend on seed rows or Bruno state. A file that reads `system_settings` includes `\ir ../fixtures/settings.psql` after `plan(n)` (`money.psql` already does), and sets any other value it needs with its own update.
 - Impersonate a role with `select set_config('request.jwt.claims', '{"sub": "<uuid>", "role": "authenticated"}', true); set local role authenticated;` and go back with `reset role;` before asserting on stored rows. `service_role` needs only `{"role": "service_role"}`.
 - A denied privilege is `throws_ok(sql, '42501', null, description)`. A write that RLS filters out raises nothing: assert the row is unchanged.
 - Prove a new test can fail: break the function or grant on the local database, run it, then `supabase db reset`.
