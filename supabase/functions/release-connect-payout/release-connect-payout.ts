@@ -166,6 +166,8 @@ export interface ConnectedBalancePreflightResult {
 
 export interface ConnectPayoutReleaseDependencies {
   getActorProfile: (actorId: string) => Promise<{ role: string | null } | null>;
+  /** The emergency payout pause (#777), read on every request; fails closed. */
+  isPayoutsPaused: () => Promise<boolean>;
   findRunByIdempotencyKey: (
     idempotencyKey: string,
   ) => Promise<ExistingConnectPayoutRun | null>;
@@ -339,6 +341,12 @@ export type ReleaseConnectPayoutResponse =
       required_amount_cents?: number;
       available_amount_cents?: number;
       currency?: 'mxn';
+    }
+  | {
+      success: false;
+      error: 'PAYOUTS_PAUSED';
+      code: 'payouts_paused';
+      retryable: true;
     };
 
 type StripeBalanceInsufficientResponse = Extract<
@@ -765,6 +773,18 @@ export async function releaseConnectPayout(
   const actor = await deps.getActorProfile(input.actorId);
   if (actor?.role !== 'admin') {
     throw new ConnectPayoutReleaseError('ADMIN_REQUIRED', 403);
+  }
+
+  // Emergency pause (#777): checked before any run lookup, run write or Stripe
+  // call, for a new release, a replay and a retry alike. A release that read it
+  // as off before it was turned on finishes the run it already started.
+  if (await deps.isPayoutsPaused()) {
+    return {
+      success: false,
+      error: 'PAYOUTS_PAUSED',
+      code: 'payouts_paused',
+      retryable: true,
+    };
   }
 
   let request: OriginalReleaseRequest;

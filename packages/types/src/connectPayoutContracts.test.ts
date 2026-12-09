@@ -67,6 +67,26 @@ describe('connect payout shared contracts', () => {
     });
   });
 
+  test('release-connect-payout response names the emergency payout pause (#777)', () => {
+    const paused = {
+      success: false,
+      error: 'PAYOUTS_PAUSED',
+      code: 'payouts_paused',
+      retryable: true,
+    } satisfies ReleaseConnectPayoutResponse;
+
+    const otherError: ReleaseConnectPayoutResponse = {
+      success: false,
+      error: 'Something else',
+      // @ts-expect-error a paused refusal always carries its fixed error code
+      code: 'payouts_paused',
+      retryable: true,
+    };
+
+    expect(paused.code).toBe('payouts_paused');
+    expect(otherError.success).toBe(false);
+  });
+
   test('queue contract exposes release amount, ineligible reason, and Connect transfer fields from generated view', () => {
     // The Phase 1 migration added `shipments.stripe_transfer_id` and surfaced
     // both `stripe_transfer_id` and the order-level `transfer_group` on
