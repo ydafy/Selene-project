@@ -13,7 +13,7 @@ CREATE TABLE "internal"."ops_failures" (
 ALTER TABLE "internal"."ops_failures"
   ENABLE ROW LEVEL SECURITY;
 
-COMMENT ON TABLE "internal"."ops_failures" IS 'Failures that a cron or trigger catches and continues past, or that an RPC catches and answers with a generic code, with no other record: source is the function, code a SQLSTATE or a named reason, context the ids involved (never personal data or secrets). cron-watchdog reports each row to Sentry and deletes it. Retention: purged by public.fn_delete_ops_failures (cron-watchdog calls it after reporting each row).';
+COMMENT ON TABLE "internal"."ops_failures" IS 'Failures that a cron or trigger catches and continues past, or that an RPC catches and answers with a generic code, with no other record: source is the function, code a SQLSTATE or a named reason, context the ids involved (never personal data or secrets). cron-watchdog folds the rows into internal.ops_failure_watch and reports them to Sentry from there (#913). Retention: purged by public.fn_ops_failures_sync (cron-watchdog calls it every run), which deletes the rows it folds.';
 
 -- odd/tasks/table-cleanup.md S6a. Written only by SECURITY DEFINER functions
 -- owned by postgres (the dispute crons, fn_notify_held_payouts, the notice
@@ -22,10 +22,9 @@ COMMENT ON TABLE "internal"."ops_failures" IS 'Failures that a cron or trigger c
 -- the RPCs that catch an unexpected error and answer with a generic code
 -- (supabase/tests/database/rpc_error_paths.test.sql lists them). Growth (docs/conventions.md,
 -- "Design target"): one row per swallowed failure, normally none; a failure
--- that repeats adds one row per run (hourly at most). cron-watchdog deletes the
--- rows it reported (S6b), so the table stays small and needs no index beyond
--- its key. No client role holds a privilege on it; service_role may read and
--- delete it to drain it, and never writes it.
+-- that repeats adds one row per run (hourly at most). fn_ops_failures_sync
+-- deletes the rows it folds into internal.ops_failure_watch on every
+-- cron-watchdog run (#913), so the table stays small and needs no index beyond
+-- its key. Only SECURITY DEFINER functions owned by postgres read or delete
+-- it, so no client role and not service_role hold a privilege on it.
 REVOKE ALL ON TABLE "internal"."ops_failures" FROM PUBLIC, "anon", "authenticated", "service_role";
-
-GRANT DELETE, SELECT ON TABLE "internal"."ops_failures" TO "service_role";

@@ -7,6 +7,7 @@
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
 select plan(8);
+\ir ../fixtures/settings.psql
 
 select results_eq(
   $$select distinct r.rolname::text collate "default",

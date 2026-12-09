@@ -4,6 +4,7 @@
 -- `supabase start`, then `bun run test:db`.
 begin;
 select plan(25);
+\ir ../fixtures/settings.psql
 
 -- products.category references category_configurations; this file does not
 -- depend on the seed's rows.

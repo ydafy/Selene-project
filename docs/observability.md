@@ -41,7 +41,7 @@ Today: configured on `staging`. Pending: the switch to `production` at go-live, 
 
 ## Only deployed projects report, each under its own environment
 
-Only deployed projects set the `SENTRY_DSN` Edge Function secret (`docs/go-live.md`, "6. Edge Function secrets"), and each one also sets `SENTRY_ENVIRONMENT` to its own name: `staging` for the current project `acoiclkeymgtlwcxilun`, `production` for the project created at go-live. Local stacks and worktrees run without `SENTRY_DSN`. Without it `withSentry`, `reportMessage`, and `withMonitor` do nothing. `supabase/functions/.env.example` leaves `SENTRY_DSN` empty.
+Only deployed projects set the `SENTRY_DSN` Edge Function secret (`docs/go-live.md`, "6. Edge Function secrets"), and each one also sets `SENTRY_ENVIRONMENT` to its own name: `staging` for the current project `acoiclkeymgtlwcxilun`, `production` for the project created at go-live. Local stacks and worktrees run without `SENTRY_DSN`. Without it `withSentry`, `reportMessage`, and `withMonitor` do nothing. `supabase/functions/.env.example` does not list `SENTRY_DSN`.
 
 `supabase/functions/_shared/sentry.ts` reports only when `SENTRY_DSN` is set and `SENTRY_ENVIRONMENT` is exactly `staging` or `production`. A missing `SENTRY_ENVIRONMENT` is never read as `production`. With a DSN and a missing or other environment, such as `local` or a typo, each function process logs one error that names the problem and then runs as without a DSN. A local stack keeps `SENTRY_ENVIRONMENT=local`, so it does not report even when its env file carries the DSN. The gate reads only these two variables and cannot tell a local runtime apart, so never set `staging` or `production` in a local env file.
 
@@ -86,13 +86,13 @@ Today: one exception. `supabase/functions/_shared/cancellation/cancellation-aler
 
 Tags use one vocabulary. New code reuses these keys before it adds one:
 
-| Key                                           | Set by                                        |
-| --------------------------------------------- | --------------------------------------------- |
-| `edge_function`                               | `withSentry` and most `reportMessage` calls   |
-| `http.method`, `sb.region`, `sb.execution_id` | `withSentry`                                  |
-| `cron.job`, `cron.reason`                     | `cron-watchdog`, unhealthy jobs               |
-| `ops.source`, `ops.code`                      | `cron-watchdog`, `internal.ops_failures` rows |
-| `shipment_id`, `refund_id`                    | The shipment cancellation reporter above      |
+| Key                                           | Set by                                      |
+| --------------------------------------------- | ------------------------------------------- |
+| `edge_function`                               | `withSentry` and most `reportMessage` calls |
+| `http.method`, `sb.region`, `sb.execution_id` | `withSentry`                                |
+| `cron.job`, `cron.reason`                     | `cron-watchdog`, unhealthy jobs             |
+| `ops.source`, `ops.code`                      | `cron-watchdog`, `internal.ops_failures`    |
+| `shipment_id`, `refund_id`                    | The shipment cancellation reporter above    |
 
 A few calls also set local keys: `code` (`dispatch-push`, `account-closure-cleanup`), `step` and `capped` (`account-closure-cleanup`).
 
@@ -112,10 +112,11 @@ If the sync fails, the watchdog reports every unhealthy job directly, `http-fail
 
 The free Developer plan accepts 5,000 errors a month for the whole organization `selene-ze`, shared by every project: about 166 a day. It sells no extra volume. Once the quota is used up, Sentry drops every new error until the monthly reset, so a noisy reporter blinds every project for the rest of the month. The Sentry MCP shows the drops: `find_dropped_events` with dataset `errors` lists them as outcome `rate_limited`, reason `error_usage_exceeded`.
 
-The quota is kept by the code, not by the dashboard. Two rules above do it:
+The quota is kept by the code, not by the dashboard. These rules do it:
 
 - Only deployed projects report. A local stack never reports.
 - A lasting condition is reported once, and again once a day while it lasts.
+- A failure that repeats is reported once, and again once a day with a count. `cron-watchdog` folds `internal.ops_failures` rows of the same source, code and subject (the first of `shipment_id`, `dispute_id`, `order_id`, `seller_id`, `product_id`, `target_id` in their context) into one failure (`fn_ops_failures_sync`, #913). A failure is reported when it is first seen. While rows keep coming, it is reported again 24 hours after the last report, with the number of rows since then. A failure that sent no row for a day after its last report is forgotten, so a later row is reported at once. An hourly writer that fails for the same shipment sends 1 event a day, not 24.
 
 Grouping by identifiers keeps the issue list readable, but it saves no quota: every event counts, whatever issue it joins.
 
