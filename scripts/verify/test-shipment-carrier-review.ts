@@ -170,14 +170,12 @@ async function list(tx: Tx) {
 }
 
 // The operation with its carrier and review fields read from their records (#648), under
-// the names fn_get_shipment_carrier_cancellation returns; the operation's own copies of
-// the review columns are left out until the writers stop writing them.
+// the names fn_get_shipment_carrier_cancellation returns.
 async function operation(tx: Tx, shipmentId = ids.shipment) {
   const [row] = await asOwnerFor(
     tx,
     () =>
-      tx`SELECT to_jsonb(o) - ARRAY['review_reason', 'review_required_at',
-          'review_resolution', 'review_resolved_at', 'review_resolved_by', 'review_resolution_note']
+      tx`SELECT to_jsonb(o)
         || jsonb_build_object(
           'carrier_cancellation_outcome', c.outcome, 'carrier_cancellation_recorded_at', c.recorded_at,
           'carrier_balance_returned', c.balance_returned, 'carrier_balance_returned_at', c.balance_returned_at,
@@ -694,16 +692,6 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       await mark(tx, third, 'carrier_refused', ids.third);
       // The third is decided, so it leaves the list; the first becomes the newest pending.
       await resolve(tx, 'closed_no_refund', 'done', ids.admin, ids.third);
-      await asOwnerFor(
-        tx,
-        () =>
-          tx`UPDATE public.shipment_cancellation_operations SET review_required_at = '2026-10-20T00:00:00Z' WHERE shipment_id = ${ids.second}`,
-      );
-      await asOwnerFor(
-        tx,
-        () =>
-          tx`UPDATE public.shipment_cancellation_operations SET review_required_at = '2026-10-21T00:00:00Z' WHERE shipment_id = ${ids.shipment}`,
-      );
       // The list reads the review records (#648, P17); their guard refuses moving
       // required_at, so it is off for this backdating only.
       await asOwnerFor(tx, async () => {
@@ -777,21 +765,6 @@ const cases: Array<[string, (tx: Tx) => Promise<void>]> = [
       const result = await startRefund(tx, token);
       assert.equal(result.operation_key, `cancel_shipment_${ids.shipment}`);
       assert.ok((await operation(tx)).external_started_at);
-    },
-  ],
-  [
-    'a direct write that breaks the review invariants is rejected by a constraint',
-    async (tx) => {
-      await claim(tx);
-      await tx`RESET ROLE`;
-      await rejects(
-        tx,
-        (sp) => sp`UPDATE public.shipment_cancellation_operations
-          SET review_resolution = 'refund_approved', review_resolved_at = clock_timestamp(),
-              review_resolved_by = ${ids.admin}, review_resolution_note = 'x'
-          WHERE shipment_id = ${ids.shipment}`,
-        'shipment_cancellation_operations_review_resolution_after_requir', // Postgres truncates names to 63 bytes
-      );
     },
   ],
   [

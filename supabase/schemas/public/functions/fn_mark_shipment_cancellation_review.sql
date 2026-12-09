@@ -11,7 +11,7 @@ CREATE OR REPLACE FUNCTION public.fn_mark_shipment_cancellation_review (
 DECLARE
   v_shipment public.shipments%ROWTYPE;
   v_operation public.shipment_cancellation_operations%ROWTYPE;
-  v_now TIMESTAMPTZ;
+  v_review public.shipment_cancellation_reviews%ROWTYPE;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
   IF p_reason IS NULL OR p_reason NOT IN ('tracking_unknown', 'carrier_refused', 'carrier_ambiguous') THEN
@@ -31,29 +31,30 @@ BEGIN
     RAISE EXCEPTION 'INVALID_CARRIER_CANCELLATION_SOURCE';
   END IF;
 
-  IF v_operation.review_required_at IS NOT NULL THEN
+  -- The operation is marked once: any review row, open or resolved, answers the first
+  -- one again (the newest, by required_at then id).
+  SELECT * INTO v_review FROM public.shipment_cancellation_reviews
+    WHERE shipment_id = p_shipment_id
+    ORDER BY required_at DESC, id DESC
+    LIMIT 1;
+  IF FOUND THEN
     RETURN jsonb_build_object('marked', FALSE,
-      'review_reason', v_operation.review_reason,
-      'review_required_at', v_operation.review_required_at);
+      'review_reason', v_review.reason,
+      'review_required_at', v_review.required_at);
   END IF;
 
   IF v_operation.external_started_at IS NOT NULL THEN RAISE EXCEPTION 'CANCELLATION_EXTERNAL_ALREADY_STARTED'; END IF;
   IF v_operation.claim_expires_at <= clock_timestamp() THEN RAISE EXCEPTION 'CANCELLATION_CLAIM_EXPIRED'; END IF;
   IF v_shipment.status IS DISTINCT FROM 'preparing' THEN RAISE EXCEPTION 'SHIPMENT_NOT_CANCELABLE'; END IF;
 
-  -- The operation columns and the review row get the same reason and one time
-  -- (#648: both copies are kept until the old columns are dropped).
-  v_now := clock_timestamp();
-  UPDATE public.shipment_cancellation_operations
-    SET review_reason = p_reason, review_required_at = v_now
-    WHERE shipment_id = p_shipment_id
-    RETURNING * INTO v_operation;
+  -- The review is recorded only in its own table (#648).
   INSERT INTO public.shipment_cancellation_reviews (shipment_id, reason, required_at)
-    VALUES (p_shipment_id, p_reason, v_now);
+    VALUES (p_shipment_id, p_reason, clock_timestamp())
+    RETURNING * INTO v_review;
 
   RETURN jsonb_build_object('marked', TRUE,
-    'review_reason', v_operation.review_reason,
-    'review_required_at', v_operation.review_required_at);
+    'review_reason', v_review.reason,
+    'review_required_at', v_review.required_at);
 END;
 $function$;
 

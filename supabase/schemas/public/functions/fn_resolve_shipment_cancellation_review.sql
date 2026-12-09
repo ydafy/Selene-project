@@ -13,9 +13,8 @@ DECLARE
   v_note TEXT := btrim(p_note);
   v_shipment public.shipments%ROWTYPE;
   v_operation public.shipment_cancellation_operations%ROWTYPE;
-  v_review_id UUID;
+  v_review public.shipment_cancellation_reviews%ROWTYPE;
   v_loss BIGINT;
-  v_now TIMESTAMPTZ;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
   -- Defense in depth: the admin id is stored as the decision maker, so it must be an
@@ -39,17 +38,19 @@ BEGIN
   IF NOT FOUND THEN RAISE EXCEPTION 'SHIPMENT_NOT_FOUND'; END IF;
   SELECT * INTO v_operation FROM public.shipment_cancellation_operations
     WHERE shipment_id = p_shipment_id FOR UPDATE;
-  IF NOT FOUND OR v_operation.review_required_at IS NULL THEN
+  IF NOT FOUND THEN RAISE EXCEPTION 'CARRIER_REVIEW_NOT_PENDING'; END IF;
+  -- The open review row fn_mark_shipment_cancellation_review wrote. Without one, a
+  -- resolved row means the decision was already taken, and no row means no review.
+  SELECT * INTO v_review FROM public.shipment_cancellation_reviews
+    WHERE shipment_id = p_shipment_id AND resolution IS NULL FOR UPDATE;
+  IF NOT FOUND THEN
+    IF EXISTS (SELECT 1 FROM public.shipment_cancellation_reviews WHERE shipment_id = p_shipment_id) THEN
+      RAISE EXCEPTION 'CARRIER_REVIEW_ALREADY_RESOLVED';
+    END IF;
     RAISE EXCEPTION 'CARRIER_REVIEW_NOT_PENDING';
   END IF;
-  IF v_operation.review_resolution IS NOT NULL THEN RAISE EXCEPTION 'CARRIER_REVIEW_ALREADY_RESOLVED'; END IF;
   IF v_operation.external_started_at IS NOT NULL THEN RAISE EXCEPTION 'CANCELLATION_EXTERNAL_ALREADY_STARTED'; END IF;
   IF v_shipment.status IS DISTINCT FROM 'preparing' THEN RAISE EXCEPTION 'SHIPMENT_NOT_CANCELABLE'; END IF;
-  -- The review row that fn_mark_shipment_cancellation_review wrote with the marker.
-  -- A marker without it is not pending in the new table, so nothing is written.
-  SELECT id INTO v_review_id FROM public.shipment_cancellation_reviews
-    WHERE shipment_id = p_shipment_id AND resolution IS NULL FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'CARRIER_REVIEW_NOT_PENDING'; END IF;
 
   -- The carrier outcome comes from its own table, which its writer fills (#648).
   v_loss := CASE
@@ -60,30 +61,26 @@ BEGIN
     ELSE v_shipment.label_provider_cost_cents
   END;
 
-  -- The operation columns and the review row get the same decision and one time
-  -- (#648: both copies are kept until the old columns are dropped).
-  v_now := clock_timestamp();
+  -- The decision is recorded only on the review row (#648); the label loss stays on the
+  -- operation (S6).
   UPDATE public.shipment_cancellation_operations
-    SET review_resolution = p_resolution,
-        review_resolved_at = v_now,
-        review_resolved_by = p_admin_id,
-        review_resolution_note = v_note,
-        label_cost_loss_cents = v_loss
+    SET label_cost_loss_cents = v_loss
     WHERE shipment_id = p_shipment_id
     RETURNING * INTO v_operation;
   UPDATE public.shipment_cancellation_reviews
     SET resolution = p_resolution,
-        resolved_at = v_now,
+        resolved_at = clock_timestamp(),
         resolved_by = p_admin_id,
         resolution_note = v_note
-    WHERE id = v_review_id;
+    WHERE id = v_review.id
+    RETURNING * INTO v_review;
   PERFORM internal.fn_assert_shipment_carrier_balance(p_shipment_id);
 
   RETURN jsonb_build_object(
-    'review_resolution', v_operation.review_resolution,
-    'review_resolved_at', v_operation.review_resolved_at,
-    'review_resolved_by', v_operation.review_resolved_by,
-    'review_resolution_note', v_operation.review_resolution_note,
+    'review_resolution', v_review.resolution,
+    'review_resolved_at', v_review.resolved_at,
+    'review_resolved_by', v_review.resolved_by,
+    'review_resolution_note', v_review.resolution_note,
     'label_cost_loss_cents', v_operation.label_cost_loss_cents);
 END;
 $function$;
