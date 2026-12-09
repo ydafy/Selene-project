@@ -51,7 +51,8 @@ BEGIN
     END IF;
     -- The cast runs in its own block, so a string that is not a timestamp
     -- raises 22023 like the other checks, not a datetime error.
-    v_ok := jsonb_typeof(v_element -> 'reported_at') IN ('null', 'string');
+    -- COALESCE: a missing key gives a NULL type, which IN would let through.
+    v_ok := COALESCE(jsonb_typeof(v_element -> 'reported_at') IN ('null', 'string'), false);
     IF v_ok AND jsonb_typeof(v_element -> 'reported_at') = 'string' THEN
       BEGIN
         PERFORM (v_element ->> 'reported_at')::timestamp with time zone;

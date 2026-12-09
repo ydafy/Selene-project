@@ -16,7 +16,7 @@
 -- Both tables are emptied inside the transaction, which is rolled back.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(48);
+select plan(49);
 
 delete from internal.ops_failures;
 delete from internal.ops_failure_watch;
@@ -212,6 +212,9 @@ select throws_ok(
 select throws_ok(
   $$select public.fn_ops_failures_mark_reported('[{"source": "fn_bulk", "code": "P0001", "subject": "", "failure_count": 1, "reported_at": "soon"}]')$$,
   '22023', null, 'a reported_at that is not a timestamp');
+select throws_ok(
+  $$select public.fn_ops_failures_mark_reported('[{"source": "fn_bulk", "code": "P0001", "subject": "shipment_id:1", "failure_count": 1}]')$$,
+  '22023', null, 'a missing reported_at');
 
 select throws_ok(
   $$select public.fn_ops_failures_mark_reported('[{"source": "fn_bulk", "code": "P0001", "subject": "shipment_id:2", "failure_count": 1, "reported_at": null},
