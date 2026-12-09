@@ -6,7 +6,7 @@
 -- admins, and anon.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(16);
+select plan(18);
 
 \ir ../fixtures/money.psql
 
@@ -47,6 +47,21 @@ create function pg_temp.readable_ids() returns setof uuid language sql as $$
     where id in (pg_temp.mu(9701), pg_temp.mu(9702))
   ) d
 $$;
+
+-- Catalog ------------------------------------------------------------------------
+-- The column list above is hard-coded; this reads the live columns, so a column
+-- added later without its grant (or admin_notes regaining one) fails here.
+select ok(
+  exists(select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'disputes'
+      and column_name = 'admin_notes'),
+  'the catalog lists disputes.admin_notes, so the next check is not vacuous');
+select is_empty(
+  $$select column_name::text from information_schema.columns
+    where table_schema = 'public' and table_name = 'disputes'
+      and has_column_privilege('authenticated', 'public.disputes', column_name, 'SELECT')
+        is distinct from (column_name <> 'admin_notes')$$,
+  'authenticated can SELECT every disputes column in the catalog except admin_notes');
 
 -- The notes the RPC returns, '<null>' for none, or the error's SQLSTATE.
 create function pg_temp.notes_of(p_n integer) returns text language plpgsql as $$
