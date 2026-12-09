@@ -106,6 +106,22 @@ if (process.env.PAYOUT_PAGING_PAGE_CHILD !== '1') {
     else Reflect.deleteProperty(globalThis, 'location');
   });
   // Contacts are read by their own query; these pages are checked without one.
+  // The payout pause panel (#777) has its own tests; here it shows payouts running.
+  mock.module('../hooks/use-payouts-pause', () => ({
+    usePayoutsPause: () => ({
+      state: {
+        paused: false,
+        reason: null,
+        pausedAt: null,
+        pausedByUsername: null,
+      },
+      isLoading: false,
+      isError: false,
+      isSaving: false,
+      pause: async () => undefined,
+      resume: async () => undefined,
+    }),
+  }));
   mock.module('@/shared/hooks/use-user-contacts', () => ({
     useUserContacts: () => () => ({ status: 'missing' }),
   }));
