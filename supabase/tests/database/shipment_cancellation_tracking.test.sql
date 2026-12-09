@@ -3,7 +3,7 @@
 -- scan, fn_mark_shipment_delivered and fn_confirm_shipment_delivery leave the
 -- shipment status alone (G_ProgressOp, G_ConfirmOp in
 -- docs/formal/shipment-transfer-cancellation/README.md), the first scan that
--- would have moved it is recorded on the operation, and the cancellation can
+-- would have moved it is recorded in shipment_late_carrier_activities, and the cancellation can
 -- still finish. A live claim without a start is not a guard.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
@@ -45,10 +45,11 @@ create function pg_temp.status(p_ship integer) returns text language sql as $$
   select status::text from public.shipments where id = pg_temp.mu(p_ship)
 $$;
 
--- late_carrier_activity_at is set|its event type.
+-- The shipment has a late activity record|its event type (#648).
 create function pg_temp.late(p_ship integer) returns text language sql as $$
-  select (late_carrier_activity_at is not null)::text || '|' || coalesce(late_carrier_activity_event_type::text, '-')
-  from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(p_ship)
+  select (a.shipment_id is not null)::text || '|' || coalesce(a.event_type::text, '-')
+  from public.shipments s left join public.shipment_late_carrier_activities a on a.shipment_id = s.id
+  where s.id = pg_temp.mu(p_ship)
 $$;
 
 create function pg_temp.delivered(p_ship integer) returns text language sql as $$
@@ -109,14 +110,14 @@ select is(pg_temp.scan(6101, 'in_transit', 'shipped', 'S1') - 'event_id', '{"ins
 select is(pg_temp.status(6101), 'preparing', 'record: the preparing shipment does not move to shipped');
 select is((select count(*) from public.shipment_tracking_events where shipment_id = pg_temp.mu(6101)), 1::bigint,
   'record: the tracking event is still stored');
-select is(pg_temp.late(6101), 'true|in_transit', 'record: the first scan that would have moved the shipment is recorded on the operation');
+select is(pg_temp.late(6101), 'true|in_transit', 'record: the first scan that would have moved the shipment is recorded');
 create table pg_temp.before as
-select late_carrier_activity_at from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(6101);
+select first_activity_at from public.shipment_late_carrier_activities where shipment_id = pg_temp.mu(6101);
 select pg_temp.scan(6101, 'delivered', 'delivered', 'S2');
 select is(pg_temp.status(6101) || '|' || pg_temp.late(6101), 'preparing|true|in_transit',
   'record: a later delivered scan moves nothing and keeps the first recorded type');
-select is((select late_carrier_activity_at from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(6101)),
-  (select late_carrier_activity_at from pg_temp.before), 'record: the first recorded time stays');
+select is((select first_activity_at from public.shipment_late_carrier_activities where shipment_id = pg_temp.mu(6101)),
+  (select first_activity_at from pg_temp.before), 'record: the first recorded time stays');
 select is(pg_temp.scan(6102, 'delivered', 'delivered', 'S3') ->> 'shipment_status', 'shipped',
   'record: a delivered scan does not move a shipped shipment whose refund started');
 select is(pg_temp.status(6102) || '|' || pg_temp.late(6102), 'shipped|true|delivered',
@@ -160,13 +161,10 @@ select throws_ok(
     late_carrier_activity_event_type = 'in_transit' where shipment_id = %L$$, pg_temp.mu(6104)),
   '23514', null, 'check: late carrier activity needs a started operation');
 update public.shipments set tracking_number = 'TRK6102', carrier = 'dhl' where id = pg_temp.mu(6102);
-update public.shipment_cancellation_operations o set late_carrier_activity_at = now() - v.ago
-from (values (6101, interval '1 hour'), (6102, interval '2 hours')) v(n, ago) where o.shipment_id = pg_temp.mu(v.n);
--- The same times on the records the scans wrote (#648 P19), which their trigger keeps unchanged otherwise.
+-- Fixed activity times on the records the scans wrote (#648), which their trigger keeps unchanged otherwise.
 alter table public.shipment_late_carrier_activities disable trigger trg_shipment_late_carrier_activities_ack_once;
-update public.shipment_late_carrier_activities a set first_activity_at = o.late_carrier_activity_at
-from public.shipment_cancellation_operations o
-where o.shipment_id = a.shipment_id and a.shipment_id in (pg_temp.mu(6101), pg_temp.mu(6102));
+update public.shipment_late_carrier_activities a set first_activity_at = now() - v.ago
+from (values (6101, interval '1 hour'), (6102, interval '2 hours')) v(n, ago) where a.shipment_id = pg_temp.mu(v.n);
 alter table public.shipment_late_carrier_activities enable trigger trg_shipment_late_carrier_activities_ack_once;
 select is(
   (select array_agg(l.shipment_id) from public.fn_list_shipment_late_carrier_activity() l where l.seller_id = pg_temp.mu(6001)),

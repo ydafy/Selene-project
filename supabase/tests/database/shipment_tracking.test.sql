@@ -213,17 +213,15 @@ begin
 exception when others then
   return jsonb_build_object('error', sqlerrm);
 end $$;
--- The three acknowledgement columns of p_ship.
+-- The three acknowledgement columns of p_ship's late activity record (#648), or '-|-|-'.
 create function pg_temp.ack_cols(p_ship integer) returns text language sql as $$
-  select coalesce(late_carrier_activity_acknowledged_at::text, '-') || '|' || coalesce(late_carrier_activity_acknowledged_by::text, '-')
-    || '|' || coalesce(late_carrier_activity_acknowledged_note, '-')
-  from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(p_ship)
+  select coalesce((select coalesce(acknowledged_at::text, '-') || '|' || coalesce(acknowledged_by::text, '-')
+    || '|' || coalesce(acknowledged_note, '-')
+  from public.shipment_late_carrier_activities where shipment_id = pg_temp.mu(p_ship)), '-|-|-')
 $$;
--- The operation without the acknowledgement columns, its shipment and its order.
+-- The whole operation, its shipment and its order.
 create function pg_temp.ack_rest(p_ship integer) returns text language sql as $$
-  select (to_jsonb(o) - 'late_carrier_activity_acknowledged_at' - 'late_carrier_activity_acknowledged_by'
-           - 'late_carrier_activity_acknowledged_note')::text
-    || to_jsonb(s)::text || to_jsonb(r)::text
+  select to_jsonb(o)::text || to_jsonb(s)::text || to_jsonb(r)::text
   from public.shipment_cancellation_operations o
   join public.shipments s on s.id = o.shipment_id
   join public.orders r on r.id = s.order_id
