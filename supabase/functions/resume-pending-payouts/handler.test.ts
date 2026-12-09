@@ -231,6 +231,7 @@ async function invoke(options: InvokeOptions = {}) {
 const emptySummary = {
   success: true,
   paused: false,
+  awaitingBalanceClaimed: 0,
   claimed: 0,
   resumed: 0,
   deferred: 0,
@@ -407,6 +408,7 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
     expect(result.status).toBe(200);
     expect(result.body).toEqual({
       ...emptySummary,
+      awaitingBalanceClaimed: 1,
       claimed: 1,
       resumed: 1,
       results: [{ runId: 'run-1', status: 'resumed', stripePayoutId: 'po_1' }],
@@ -469,6 +471,7 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
     expect(result.status).toBe(200);
     expect(result.body).toEqual({
       ...emptySummary,
+      awaitingBalanceClaimed: 1,
       claimed: 1,
       deferred: 1,
       results: [
@@ -522,6 +525,7 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
 
     expect(result.body).toEqual({
       ...emptySummary,
+      awaitingBalanceClaimed: 1,
       claimed: 1,
       actionRequired: 1,
       results: [

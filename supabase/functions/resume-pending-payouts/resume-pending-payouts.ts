@@ -255,6 +255,8 @@ export interface ResumeRunResult {
 export interface ResumeBatchSummary {
   /** True when the payout pause stopped this tick from claiming runs (#777). */
   paused: boolean;
+  /** Awaiting-balance runs claimed this tick, before any pause stopped it. */
+  awaitingBalanceClaimed: number;
   claimed: number;
   resumed: number;
   deferred: number;
@@ -1011,6 +1013,8 @@ export async function resumePendingPayoutRuns(
     }
   }
 
+  const awaitingBalanceClaimed = results.length;
+
   // 2. Bounded reconciliation of stale payout-create fences: never a create,
   // always a server-side listing reconciliation. It runs while paused too, so a
   // payout Stripe may already have created is recorded.
@@ -1056,15 +1060,17 @@ export async function resumePendingPayoutRuns(
     }
   }
 
-  return summarizeResumeResults(results, paused);
+  return summarizeResumeResults(results, paused, awaitingBalanceClaimed);
 }
 
 export function summarizeResumeResults(
   results: readonly ResumeRunResult[],
   paused: boolean,
+  awaitingBalanceClaimed: number,
 ): ResumeBatchSummary {
   const summary: ResumeBatchSummary = {
     paused,
+    awaitingBalanceClaimed,
     claimed: results.length,
     resumed: 0,
     deferred: 0,

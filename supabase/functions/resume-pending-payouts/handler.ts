@@ -420,7 +420,7 @@ const serveRequest = async (
         'WARN',
         'Payouts are paused: no further awaiting-balance run was claimed',
         {
-          claimedBeforePause: summary.claimed,
+          claimedBeforePause: summary.awaitingBalanceClaimed,
         },
       );
     }

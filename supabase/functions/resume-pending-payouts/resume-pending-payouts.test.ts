@@ -974,6 +974,7 @@ describe('emergency payout pause (#777, S6)', () => {
     const summary = await resumePendingPayoutRuns(deps);
 
     expect(summary.paused).toBe(true);
+    expect(summary.awaitingBalanceClaimed).toBe(0);
     expect(deps.calls.createClaims).toEqual([]);
     expect(deps.calls.reconcileClaims.length).toBeGreaterThan(0);
     expect(deps.calls.stripePayoutLists).toHaveLength(1);
@@ -1001,6 +1002,7 @@ describe('emergency payout pause (#777, S6)', () => {
     expect(deps.calls.createClaims).toHaveLength(1);
     expect(deps.calls.stripePayoutCreates).toHaveLength(1);
     expect(summary.resumed).toBe(1);
+    expect(summary.awaitingBalanceClaimed).toBe(1);
   });
 
   test('reports paused: false and claims as usual when payouts run', async () => {
