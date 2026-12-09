@@ -8,6 +8,8 @@
 -- test names users, listings, orders, shipments and runs by small integers.
 -- Call the helpers as the table owner (before `set local role`).
 
+\ir settings.psql
+
 create function pg_temp.mu(n integer) returns uuid language sql as $$
   select ('f0000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid
 $$;

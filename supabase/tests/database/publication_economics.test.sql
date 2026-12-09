@@ -4,6 +4,7 @@
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
 select plan(31);
+\ir ../fixtures/settings.psql
 
 -- products.category references category_configurations; this file does not
 -- depend on the seed's rows.
