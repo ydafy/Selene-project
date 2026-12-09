@@ -6,7 +6,7 @@
 
 ## Overview
 
-Shipments are the central entity for multi-seller orders. Each order can have N shipments (one per seller). Every shipment has its own tracking, label, carrier, and dispute lifecycle. The order status is **derived** from its shipments via `fn_shipments_status_trigger`.
+Shipments are the central entity for multi-seller orders. Each order can have N shipments, one per purchased product (checkout rejects anything else with `ONE_PRODUCT_PER_SHIPMENT_REQUIRED`). Every shipment has its own tracking, label, carrier, and dispute lifecycle. The order status is **derived** from its shipments via `fn_shipments_status_trigger`.
 
 ## Requirements
 
@@ -461,21 +461,11 @@ DB mutation: calls `fn_cancel_shipment(p_shipment_id, p_cancelled_by_role : 'buy
 
 ## Stripe Integration
 
-### create-payment-intent
-
-After `fn_reserve_products`:
-
-1. Query `products` for each `product_id` → get `seller_id` and `shipping_cost_cents`
-2. Group reserved items by `seller_id`
-3. Sum shipping costs per seller (buyer-pays only)
-4. Add to PaymentIntent metadata:
-   - `seller_ids: JSON.stringify([...sellerIds])`
-   - `seller_shipping: JSON.stringify({ [sellerId]: shippingCost })`
-5. Total amount unchanged (buyer pays all shipping)
+Checkout runs in `create-connect-payment`: it reserves the products, builds one shipment per product, and puts the allocation in the PaymentIntent metadata (`docs/specs/money-core.md`; the seller pays shipping, ADR 0003).
 
 ### stripe-webhooks
 
-On `payment_intent.succeeded`, the single-modal flow creates the order, one shipment per seller and the order items through `fn_create_shipments_from_single_payment`. The old `app_name` branch and `fn_create_order_from_payment` were removed (expo-push-notifications T6a): every shipment is a Connect shipment.
+On `payment_intent.succeeded`, the single-modal flow creates the order, one shipment per product and the order items through `fn_create_shipments_from_single_payment`. The old `app_name` branch and `fn_create_order_from_payment` were removed (expo-push-notifications T6a): every shipment is a Connect shipment.
 
 When a paid PaymentIntent cannot become an order, `compensateRecoveryShell` refunds the full charge. `stripe-webhooks` and `checkout-recovery-worker` both run it. It sets `reverse_transfer` only when the charge has a destination transfer (`charge.transfer`), so Stripe takes the transferred amount back from the connected account.
 
