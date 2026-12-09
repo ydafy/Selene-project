@@ -25,6 +25,8 @@ A cron-invoked function runs with `verify_jwt = false` in `supabase/config.toml`
 - `bun run typecheck` does not cover Edge Functions: check one with `deno check supabase/functions/<name>/index.ts`. CI runs `deno check --frozen */index.ts` from `supabase/functions`, so every function must pass and `deno.lock` must be current (run `deno check` without `--frozen` to update it, and commit the lock).
 - Deno resolves `npm:` imports from the root `node_modules`, so every `npm:<name>@<version>` an Edge Function uses must equal an exact root `devDependencies` pin; `scripts/guards/edge-function-npm-pins.test.ts` enforces it.
 - An untyped `createClient` infers selected rows as `{}`; pass the generated `Database` type or declare a local row type.
+- `bun test` cannot run `Deno.serve` or `Deno.env`, and it resolves no `npm:` or `https:` specifier except `npm:zod`, which the `bunfig.toml` preload maps. Put a function's logic in `<name>/handler.ts`, which exports a factory taking its dependencies (env reads, clients, reporters), as `cancel-order/handler.ts` does, and test it with fakes in `<name>/handler.test.ts`. `<name>/index.ts` only reads `Deno.env`, builds the clients, and calls `Deno.serve`. The handler imports `_shared/supabase-js.ts` and `_shared/stripe/sdk.ts` with `import type` only.
+- Stripe limits each metadata value to 500 characters. A longer value is split across numbered keys plus a count key: the checkout allocation travels as `allocation_json_0`, `allocation_json_1`, and so on, with `allocation_chunk_count` (`create-connect-payment/single-payment-builder.ts`).
 
 ## Sentry
 
