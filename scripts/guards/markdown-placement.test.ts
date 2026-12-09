@@ -13,12 +13,14 @@ describe('Markdown placement (probes)', () => {
         'supabase/queries/payments/probe_deployment.md',
         'apps/admin-web/docs/probe.md',
         'supabase/functions/probe/DEPLOYED_HARNESS.md',
+        '.pi/notes.md',
         'NOTES.md',
       ]),
     ).toEqual([
       'supabase/queries/payments/probe_deployment.md',
       'apps/admin-web/docs/probe.md',
       'supabase/functions/probe/DEPLOYED_HARNESS.md',
+      '.pi/notes.md',
       'NOTES.md',
     ]);
   });
@@ -31,6 +33,7 @@ describe('Markdown placement (probes)', () => {
         'design/probe/brief.md',
         '.agents/skills/probe/SKILL.md',
         '.github/pull_request_template.md',
+        '.pi/agents/probe.md',
         'supabase/functions/AGENTS.md',
         'supabase/migrations/archive/README.md',
         'DESIGN.md',
