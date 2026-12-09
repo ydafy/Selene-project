@@ -3,16 +3,15 @@
 -- overdue claim's re-own guard read public.shipment_carrier_cancellations and
 -- public.shipment_cancellation_reviews, not the carrier_* and review_* columns of
 -- shipment_cancellation_operations (docs/specs/money-core.md, "Refund and cancellation
--- records" and "Code path changes"). The carrier answer exists only as a record (P24); each
--- review fixture makes the two copies disagree, so only a function that reads the records
--- gets every answer right.
+-- records" and "Code path changes"). The carrier answer and the review exist only as records
+-- (P24, P25).
 -- The rule for an operation's reviews, whatever their number: a preparing-timeout refund
 -- starts only when every review is refund_approved, and the carrier accepted or a review
 -- approved the refund. The overdue claim never re-owns an operation that has a carrier
 -- outcome or any review, whatever its resolution.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(15);
+select plan(12);
 \ir ../fixtures/money.psql
 
 -- Users: 77000 seller whose Stripe account was rejected, 77098 buyer, 77099 admin. Case n
@@ -45,18 +44,7 @@ begin
     pg_temp.mu(77300 + p_case),
     case when p_case < 10 then now() + interval '15 minutes' else now() - interval '1 day' end);
 end $$;
--- The old copy: the operation's review_* columns.
-create function pg_temp.old_review(p_case integer, p_resolution text) returns void language sql as $$
-  update public.shipment_cancellation_operations set
-    review_reason = 'carrier_refused',
-    review_required_at = now() - interval '1 hour',
-    review_resolution = p_resolution,
-    review_resolved_at = case when p_resolution is not null then now() end,
-    review_resolved_by = case when p_resolution is not null then pg_temp.mu(77099) end,
-    review_resolution_note = case when p_resolution is not null then 'old copy' end
-  where shipment_id = pg_temp.mu(77200 + p_case)
-$$;
--- The new copy: the carrier cancellation row and review rows of the operation.
+-- The carrier cancellation row and review rows of the operation.
 create function pg_temp.new_carrier(p_case integer, p_outcome text) returns void language sql as $$
   insert into public.shipment_carrier_cancellations (shipment_id, outcome, balance_returned)
   values (pg_temp.mu(77200 + p_case), p_outcome, case when p_outcome = 'accepted' then false end)
@@ -67,7 +55,7 @@ create function pg_temp.new_review(p_case integer, p_resolution text) returns vo
   values (pg_temp.mu(77200 + p_case), 'carrier_refused', now() - interval '1 hour', p_resolution,
     case when p_resolution is not null then now() end,
     case when p_resolution is not null then pg_temp.mu(77099) end,
-    case when p_resolution is not null then 'new copy' end)
+    case when p_resolution is not null then 'checked' end)
 $$;
 -- The refund request the Edge Function freezes for a preparing-timeout operation.
 create function pg_temp.request(p_case integer) returns jsonb language sql as $$
@@ -104,48 +92,37 @@ begin
   return v;
 end $$;
 
-select pg_temp.sale(n) from generate_series(1, 9) n;
-select pg_temp.sale(n) from generate_series(11, 15) n;
+select pg_temp.sale(n) from unnest(array[2, 4, 6, 7, 8, 9]) n;
+select pg_temp.sale(n) from unnest(array[12, 14, 15]) n;
 
 -- 2: the record says the carrier accepted.
 select pg_temp.new_carrier(2, 'accepted');
--- 3: only the old copy holds an approved review.
-select pg_temp.old_review(3, 'refund_approved');
--- 4: only the record holds an approved review.
+-- 4: an approved review.
 select pg_temp.new_review(4, 'refund_approved');
--- 5: the carrier accepted; only the old copy holds a pending review.
-select pg_temp.new_carrier(5, 'accepted');
-select pg_temp.old_review(5, null);
--- 6: the carrier accepted; only the record holds a pending review.
+-- 6: the carrier accepted; a pending review.
 select pg_temp.new_carrier(6, 'accepted');
 select pg_temp.new_review(6, null);
--- 7: the carrier accepted; only the record holds a closed review.
+-- 7: the carrier accepted; a closed review.
 select pg_temp.new_carrier(7, 'accepted');
 select pg_temp.new_review(7, 'closed_no_refund');
--- 8: the old copy approved; the records hold a closed review and an approved one.
-select pg_temp.old_review(8, 'refund_approved');
+-- 8: a closed review and an approved one.
 select pg_temp.new_review(8, 'closed_no_refund');
 select pg_temp.new_review(8, 'refund_approved');
--- 9: the records hold two approved reviews; the old copy holds none.
+-- 9: two approved reviews.
 select pg_temp.new_review(9, 'refund_approved');
 select pg_temp.new_review(9, 'refund_approved');
 
 -- 12: the record holds a carrier outcome.
 select pg_temp.new_carrier(12, 'refused');
--- 13: only the old copy holds a review.
-select pg_temp.old_review(13, null);
--- 14: only the record holds a review, closed.
+-- 14: a closed review.
 select pg_temp.new_review(14, 'closed_no_refund');
--- 15: neither copy holds a carrier outcome or a review.
+-- 15: neither a carrier outcome nor a review.
 
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 
 -- The refund start of a preparing-timeout operation. ----------------------------------
 select is(pg_temp.start(2), 'ok', 'an accepted carrier cancellation record starts the refund');
-select is(pg_temp.start(3), 'CARRIER_CANCELLATION_NOT_CONFIRMED',
-  'an approval only in the old columns does not start the refund');
 select is(pg_temp.start(4), 'ok', 'an approved review record starts the refund without a carrier outcome');
-select is(pg_temp.start(5), 'ok', 'a pending review only in the old columns does not hold an accepted cancellation');
 select is(pg_temp.start(6), 'CARRIER_CANCELLATION_NOT_CONFIRMED',
   'a pending review record holds the refund even when the carrier accepted');
 select is(pg_temp.start(7), 'CARRIER_CANCELLATION_NOT_CONFIRMED',
@@ -153,25 +130,23 @@ select is(pg_temp.start(7), 'CARRIER_CANCELLATION_NOT_CONFIRMED',
 select is(pg_temp.start(8), 'CARRIER_CANCELLATION_NOT_CONFIRMED',
   'a closed review holds the refund even beside an approved one');
 select is(pg_temp.start(9), 'ok', 'several reviews, all approved, start the refund');
-select is(pg_temp.ops(array[2, 3, 4, 5, 6, 7, 8, 9],
+select is(pg_temp.ops(array[2, 4, 6, 7, 8, 9],
     '(o.external_started_at is not null)::text || ''/'' || (o.refund_request is not null)::text'),
-  '02:true/true 03:false/false 04:true/true 05:true/true 06:false/false '
-    || '07:false/false 08:false/false 09:true/true',
+  '02:true/true 04:true/true 06:false/false 07:false/false 08:false/false 09:true/true',
   'every refused start leaves its operation unstarted, every accepted one starts it');
 
 -- The overdue payout claim of a completed shipment. -----------------------------------
 select is(pg_temp.claim(12), 'SHIPMENT_CANCELLATION_OPERATION_ACTIVE',
   'a carrier cancellation record keeps the operation in its flow');
-select is(pg_temp.claim(13), 'claimed', 'a review only in the old columns does not stop the claim');
 select is(pg_temp.claim(14), 'SHIPMENT_CANCELLATION_OPERATION_ACTIVE',
   'a review record, even closed, keeps the operation in its flow');
 select is(pg_temp.claim(15), 'claimed', 'an expired claim with neither record is re-owned');
-select is(pg_temp.ops(array[12, 13, 14, 15], 'o.source'),
-  '12:preparing_timeout 13:admin_overdue_payout 14:preparing_timeout 15:admin_overdue_payout',
-  'only the claimed operations change owner');
+select is(pg_temp.ops(array[12, 14, 15], 'o.source'),
+  '12:preparing_timeout 14:preparing_timeout 15:admin_overdue_payout',
+  'only the claimed operation changes owner');
 select is((select count(*) from public.admin_audit_logs
     where action_type = 'OVERDUE_PAYOUT_REFUND_CLAIMED'
-      and target_id in (select pg_temp.mu(77200 + n) from unnest(array[12, 13, 14, 15]) n)), 2::bigint, 'only the claimed operations are audited');
+      and target_id in (select pg_temp.mu(77200 + n) from unnest(array[12, 14, 15]) n)), 1::bigint, 'only the claimed operation is audited');
 
 select * from finish();
 rollback;

@@ -2,17 +2,17 @@
 -- fn_lease_overdue_refund_replay read the refund and cancellation records (#648, P18):
 -- public.refunds, public.shipment_refund_escalations, public.shipment_refund_resolutions and
 -- public.shipment_cancellation_reviews, not the review_* columns of shipment_cancellation_operations
--- (docs/specs/money-core.md, "Refund and cancellation records" and "Code path changes"). The
--- fixtures with an old copy make it disagree with the records, so only a function that reads the
--- records gets every answer right. P22d dropped the refund_* columns, and with them case 33 (a
--- refund only there); P23 dropped the escalation and resolution columns, and with them cases 3, 5,
--- 22, 31 and 35 (an escalation or resolution only there).
+-- (docs/specs/money-core.md, "Refund and cancellation records" and "Code path changes"). P22d
+-- dropped the refund_* columns, and with them case 33 (a refund only there); P23 dropped the
+-- escalation and resolution columns, and with them cases 3, 5, 22, 31 and 35 (an escalation or
+-- resolution only there); P25 dropped the review columns, and with them case 7 (a review only
+-- there).
 -- The rule for an operation's refunds, whatever their number: the summary and the recovery read
 -- report the newest refund (the one recorded last, recorded_seq; refund_newest_order.test.sql); the replay lease is busy once the operation
 -- has any refund or a resolution. Dispute refunds of the same shipment are not the operation's.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(19);
+select plan(18);
 \ir ../fixtures/money.psql
 
 -- Users: 81000 seller, 81098 buyer, 81099 admin. Case n has order 81100 + n and shipment
@@ -37,16 +37,6 @@ begin
     'records test', gen_random_uuid(), now() - interval '1 day', pg_temp.t(-10),
     jsonb_build_object('payment_intent', 'pi_test_' || (81100 + p_case), 'amount', 11000), 300);
 end $$;
-
--- The old copy: the operation's review_* columns.
-create function pg_temp.old_review(p_case integer, p_resolution text) returns void language sql as $$
-  update public.shipment_cancellation_operations
-  set review_reason = 'tracking_unknown', review_required_at = pg_temp.t(-8), review_resolution = p_resolution,
-    review_resolved_at = case when p_resolution is not null then pg_temp.t(-7) end,
-    review_resolved_by = case when p_resolution is not null then pg_temp.mu(81099) end,
-    review_resolution_note = case when p_resolution is not null then 'old copy' end
-  where shipment_id = pg_temp.mu(81200 + p_case)
-$$;
 
 -- The records. A refund's purpose follows its operation's source; p_created_hours sets its creation time.
 create function pg_temp.new_refund(p_case integer, p_id text, p_status text, p_hours integer,
@@ -75,7 +65,7 @@ create function pg_temp.new_review(p_case integer, p_resolution text) returns vo
   values (pg_temp.mu(81200 + p_case), 'tracking_unknown', pg_temp.t(-8), p_resolution,
     case when p_resolution is not null then pg_temp.t(-7) end,
     case when p_resolution is not null then pg_temp.mu(81099) end,
-    case when p_resolution is not null then 'new copy' end)
+    case when p_resolution is not null then 'checked' end)
 $$;
 
 -- The summary row the buyer gets, as state|updated_at.
@@ -113,13 +103,10 @@ select pg_temp.new_refund(4, 're_new_4', 'failed', -3);
 select pg_temp.new_resolution(4);
 -- 6: escalated.
 select pg_temp.new_escalation(6, -4);
--- 7: a review open only in the columns; 8: only in the records.
-select pg_temp.old_review(7, null);
+-- 8: an open review.
 select pg_temp.new_review(8, null);
--- 9: the columns say closed_no_refund, the record says refund_approved; 10: the reverse.
-select pg_temp.old_review(9, 'closed_no_refund');
+-- 9: a review approved for refund; 10: a review closed without refund.
 select pg_temp.new_review(9, 'refund_approved');
-select pg_temp.old_review(10, 'refund_approved');
 select pg_temp.new_review(10, 'closed_no_refund');
 -- 11: a failed refund, then a succeeded one recorded later; 12: a failed refund, then a pending one recorded
 -- later with an older created_at.
@@ -133,7 +120,6 @@ select is(pg_temp.summ(1), 'processing|' || pg_temp.t(-3),
 select is(pg_temp.summ(2), 'delayed|' || pg_temp.t(-3), 'summary: a failed refund record is delayed');
 select is(pg_temp.summ(4), 'refunded|' || pg_temp.t(-3), 'summary: a resolution record makes the failed refund refunded');
 select is(pg_temp.summ(6), 'delayed|-', 'summary: an escalation record is delayed');
-select is(pg_temp.summ(7), 'processing|-', 'summary: a review open only in the columns is not delayed');
 select is(pg_temp.summ(8), 'delayed|-', 'summary: an open review record is delayed');
 select is(pg_temp.summ(9), 'processing|-', 'summary: a review record approved for refund is not delayed');
 select is(pg_temp.summ(10), 'delayed|-', 'summary: a review record closed without refund is delayed');

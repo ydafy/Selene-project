@@ -2405,12 +2405,6 @@ export type Database = {
           order_id: string;
           reason: string;
           refund_request: Json | null;
-          review_reason: string | null;
-          review_required_at: string | null;
-          review_resolution: string | null;
-          review_resolution_note: string | null;
-          review_resolved_at: string | null;
-          review_resolved_by: string | null;
           shipment_id: string;
           source: string;
         };
@@ -2433,12 +2427,6 @@ export type Database = {
           order_id: string;
           reason: string;
           refund_request?: Json | null;
-          review_reason?: string | null;
-          review_required_at?: string | null;
-          review_resolution?: string | null;
-          review_resolution_note?: string | null;
-          review_resolved_at?: string | null;
-          review_resolved_by?: string | null;
           shipment_id: string;
           source: string;
         };
@@ -2460,12 +2448,6 @@ export type Database = {
           order_id?: string;
           reason?: string;
           refund_request?: Json | null;
-          review_reason?: string | null;
-          review_required_at?: string | null;
-          review_resolution?: string | null;
-          review_resolution_note?: string | null;
-          review_resolved_at?: string | null;
-          review_resolved_by?: string | null;
           shipment_id?: string;
           source?: string;
         };

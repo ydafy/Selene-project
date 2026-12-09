@@ -12,12 +12,6 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
   "refund_request"                   jsonb,
   "cancellation_loss_cents"          bigint,
   "label_cost_loss_cents"            bigint,
-  "review_reason"                    text,
-  "review_required_at"               timestamp with time zone,
-  "review_resolution"                text,
-  "review_resolved_at"               timestamp with time zone,
-  "review_resolved_by"               uuid,
-  "review_resolution_note"           text,
   "late_carrier_activity_at"         timestamp with time zone,
   CONSTRAINT "shipment_cancellation_operations_cancellation_loss_cents_check" CHECK ((cancellation_loss_cents >= 0)),
   CONSTRAINT "shipment_cancellation_operations_check" CHECK ((((source = ANY (ARRAY['buyer'::text, 'seller'::text, 'admin_overdue_payout'::text])) AND (actor_id IS
@@ -27,19 +21,6 @@ CREATE TABLE "public"."shipment_cancellation_operations" (
   CONSTRAINT "shipment_cancellation_operations_order_id_fkey" FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE RESTRICT,
   CONSTRAINT "shipment_cancellation_operations_pkey" PRIMARY KEY (shipment_id),
   CONSTRAINT "shipment_cancellation_operations_reason_check" CHECK ((length(btrim(reason)) > 0)),
-  CONSTRAINT "shipment_cancellation_operations_review_note_format"
-    CHECK
-    (((review_resolution_note IS NULL) OR ((review_resolution_note = btrim(review_resolution_note)) AND ((char_length(review_resolution_note) >= 1) AND
-    (char_length(review_resolution_note) <= 500))))),
-  CONSTRAINT "shipment_cancellation_operations_review_reason_check"
-    CHECK ((review_reason = ANY (ARRAY['tracking_unknown'::text, 'carrier_refused'::text, 'carrier_ambiguous'::text]))),
-  CONSTRAINT "shipment_cancellation_operations_review_recorded" CHECK (((review_reason IS NULL) = (review_required_at IS NULL))),
-  CONSTRAINT "shipment_cancellation_operations_review_resolution_after_requir" CHECK (((review_resolution IS NULL) OR (review_required_at IS NOT NULL))),
-  CONSTRAINT "shipment_cancellation_operations_review_resolution_check" CHECK ((review_resolution = ANY (ARRAY['refund_approved'::text, 'closed_no_refund'::text]))),
-  CONSTRAINT "shipment_cancellation_operations_review_resolution_recorded"
-    CHECK
-    ((((review_resolution IS NULL) = (review_resolved_at IS NULL)) AND ((review_resolution IS NULL) = (review_resolved_by IS NULL)) AND ((review_resolution IS NULL) =
-    (review_resolution_note IS NULL)))),
   CONSTRAINT "shipment_cancellation_operations_source_check" CHECK ((source = ANY (ARRAY['buyer'::text, 'seller'::text, 'paid_timeout'::text, 'preparing_timeout'::text, 'admin_overdue_payout'::text]))),
   CONSTRAINT "shipment_cancellation_operations_shipment_id_fkey" FOREIGN KEY (shipment_id) REFERENCES public.shipments(id) ON DELETE RESTRICT
 );
@@ -97,18 +78,6 @@ COMMENT ON COLUMN "public"."shipment_cancellation_operations"."late_carrier_acti
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."late_carrier_activity_event_type" IS 'Event type of that first scan. Kept together with late_carrier_activity_at.';
 
 COMMENT ON COLUMN "public"."shipment_cancellation_operations"."refund_request" IS 'Exact server-reconstructed Stripe refund params, frozen atomically with external_started_at. Not a refund result; existing B1.1 fences are never reopened.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_reason" IS 'Why the preparing-timeout cancellation needs an admin: tracking_unknown, carrier_refused or carrier_ambiguous. Set once by fn_mark_shipment_cancellation_review; NULL together with review_required_at.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_required_at" IS 'When the operation was marked for carrier review. While review_resolution is NULL the claim raises SHIPMENT_CANCELLATION_UNDER_REVIEW.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_resolution" IS 'Final admin decision: refund_approved (the next run may start the refund) or closed_no_refund (the claim raises SHIPMENT_CANCELLATION_REVIEW_CLOSED). Set once by fn_resolve_shipment_cancellation_review.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_resolution_note" IS 'Admin-provided reason for the decision, 1-500 characters, trimmed. Kept together with review_resolution.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_resolved_at" IS 'When the admin resolved the review. Kept together with review_resolution.';
-
-COMMENT ON COLUMN "public"."shipment_cancellation_operations"."review_resolved_by" IS 'Admin profile that resolved the review. Kept together with review_resolution.';
 
 COMMENT ON TABLE "public"."shipment_cancellation_operations" IS 'One durable cancellation identity per shipment. Claim/start RPCs own the fence; fn_record_shipment_cancellation_refund records the Stripe refund in public.refunds. TTL never clears external_started_at. Retention: kept forever: money history (CFF art. 30).';
 

@@ -82,23 +82,15 @@ select pg_temp.refund(9102, 'pending');
 select pg_temp.op_ins(9103, 'paid_timeout');
 select pg_temp.refund(9103, 'requires_action');
 select pg_temp.op_ins(n, 'preparing_timeout') from unnest(array[9104, 9110, 9111]) n;
-update public.shipment_cancellation_operations
-set review_reason = 'tracking_unknown', review_required_at = now()
-where shipment_id in (pg_temp.mu(9104), pg_temp.mu(9110), pg_temp.mu(9111));
-update public.shipment_cancellation_operations
-set review_resolution = case when shipment_id = pg_temp.mu(9104) then 'refund_approved' else 'closed_no_refund' end,
-  review_resolved_at = now(), review_resolved_by = pg_temp.mu(9004), review_resolution_note = 'checked'
-where shipment_id in (pg_temp.mu(9104), pg_temp.mu(9111));
 -- The review records, as fn_mark_shipment_cancellation_review and fn_resolve_shipment_cancellation_review
--- write them with the columns (#648 P18).
-insert into public.shipment_cancellation_reviews (shipment_id, reason, required_at)
-select o.shipment_id, o.review_reason, o.review_required_at from public.shipment_cancellation_operations o
-where o.shipment_id in (pg_temp.mu(9104), pg_temp.mu(9110), pg_temp.mu(9111));
-update public.shipment_cancellation_reviews rv
-set resolution = o.review_resolution, resolved_at = o.review_resolved_at, resolved_by = o.review_resolved_by,
-  resolution_note = o.review_resolution_note
-from public.shipment_cancellation_operations o
-where o.shipment_id = rv.shipment_id and rv.shipment_id in (pg_temp.mu(9104), pg_temp.mu(9111));
+-- write them (#648 P18, P25): 9104 approved for refund, 9110 open, 9111 closed without refund.
+insert into public.shipment_cancellation_reviews (shipment_id, reason, required_at, resolution, resolved_at,
+  resolved_by, resolution_note)
+select pg_temp.mu(v.n), 'tracking_unknown', now(), v.resolution,
+  case when v.resolution is not null then now() end,
+  case when v.resolution is not null then pg_temp.mu(9004) end,
+  case when v.resolution is not null then 'checked' end
+from (values (9104, 'refund_approved'), (9110, null), (9111, 'closed_no_refund')) v(n, resolution);
 select pg_temp.op_ins(n, 'paid_timeout') from unnest(array[9105, 9106, 9107, 9108, 9109]) n;
 select pg_temp.refund(9105, 'succeeded');
 select pg_temp.refund(n, 'failed') from unnest(array[9106, 9107]) n;
