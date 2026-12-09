@@ -7,7 +7,7 @@
 -- still finish. A live claim without a start is not a guard.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(29);
+select plan(28);
 \ir ../fixtures/money.psql
 
 -- Users: 6001 seller, 6002 buyer.
@@ -155,11 +155,7 @@ select is(
   'true:-,true:-|cancelled|cancelled',
   'cancel: after a scan or a refused delivery mid-cancellation, the shipment is cancelled once the refund succeeded');
 
--- 5. Late activity: constraint and admin list --------------------------------------------------------
-select throws_ok(
-  format($$update public.shipment_cancellation_operations set late_carrier_activity_at = now(),
-    late_carrier_activity_event_type = 'in_transit' where shipment_id = %L$$, pg_temp.mu(6104)),
-  '23514', null, 'check: late carrier activity needs a started operation');
+-- 5. Late activity: admin list ---------------------------------------------------------------------
 update public.shipments set tracking_number = 'TRK6102', carrier = 'dhl' where id = pg_temp.mu(6102);
 -- Fixed activity times on the records the scans wrote (#648), which their trigger keeps unchanged otherwise.
 alter table public.shipment_late_carrier_activities disable trigger trg_shipment_late_carrier_activities_ack_once;

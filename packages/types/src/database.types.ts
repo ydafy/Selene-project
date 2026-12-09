@@ -2395,12 +2395,6 @@ export type Database = {
           created_at: string;
           external_started_at: string | null;
           label_cost_loss_cents: number | null;
-          late_carrier_activity_acknowledged_at: string | null;
-          late_carrier_activity_acknowledged_by: string | null;
-          late_carrier_activity_acknowledged_note: string | null;
-          late_carrier_activity_at: string | null;
-          late_carrier_activity_event_type:
-            Database['public']['Enums']['shipment_tracking_event_type'] | null;
           operation_key: string | null;
           order_id: string;
           reason: string;
@@ -2417,12 +2411,6 @@ export type Database = {
           created_at?: string;
           external_started_at?: string | null;
           label_cost_loss_cents?: number | null;
-          late_carrier_activity_acknowledged_at?: string | null;
-          late_carrier_activity_acknowledged_by?: string | null;
-          late_carrier_activity_acknowledged_note?: string | null;
-          late_carrier_activity_at?: string | null;
-          late_carrier_activity_event_type?:
-            Database['public']['Enums']['shipment_tracking_event_type'] | null;
           operation_key?: never;
           order_id: string;
           reason: string;
@@ -2438,12 +2426,6 @@ export type Database = {
           created_at?: string;
           external_started_at?: string | null;
           label_cost_loss_cents?: number | null;
-          late_carrier_activity_acknowledged_at?: string | null;
-          late_carrier_activity_acknowledged_by?: string | null;
-          late_carrier_activity_acknowledged_note?: string | null;
-          late_carrier_activity_at?: string | null;
-          late_carrier_activity_event_type?:
-            Database['public']['Enums']['shipment_tracking_event_type'] | null;
           operation_key?: never;
           order_id?: string;
           reason?: string;

@@ -7,7 +7,7 @@
 -- seed.sql for the same secret patterns.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(55);
+select plan(61);
 
 -- Same patterns as scripts/guards/migration-secrets.ts: a JWT, Stripe secret,
 -- restricted and webhook keys, and a Supabase secret key.
@@ -271,6 +271,22 @@ select hasnt_column('public', 'shipment_cancellation_operations', 'review_resolu
 select is((select count(*) from pg_constraint
     where conrelid = 'public.shipment_cancellation_operations'::regclass and conname like '%review%'),
   0::bigint, 'shipment_cancellation_operations has no review CHECK left (public.shipment_cancellation_reviews holds the rules)');
+
+-- The late carrier activity lives only in public.shipment_late_carrier_activities (#648, P26).
+
+select hasnt_column('public', 'shipment_cancellation_operations', 'late_carrier_activity_at',
+  'shipment_cancellation_operations.late_carrier_activity_at is gone (public.shipment_late_carrier_activities holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'late_carrier_activity_event_type',
+  'shipment_cancellation_operations.late_carrier_activity_event_type is gone (public.shipment_late_carrier_activities holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'late_carrier_activity_acknowledged_at',
+  'shipment_cancellation_operations.late_carrier_activity_acknowledged_at is gone (public.shipment_late_carrier_activities holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'late_carrier_activity_acknowledged_by',
+  'shipment_cancellation_operations.late_carrier_activity_acknowledged_by is gone (public.shipment_late_carrier_activities holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'late_carrier_activity_acknowledged_note',
+  'shipment_cancellation_operations.late_carrier_activity_acknowledged_note is gone (public.shipment_late_carrier_activities holds it)');
+select is((select count(*) from pg_constraint
+    where conrelid = 'public.shipment_cancellation_operations'::regclass and conname like '%late%'),
+  0::bigint, 'shipment_cancellation_operations has no late activity constraint left (fn_record_tracking_event and public.shipment_late_carrier_activities hold the rules)');
 
 select * from finish();
 rollback;
