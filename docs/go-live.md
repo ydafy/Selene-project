@@ -368,7 +368,18 @@ set payouts_paused = true,
 where id = 1;
 ```
 
-This statement writes no audit row. When admin-web is back, an admin turns the pause off from the panel, which records the resume. If the `system_settings` row is missing, both functions treat payouts as paused (#930).
+This statement writes no audit row. When admin-web is back, an admin turns the pause off from the panel, which records the resume. If admin-web is still down when the cause is fixed, turn the pause off in the SQL Editor. The CHECK needs the three details cleared in the same statement:
+
+```sql
+update public.system_settings
+set payouts_paused = false,
+    payouts_paused_reason = null,
+    payouts_paused_at = null,
+    payouts_paused_by = null
+where id = 1;
+```
+
+This statement writes no audit row either. Write who resumed payouts, when and why in the incident notes. If the `system_settings` row is missing, both functions treat payouts as paused (#930).
 
 ### Stop a cron job or a webhook through a deploy
 
