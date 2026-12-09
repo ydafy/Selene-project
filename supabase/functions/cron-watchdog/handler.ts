@@ -14,15 +14,19 @@ import {
   type CronUnhealthyJob,
   type CronUnhealthyReason,
 } from './health.ts';
+import {
+  drainOpsFailures,
+  type OpsFailureEvent,
+  type OpsFailureMark,
+  type OpsFailureReport,
+} from './ops-failures.ts';
 
-/** One `internal.ops_failures` row, as `fn_list_ops_failures` returns it. */
-export interface OpsFailureRow {
-  id: number;
-  source: string;
-  code: string;
-  context: unknown;
-  occurred_at: string;
-}
+export type {
+  OpsFailureEvent,
+  OpsFailureMark,
+  OpsFailureReport,
+} from './ops-failures.ts';
+export { OPS_FAILURES_BATCH } from './ops-failures.ts';
 
 /** A lasting unhealthy reason; the only ones the report state tracks (#620). */
 export type CronLastingReason = Exclude<CronUnhealthyReason, 'http-failed'>;
@@ -85,30 +89,6 @@ export interface CronWatchAction {
   http_request_id: number | null;
 }
 
-/** One Sentry error event for one ops failure or one cron report. */
-export interface OpsFailureEvent {
-  message: string;
-  fingerprint: string[];
-  tags: Record<string, string>;
-  extra: Record<string, unknown>;
-}
-
-type OpsFailuresOutcome =
-  | { reported: number; deleted: number; kept: number }
-  | {
-      error:
-        | 'OPS_FAILURES_LIST_FAILED'
-        | 'OPS_FAILURES_NOT_DELIVERED'
-        | 'OPS_FAILURES_DELETE_FAILED';
-    };
-
-/**
- * At most this many failures per run; the rest wait for the next run (every
- * 15 minutes). The reporter sends them in chunks of 10 and waits up to 2 s for
- * each chunk, so a run stays well inside the job's 30 s pg_net timeout.
- */
-export const OPS_FAILURES_BATCH = 25;
-
 export interface CronWatchdogDeps {
   getCronSecret: () => string | undefined;
   now: () => Date;
@@ -134,9 +114,13 @@ export interface CronWatchdogDeps {
     data: number | null;
     error: { message: string } | null;
   }>;
-  /** The oldest `internal.ops_failures` rows (`fn_list_ops_failures`). */
-  listOpsFailures: (limit: number) => Promise<{
-    data: OpsFailureRow[] | null;
+  /**
+   * Folds new `internal.ops_failures` rows into the report state and returns
+   * the failures to report: new, or last delivered 24 hours ago or more
+   * (`fn_ops_failures_sync`).
+   */
+  syncOpsFailures: (limit: number) => Promise<{
+    data: OpsFailureReport[] | null;
     error: { message: string } | null;
   }>;
   /**
@@ -144,8 +128,8 @@ export interface CronWatchdogDeps {
    * Sentry acknowledged it with a 2xx (`reportMessagesDelivered`).
    */
   reportOpsFailures: (events: OpsFailureEvent[]) => Promise<boolean[]>;
-  /** Deletes exactly these ids (`fn_delete_ops_failures`); data is the count. */
-  deleteOpsFailures: (ids: number[]) => Promise<{
+  /** Records the delivered reports (`fn_ops_failures_mark_reported`); data is the count. */
+  markOpsFailuresReported: (marks: OpsFailureMark[]) => Promise<{
     data: number | null;
     error: { message: string } | null;
   }>;
@@ -177,18 +161,6 @@ const httpReportMessage = (job: CronUnhealthyJob, unreported: number) =>
     ? `${sentryMessage(job)} (${unreported} failed calls since the last report)`
     : sentryMessage(job);
 
-const opsFailureEvent = (row: OpsFailureRow): OpsFailureEvent => ({
-  message: `ops failure: ${row.source} ${row.code}`,
-  // One Sentry issue per source and code, however often it repeats.
-  fingerprint: ['ops-failure', row.source, row.code],
-  tags: { 'ops.source': row.source, 'ops.code': row.code },
-  extra: {
-    ops_failure_id: row.id,
-    context: row.context,
-    occurred_at: row.occurred_at,
-  },
-});
-
 const WATCHDOG_TAGS = { edge_function: 'cron-watchdog' };
 
 const LASTING_REASONS: ReadonlySet<string> = new Set<CronLastingReason>([
@@ -206,12 +178,6 @@ const cronReportOptions = (jobname: string, reason: CronUnhealthyReason) => ({
 });
 
 export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
-  /**
-   * Reports the oldest ops failures to Sentry and deletes only the rows whose
-   * events Sentry acknowledged. Never throws: a failure here must not fail the health report.
-   * A crash between the report and the delete reports those rows again on the
-   * next run, into the same Sentry issue (fingerprint).
-   */
   const reportWatchdogProblem = async (
     message: string,
     fingerprint: string,
@@ -223,55 +189,6 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
       });
     } catch {
       // Reporting must not fail the health report.
-    }
-  };
-
-  const drainOpsFailures = async (): Promise<OpsFailuresOutcome> => {
-    let rows: OpsFailureRow[];
-    try {
-      const { data, error } = await deps.listOpsFailures(OPS_FAILURES_BATCH);
-      if (error || !data) throw new Error('OPS_FAILURES_LIST_FAILED');
-      rows = data;
-    } catch {
-      // The database error text is not forwarded.
-      await reportWatchdogProblem(
-        'cron-watchdog could not list ops failures',
-        'ops-failures-list-failed',
-      );
-      return { error: 'OPS_FAILURES_LIST_FAILED' };
-    }
-    if (rows.length === 0) return { reported: 0, deleted: 0, kept: 0 };
-
-    let delivered: boolean[] = [];
-    try {
-      delivered = await deps.reportOpsFailures(rows.map(opsFailureEvent));
-    } catch {
-      delivered = [];
-    }
-    // Only an explicit true counts; a missing flag keeps the row.
-    const acknowledged = rows.filter((_, i) => delivered[i] === true);
-    const kept = rows.length - acknowledged.length;
-    if (kept > 0) {
-      // Sentry did not take these, so this goes to the function log only.
-      deps.log(
-        `cron-watchdog: Sentry did not acknowledge ${kept} of ${rows.length} ops failures; kept for the next run`,
-      );
-    }
-    if (acknowledged.length === 0)
-      return { error: 'OPS_FAILURES_NOT_DELIVERED' };
-
-    try {
-      const { data, error } = await deps.deleteOpsFailures(
-        acknowledged.map((row) => row.id),
-      );
-      if (error || data === null) throw new Error('OPS_FAILURES_DELETE_FAILED');
-      return { reported: acknowledged.length, deleted: data, kept };
-    } catch {
-      await reportWatchdogProblem(
-        'cron-watchdog could not delete reported ops failures',
-        'ops-failures-delete-failed',
-      );
-      return { error: 'OPS_FAILURES_DELETE_FAILED' };
     }
   };
 
@@ -481,7 +398,7 @@ export function createCronWatchdogHandler(deps: CronWatchdogDeps) {
     const now = deps.now();
     const unhealthy = evaluateCronHealth(data, now);
     await reportCronHealth(data, unhealthy, now);
-    const opsFailures = await drainOpsFailures();
+    const opsFailures = await drainOpsFailures(deps, reportWatchdogProblem);
     // The response lists only names, reasons, counts and codes, never error text.
     return json(
       {
