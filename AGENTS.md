@@ -125,9 +125,9 @@ For money, webhook, cron, or order and shipment state work, and for a control (a
 - The buyer pays the product price plus "Seguro Selene", which covers the Stripe processing fee. The seller absorbs shipping and the Selene marketplace fee. The commission, insurance rate, shipping buffer, and return label fee live only in `system_settings`, and each product freezes its rates at publication (`publication_*`); never add a code default for them. The Seguro Selene gross-up lives in `supabase/functions/_shared/stripe/stripe-fee-gross-up.ts`.
 - Payments go through Stripe Connect with manual payouts. Selene holds the seller's funds until the shipment is completed, then an admin releases them. Never enable automatic payouts: they would pay sellers before delivery or before disputes and refunds are resolved.
 - A payout releases the full shipment amount or nothing. Partial payouts would make the database ledger diverge from Stripe.
-- Refunds and disputes are only possible before a shipment is completed, and they always target one `shipment_id`, never a whole multi-seller order.
+- Refunds and disputes are only possible before a shipment is completed, and they always target one `shipment_id`, never a whole multi-seller order. The one exception is `refund-overdue-payout` (#549): an admin refunds the buyer of a completed shipment whose payout was never transferred, has been held 30 days or more, and whose seller account Stripe rejected, for card charges only.
 - Money is integer cents at application boundaries. Convert to decimals only where a database or display contract requires it.
-- Orders are multi-seller. A `shipment` is the seller-scoped boundary for fulfillment, cancellation, disputes, payouts, and audit.
+- Orders are multi-seller, and each `shipment` holds exactly one product (checkout rejects anything else with `ONE_PRODUCT_PER_SHIPMENT_REQUIRED`). The shipment is the boundary for fulfillment, cancellation, disputes, payouts, and audit.
 - The server rebuilds and validates every amount before releasing, refunding, cancelling, or transferring money. Never trust a client-provided amount.
 - A Stripe refund must succeed before the matching database cancellation commits.
 - Actual Stripe fees come from Stripe transaction data, never from estimates.
