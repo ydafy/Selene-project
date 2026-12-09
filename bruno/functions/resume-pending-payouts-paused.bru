@@ -1,0 +1,41 @@
+meta {
+  name: resume-pending-payouts-paused
+  type: http
+  seq: 209
+}
+
+post {
+  url: {{baseUrl}}/functions/v1/resume-pending-payouts
+  body: json
+  auth: none
+}
+
+headers {
+  x-cron-secret: {{cronSecret}}
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test("the cron run claims nothing and reports the pause", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()).to.deep.equal({
+      success: true,
+      paused: true,
+      claimed: 0,
+      resumed: 0,
+      deferred: 0,
+      skipped: 0,
+      actionRequired: 0,
+      errors: 0,
+      results: [],
+    });
+  });
+}
+
+docs {
+  #777, S6. Runs while payouts-pause-admin-on holds the pause. Needs CRON_SECRET in
+  supabase/functions/.env.
+}

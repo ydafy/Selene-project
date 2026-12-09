@@ -126,6 +126,8 @@ export interface AccountActionabilityState {
 }
 
 export interface ResumePendingPayoutsDeps {
+  /** The emergency payout pause (#777), read before every claim; fails closed. */
+  isPayoutsPaused: () => Promise<boolean>;
   claimAwaitingBalanceRun: (input: {
     leaseSeconds: number;
   }) => Promise<ClaimedRun | null>;
@@ -251,6 +253,8 @@ export interface ResumeRunResult {
 }
 
 export interface ResumeBatchSummary {
+  /** True when the payout pause stopped this tick from claiming runs (#777). */
+  paused: boolean;
   claimed: number;
   resumed: number;
   deferred: number;
@@ -977,9 +981,16 @@ export async function resumePendingPayoutRuns(
   deps: ResumePendingPayoutsDeps,
 ): Promise<ResumeBatchSummary> {
   const results: ResumeRunResult[] = [];
+  let paused = false;
 
-  // 1. Bounded batch of create-eligible awaiting-balance runs.
+  // 1. Bounded batch of create-eligible awaiting-balance runs. The payout
+  // pause (#777) is read before every claim: once it is on, no new run is
+  // claimed. A run claimed before it turned on finishes.
   for (let index = 0; index < MAX_RESUME_RUNS_PER_TICK; index += 1) {
+    if (await deps.isPayoutsPaused()) {
+      paused = true;
+      break;
+    }
     const claimed = assertClaimedRun(
       await deps.claimAwaitingBalanceRun({
         leaseSeconds: RESUME_LEASE_SECONDS,
@@ -1001,7 +1012,8 @@ export async function resumePendingPayoutRuns(
   }
 
   // 2. Bounded reconciliation of stale payout-create fences: never a create,
-  // always a server-side listing reconciliation.
+  // always a server-side listing reconciliation. It runs while paused too, so a
+  // payout Stripe may already have created is recorded.
   for (let index = 0; index < MAX_RESUME_RUNS_PER_TICK; index += 1) {
     const claim = assertReconciliationClaim(
       await deps.claimPayoutCreateReconciliation({
@@ -1044,13 +1056,15 @@ export async function resumePendingPayoutRuns(
     }
   }
 
-  return summarizeResumeResults(results);
+  return summarizeResumeResults(results, paused);
 }
 
 export function summarizeResumeResults(
   results: readonly ResumeRunResult[],
+  paused: boolean,
 ): ResumeBatchSummary {
   const summary: ResumeBatchSummary = {
+    paused,
     claimed: results.length,
     resumed: 0,
     deferred: 0,
