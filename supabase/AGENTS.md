@@ -44,7 +44,7 @@ Policies, indexes, views and notifications follow these rules:
 - `is_admin()` runs with `SET search_path TO ''`. `tests/database/rls_client_access.test.sql` pins it.
 - A storage policy casts a folder name to `uuid` only after it matches a lowercase uuid regex, inside a `CASE` (`schemas/storage/tables/objects.sql`). A folder that is not a uuid then gets no access instead of an error. `tests/database/storage_access.test.sql` covers one.
 - A view over user tables is `WITH (security_invoker = true)`, so the caller's grants and RLS apply. `bun run db:advisors:check` (CI) fails on a `security_definer_view` finding. The one exception is `products_public` (`docs/decision-log.md`, "products_public Stays a SECURITY DEFINER View"; a frozen log entry stays in force until a record in `docs/adr/` replaces it).
-- The `p_private_note` of `fn_resolve_product_verdict` goes only to `admin_user_notes`, which only admins read; only its `p_public_note` reaches the seller's notification.
+- An admin's internal note must never reach a buyer or a seller, in a notification or in any data they can read; only a note written as public may. For example, the `p_private_note` of `fn_resolve_product_verdict` goes only to `admin_user_notes`, which only admins read, and only its `p_public_note` reaches the seller's notification.
 
 Pick the schema of a new object by who calls it. PostgREST calls only functions in exposed schemas (`public`), and `anon` and `authenticated` have no USAGE on `internal`.
 
