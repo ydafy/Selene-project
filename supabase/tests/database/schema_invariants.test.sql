@@ -7,7 +7,7 @@
 -- seed.sql for the same secret patterns.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(48);
+select plan(55);
 
 -- Same patterns as scripts/guards/migration-secrets.ts: a JWT, Stripe secret,
 -- restricted and webhook keys, and a Supabase secret key.
@@ -253,6 +253,24 @@ select hasnt_column('public', 'shipment_cancellation_operations', 'carrier_balan
 select is((select count(*) from pg_constraint
     where conrelid = 'public.shipment_cancellation_operations'::regclass and conname like '%carrier%'),
   0::bigint, 'shipment_cancellation_operations has no carrier CHECK left (the writers call internal.fn_assert_shipment_carrier_balance)');
+
+-- The carrier review lives only in public.shipment_cancellation_reviews (#648, P25).
+
+select hasnt_column('public', 'shipment_cancellation_operations', 'review_reason',
+  'shipment_cancellation_operations.review_reason is gone (public.shipment_cancellation_reviews holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'review_required_at',
+  'shipment_cancellation_operations.review_required_at is gone (public.shipment_cancellation_reviews holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'review_resolution',
+  'shipment_cancellation_operations.review_resolution is gone (public.shipment_cancellation_reviews holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'review_resolved_at',
+  'shipment_cancellation_operations.review_resolved_at is gone (public.shipment_cancellation_reviews holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'review_resolved_by',
+  'shipment_cancellation_operations.review_resolved_by is gone (public.shipment_cancellation_reviews holds it)');
+select hasnt_column('public', 'shipment_cancellation_operations', 'review_resolution_note',
+  'shipment_cancellation_operations.review_resolution_note is gone (public.shipment_cancellation_reviews holds it)');
+select is((select count(*) from pg_constraint
+    where conrelid = 'public.shipment_cancellation_operations'::regclass and conname like '%review%'),
+  0::bigint, 'shipment_cancellation_operations has no review CHECK left (public.shipment_cancellation_reviews holds the rules)');
 
 select * from finish();
 rollback;

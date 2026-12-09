@@ -3,14 +3,14 @@
 -- (#648, P17): public.shipment_carrier_cancellations and public.shipment_cancellation_reviews,
 -- not the carrier_* and review_* columns of shipment_cancellation_operations
 -- (docs/specs/money-core.md, "Refund and cancellation records" and "Code path changes").
--- The carrier answer exists only as a record (P24); each review fixture makes the two copies
--- disagree, so only a function that reads the records gets every answer right. label_cost_loss_cents is a loss column and stays on the operation (S6).
+-- The carrier answer and the review exist only as records (P24, P25). label_cost_loss_cents is
+-- a loss column and stays on the operation (S6).
 -- The rule for an operation's reviews, whatever their number: the claim refuses while any
 -- review is open, then while any review is closed_no_refund; the carrier read returns the
 -- newest review (required_at, then id); the review list shows each open review once.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(22);
+select plan(20);
 \ir ../fixtures/money.psql
 
 -- Users: 78000 seller, 78098 buyer, 78099 admin. Case n has order 78100 + n and shipment
@@ -39,19 +39,7 @@ begin
       pg_temp.mu(78300 + p_case), now() - interval '1 day');
   end if;
 end $$;
--- The old copy: the operation's review_* columns.
-create function pg_temp.old_review(p_case integer, p_resolution text, p_required integer default -10)
-returns void language sql as $$
-  update public.shipment_cancellation_operations set
-    review_reason = 'carrier_refused',
-    review_required_at = pg_temp.t(p_required),
-    review_resolution = p_resolution,
-    review_resolved_at = case when p_resolution is not null then pg_temp.t(p_required + 1) end,
-    review_resolved_by = case when p_resolution is not null then pg_temp.mu(78099) end,
-    review_resolution_note = case when p_resolution is not null then 'old copy' end
-  where shipment_id = pg_temp.mu(78200 + p_case)
-$$;
--- The new copy: the carrier cancellation row and review rows of the operation.
+-- The carrier cancellation row and review rows of the operation.
 create function pg_temp.new_carrier(p_case integer, p_outcome text, p_returned boolean default false)
 returns void language sql as $$
   insert into public.shipment_carrier_cancellations (shipment_id, outcome, recorded_at, balance_returned,
@@ -67,7 +55,7 @@ create function pg_temp.new_review(p_case integer, p_resolution text, p_required
   values (pg_temp.mu(78200 + p_case), p_reason, pg_temp.t(p_required), p_resolution,
     case when p_resolution is not null then pg_temp.t(p_required + 1) end,
     case when p_resolution is not null then pg_temp.mu(78099) end,
-    case when p_resolution is not null then 'new copy' end)
+    case when p_resolution is not null then 'checked' end)
 $$;
 -- The claim's status, or the raised message; the block's savepoint undoes a refused call.
 create function pg_temp.claim(p_case integer) returns text language plpgsql as $$
@@ -84,45 +72,37 @@ exception when others then
   return to_jsonb(sqlerrm);
 end $$;
 
-select pg_temp.sale(n) from generate_series(1, 9) n;
+select pg_temp.sale(n) from generate_series(2, 9) n where n <> 3;
 select pg_temp.sale(n) from generate_series(11, 15) n;
 select pg_temp.sale(16, false);
 select pg_temp.sale(n) from generate_series(21, 26) n;
 
--- 1: only the old copy holds an open review.
-select pg_temp.old_review(1, null);
--- 2: only the record holds an open review.
+-- 2: an open review.
 select pg_temp.new_review(2, null);
--- 3: only the old copy holds a closed review.
-select pg_temp.old_review(3, 'closed_no_refund');
--- 4: only the record holds a closed review.
+-- 4: a closed review.
 select pg_temp.new_review(4, 'closed_no_refund');
--- 5: the old copy approved; the record is open.
-select pg_temp.old_review(5, 'refund_approved');
+-- 5: an open review after an approved one.
+select pg_temp.new_review(5, 'refund_approved', -3);
 select pg_temp.new_review(5, null);
--- 6: the old copy is open; the records hold a closed review and an approved one.
-select pg_temp.old_review(6, null);
+-- 6: a closed review and an approved one.
 select pg_temp.new_review(6, 'closed_no_refund', -3);
 select pg_temp.new_review(6, 'refund_approved', -1);
--- 7: the records hold a closed review and an open one; the old copy holds none.
+-- 7: a closed review and an open one.
 select pg_temp.new_review(7, 'closed_no_refund', -3);
 select pg_temp.new_review(7, null, -1);
--- 8: the old copy is closed; the record approved.
-select pg_temp.old_review(8, 'closed_no_refund');
+-- 8: an approved review.
 select pg_temp.new_review(8, 'refund_approved');
--- 9: a started operation; only the record holds an open review.
+-- 9: a started operation with an open review.
 update public.shipment_cancellation_operations set external_started_at = now()
 where shipment_id = pg_temp.mu(78209);
 select pg_temp.new_review(9, null);
 
--- 11: the copies disagree on every review field; the loss is on the operation.
-select pg_temp.old_review(11, 'refund_approved');
+-- 11: a refused carrier answer and a closed review; the loss is on the operation.
 update public.shipment_cancellation_operations set label_cost_loss_cents = 8900
 where shipment_id = pg_temp.mu(78211);
 select pg_temp.new_carrier(11, 'refused');
 select pg_temp.new_review(11, 'closed_no_refund');
--- 12: no carrier record; only the old copy holds a review.
-select pg_temp.old_review(12, null);
+-- 12: neither a carrier record nor a review.
 -- 13: only the records hold a carrier outcome, with its balance returned, and an open review.
 select pg_temp.new_carrier(13, 'accepted', true);
 select pg_temp.new_review(13, null, 0, 'tracking_unknown');
@@ -134,18 +114,13 @@ select pg_temp.new_review(15, 'refund_approved', 0, 'carrier_refused');
 select pg_temp.new_review(15, null, 0, 'tracking_unknown');
 -- 16: a shipment with no operation.
 
--- 21: only the old copy holds an open review.
-select pg_temp.old_review(21, null, -5);
--- 22: only the record is open (tracking_unknown at +3), the carrier was ambiguous, and the
--- old copy is open earlier than every record.
-select pg_temp.old_review(22, null, -9);
+-- 21: no review.
+-- 22: an open review (tracking_unknown at +3); the carrier was ambiguous.
 select pg_temp.new_carrier(22, 'ambiguous');
 select pg_temp.new_review(22, null, 3, 'tracking_unknown');
--- 23: the old copy is open; the record is closed.
-select pg_temp.old_review(23, null, -4);
+-- 23: a closed review.
 select pg_temp.new_review(23, 'closed_no_refund', -4);
--- 24: the old copy is closed; the record is open at +1, the carrier refused only in the record.
-select pg_temp.old_review(24, 'closed_no_refund', -2);
+-- 24: an open review at +1; the carrier refused.
 select pg_temp.new_carrier(24, 'refused');
 select pg_temp.new_review(24, null, 1, 'carrier_refused');
 -- 25: two records, a closed one at 0 and an open one at +2.
@@ -165,12 +140,10 @@ select throws_ok('select * from public.fn_list_shipment_cancellation_reviews()',
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
 
 -- The claim of an existing operation. --------------------------------------------------
-select is(pg_temp.claim(1), 'claimed', 'an open review only in the old columns does not hold the claim');
 select is(pg_temp.claim(2), 'SHIPMENT_CANCELLATION_UNDER_REVIEW', 'an open review record holds the claim');
-select is(pg_temp.claim(3), 'claimed', 'a closed review only in the old columns does not refuse the claim');
 select is(pg_temp.claim(4), 'SHIPMENT_CANCELLATION_REVIEW_CLOSED', 'a closed review record refuses the claim');
 select is(pg_temp.claim(5), 'SHIPMENT_CANCELLATION_UNDER_REVIEW',
-  'an open review record holds the claim when the old columns approved');
+  'an open review record holds the claim after an approved one');
 select is(pg_temp.claim(6), 'SHIPMENT_CANCELLATION_REVIEW_CLOSED',
   'a closed review record refuses the claim even beside an approved one');
 select is(pg_temp.claim(7), 'SHIPMENT_CANCELLATION_UNDER_REVIEW',
@@ -183,7 +156,7 @@ select is((select string_agg(right(o.shipment_id::text, 2) || ':'
       order by o.shipment_id)
     from public.shipment_cancellation_operations o
     where o.shipment_id in (select pg_temp.mu(78200 + n) from generate_series(1, 9) n)),
-  '01:false 02:true 03:false 04:true 05:true 06:true 07:true 08:false 09:true',
+  '02:true 04:true 05:true 06:true 07:true 08:false 09:true',
   'only the claimed operations rotate their token');
 
 -- The carrier cancellation read. -------------------------------------------------------
@@ -198,7 +171,7 @@ select is(pg_temp.carrier(pg_temp.mu(78211)), jsonb_build_object(
     'review_resolution', 'closed_no_refund',
     'review_resolved_at', pg_temp.t(1),
     'review_resolved_by', pg_temp.mu(78099),
-    'review_resolution_note', 'new copy'),
+    'review_resolution_note', 'checked'),
   'every carrier and review field comes from the records, the loss from the operation');
 select is(pg_temp.carrier(pg_temp.mu(78212)), jsonb_build_object(
     'carrier_cancellation_outcome', null, 'carrier_cancellation_recorded_at', null,
@@ -206,7 +179,7 @@ select is(pg_temp.carrier(pg_temp.mu(78212)), jsonb_build_object(
     'label_cost_loss_cents', null, 'review_reason', null, 'review_required_at', null,
     'review_resolution', null, 'review_resolved_at', null, 'review_resolved_by', null,
     'review_resolution_note', null),
-  'no carrier record and a review only in the old columns read as none');
+  'an operation without a carrier record or a review reads as none');
 select is(pg_temp.carrier(pg_temp.mu(78213)), jsonb_build_object(
     'carrier_cancellation_outcome', 'accepted',
     'carrier_cancellation_recorded_at', pg_temp.t(1),
