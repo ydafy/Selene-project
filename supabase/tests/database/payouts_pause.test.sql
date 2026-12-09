@@ -7,7 +7,7 @@
 -- row is refused, never created.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(43);
+select plan(49);
 
 \ir ../fixtures/money.psql
 
@@ -192,6 +192,34 @@ select is(
    from public.admin_audit_logs where action_type = 'PAYOUTS_PAUSED'),
   't|t|fraud check',
   'the audit row names the admin and the reason');
+
+-- Refused callers cannot resume while paused (resuming re-enables money out) -------
+select set_config('request.jwt.claims', '{"role": "anon"}', true);
+set local role anon;
+select throws_ok(
+  $$select public.fn_admin_set_payouts_pause(false, null)$$,
+  '42501', null, 'anon cannot resume');
+reset role;
+select pg_temp.as_user(7772);
+set local role authenticated;
+select throws_ok(
+  $$select public.fn_admin_set_payouts_pause(false, null)$$,
+  '42501', 'ADMIN_REQUIRED', 'a plain user cannot resume');
+reset role;
+select pg_temp.as_user(7773);
+set local role authenticated;
+select throws_ok(
+  $$select public.fn_admin_set_payouts_pause(false, null)$$,
+  '42501', 'ADMIN_REQUIRED', 'a suspended admin cannot resume');
+select throws_ok(
+  $$select * from public.fn_admin_get_payouts_pause()$$,
+  '42501', 'ADMIN_REQUIRED', 'a suspended admin cannot read the pause');
+reset role;
+select is(pg_temp.pause_state(),
+  format('t|fraud check|t|%s', pg_temp.mu(7771)),
+  'refused resumes leave the pause on with its details');
+select is(pg_temp.audit_count('PAYOUTS_RESUMED'), 0::bigint,
+  'refused resumes write no audit row');
 
 -- Active admin: resume -------------------------------------------------------------
 select pg_temp.as_user(7771);
