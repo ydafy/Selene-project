@@ -44,6 +44,7 @@ insert into expected_grants values
   ('authenticated', 'public.fn_admin_toggle_verified_seller(uuid, boolean)'),
   ('authenticated', 'public.fn_admin_update_user_status(uuid, account_status, text)'),
   ('authenticated', 'public.fn_current_account_is_active()'), -- RLS policies
+  ('authenticated', 'public.fn_get_dispute_admin_notes(uuid)'),
   ('authenticated', 'public.fn_get_location_by_zip(text)'),
   ('authenticated', 'public.fn_get_shipment_cancellation_summary(uuid)'),
   ('authenticated', 'public.fn_lock_product(uuid, uuid)'),
