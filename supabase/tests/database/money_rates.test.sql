@@ -3,6 +3,7 @@
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
 select plan(7);
+\ir ../fixtures/settings.psql
 
 create temporary table rate_columns (table_name text, column_name text) on commit drop;
 insert into rate_columns values

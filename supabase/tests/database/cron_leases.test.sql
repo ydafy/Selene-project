@@ -9,6 +9,7 @@
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
 select plan(32);
+\ir ../fixtures/settings.psql
 
 -- The error message of a statement, or 'ok'. The exception block rolls the
 -- statement back like a failed call.
