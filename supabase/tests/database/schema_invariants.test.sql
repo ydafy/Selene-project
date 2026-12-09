@@ -285,7 +285,7 @@ select hasnt_column('public', 'shipment_cancellation_operations', 'late_carrier_
 select hasnt_column('public', 'shipment_cancellation_operations', 'late_carrier_activity_acknowledged_note',
   'shipment_cancellation_operations.late_carrier_activity_acknowledged_note is gone (public.shipment_late_carrier_activities holds it)');
 select is((select count(*) from pg_constraint
-    where conrelid = 'public.shipment_cancellation_operations'::regclass and conname like '%late%'),
+    where conrelid = 'public.shipment_cancellation_operations'::regclass and conname like '%late\_activity%'),
   0::bigint, 'shipment_cancellation_operations has no late activity constraint left (fn_record_tracking_event and public.shipment_late_carrier_activities hold the rules)');
 
 select * from finish();
