@@ -145,7 +145,7 @@ Markdown goes under `docs/`, never next to code. Name new files in kebab-case.
 
 - A procedure someone will run again (a recovery, a deployed check, an inventory to collect) goes in `docs/runbooks/`.
 - How a feature behaves, its rules, and its limits go in `docs/specs/`.
-- A decision and its reason go in `docs/decision-log.md` as one dated entry.
+- A decision and its reason go in `docs/adr/` as one record ([`docs/adr/README.md`](adr/README.md)). `docs/decision-log.md` is frozen history.
 - A deployment note for one change goes in the PR description or the feature document under `odd/tasks/`. Once it is applied, it is history: do not keep a separate file for it.
 
 Other Markdown homes are `odd/`, `design/`, `.agents/`, `.github/`, `AGENTS.md` and `README.md` files, and the root `DESIGN.md` and `SECURITY.md`. `scripts/guards/markdown-placement.test.ts` fails on a Markdown file anywhere else.

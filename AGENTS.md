@@ -43,16 +43,16 @@ Manual testing: never ask the maintainer to repeat by hand what these checks alr
 
 ## Where truth lives
 
-| Question                                | Source                                                                                                 |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| How does the product behave today?      | The code and its tests                                                                                 |
-| What was decided before, and why?       | Engram memory for project `selene-project`, when your harness has it; `docs/decision-log.md` for setup |
-| Which tables, columns, and enums exist? | `packages/types/src/database.types.ts` and aliases in `packages/types/src/types.ts`                    |
-| What is deployed right now?             | The Supabase MCP, not the repository                                                                   |
-| What does production need?              | `docs/go-live.md`                                                                                      |
-| When and how do I update a dependency?  | `docs/dependencies.md`                                                                                 |
-| Which conventions apply to new code?    | `docs/conventions.md`                                                                                  |
-| What does the weekly routine check?     | `docs/maintenance.md`                                                                                  |
+| Question                                | Source                                                                                                |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| How does the product behave today?      | The code and its tests                                                                                |
+| What was decided before, and why?       | `docs/adr/`, then the frozen `docs/decision-log.md`; Engram (`selene-project`) keeps how we got there |
+| Which tables, columns, and enums exist? | `packages/types/src/database.types.ts` and aliases in `packages/types/src/types.ts`                   |
+| What is deployed right now?             | The Supabase MCP, not the repository                                                                  |
+| What does production need?              | `docs/go-live.md`                                                                                     |
+| When and how do I update a dependency?  | `docs/dependencies.md`                                                                                |
+| Which conventions apply to new code?    | `docs/conventions.md`                                                                                 |
+| What does the weekly routine check?     | `docs/maintenance.md`                                                                                 |
 
 Use the typed aliases (`Tables<'orders'>`, `Enums<'order_status'>`). Never invent table, column, enum, or relationship names.
 
