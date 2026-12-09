@@ -2,6 +2,8 @@ import { afterEach, expect, it, mock, spyOn } from 'bun:test';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { RefundProblemsBucket } from './refund-problems-bucket';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactState } from '@/shared/lib/user-contacts';
 import {
   resolveRefundErrorMessage,
   type RefundProblem,
@@ -63,6 +65,7 @@ function harness(overrides: Record<string, unknown> = {}) {
   const resolved: Array<[string, string]> = [];
   const props = {
     problems: [base],
+    contactFor,
     isLoading: false,
     isError: false,
     isResolving: false,
@@ -278,4 +281,19 @@ it('maps each stable code and falls back to a generic message', async () => {
   h.type('SPEI-1');
   await h.click('Confirmar resolución');
   expect(h.html()).toContain(resolveRefundErrorMessage(null));
+});
+
+const contactFor = (id: string | null | undefined): ContactState =>
+  id
+    ? {
+        status: 'ready',
+        contact: { id, name: `name-${id}`, email: `${id}@mail.mx` },
+      }
+    : { status: 'missing' };
+
+it('shows the buyer to contact on each card', () => {
+  const lines = nodes(harness().render()).filter((n) => n.type === ContactLine);
+  expect(lines.map((n) => n.props)).toEqual([
+    { role: 'buyer', state: contactFor('buyer-1') },
+  ]);
 });

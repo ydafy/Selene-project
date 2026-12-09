@@ -7,7 +7,7 @@
 -- approval once a review was marked. Also the claim's other refusals.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(64);
+select plan(62);
 \ir ../fixtures/money.psql
 
 -- Users: 8001 seller, 8002 buyer, 8003 admin, 8004 another user, 8005 suspended admin, 8006 another seller.
@@ -173,10 +173,6 @@ select is(pg_temp.upd($$review_reason = 'tracking_unknown', review_required_at =
   'shipment_cancellation_operations_review_resolution_recorded', 'check: a resolution needs its time, admin and note');
 select is(pg_temp.upd($$review_reason = 'tracking_unknown', review_required_at = now(), review_resolution = 'closed_no_refund', review_resolved_at = now(), review_resolved_by = pg_temp.mu(8003), review_resolution_note = ' x '$$),
   'shipment_cancellation_operations_review_note_format', 'check: the note is trimmed');
-select is(pg_temp.upd($$label_cost_loss_cents = 8900$$),
-  'shipment_cancellation_operations_carrier_balance_consistent', 'check: a label loss needs an accepted outcome or an approved refund');
-select is(pg_temp.upd($$review_reason = 'tracking_unknown', review_required_at = now(), review_resolution = 'refund_approved', review_resolved_at = now(), review_resolved_by = pg_temp.mu(8003), review_resolution_note = 'x', label_cost_loss_cents = 8900$$),
-  'ok', 'check: an approved refund allows a label loss without a carrier outcome');
 
 -- 3. Marking a review -----------------------------------------------------------------
 create table pg_temp.res (n integer primary key, r jsonb);

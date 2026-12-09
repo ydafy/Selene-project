@@ -16,6 +16,13 @@ if (process.env.B44D_PAGE_CHILD !== '1') {
     expect(result.exitCode, output).toBe(0);
   });
 } else {
+  // Contacts are read by their own query; these pages are checked without one.
+  mock.module('@/shared/hooks/use-user-contacts', () => ({
+    useUserContacts: () => () => ({ status: 'missing' }),
+  }));
+  mock.module('../hooks/use-order-buyers', () => ({
+    useOrderBuyers: () => () => ({ status: 'loading' }),
+  }));
   mock.module('../lib/carrier-reviews-api', () => ({
     fetchCarrierReviews: async () => [],
     resolveCarrierReview: async () => undefined,

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ShieldCheck, Ban, RefreshCcw, UserX, Lock } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../store/use-auth-store';
@@ -7,6 +8,7 @@ import { InputModal } from './input-modal';
 import type { AccountStatus } from '@selene/types';
 import { getAccountStatusActions } from '../lib/account-status-actions';
 import { isClosedAccount } from '../lib/account-status';
+import { ADMIN_ATTENTION_COUNTS_KEY } from '../lib/admin-attention-key';
 
 interface Props {
   user: {
@@ -21,6 +23,7 @@ interface Props {
 
 export const UserSafetyActions = ({ user, onUpdate }: Props) => {
   const { user: admin } = useAuthStore();
+  const queryClient = useQueryClient();
   const [loading, setLoading] = useState(false);
   const actions = getAccountStatusActions(user.status, user.id === admin?.id);
   const closed = isClosedAccount({
@@ -69,6 +72,11 @@ export const UserSafetyActions = ({ user, onUpdate }: Props) => {
       toast.error(error.message);
     } else {
       toast.success(`Usuario marcado como ${modalConfig.status}`);
+      // A status change hides or restores the user's products, which moves
+      // the home queue counts (#912).
+      void queryClient.invalidateQueries({
+        queryKey: ADMIN_ATTENTION_COUNTS_KEY,
+      });
       onUpdate();
       setModalConfig({ isOpen: false });
     }

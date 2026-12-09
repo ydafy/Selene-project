@@ -1,5 +1,7 @@
 import { Star, MessageSquare, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useState } from 'react';
+import type { Section } from '../logic/section';
+import { SectionError } from './section-error';
 
 interface Review {
   id: string;
@@ -13,14 +15,18 @@ interface Review {
 }
 
 interface Props {
-  reviews: Review[];
-  avgRating: number;
+  /** The newest 20 reviews and the seller's total count. */
+  reviews: Section<{ rows: Review[]; total: number }>;
+  /** `profiles.average_rating`, over every review of the seller. */
+  avgRating: Section<number>;
 }
 
-export const UserReviewsList = ({ reviews, avgRating }: Props) => {
+export const UserReviewsList = ({ reviews: section, avgRating }: Props) => {
   const [currentPage, setCurrentPage] = useState(0);
   const ITEMS_PER_PAGE = 10;
 
+  const reviews = section.ok ? section.data.rows : [];
+  const rating = avgRating.ok ? avgRating.data : 0;
   const totalPages = Math.ceil(reviews.length / ITEMS_PER_PAGE);
   const currentReviews = reviews.slice(
     currentPage * ITEMS_PER_PAGE,
@@ -37,24 +43,26 @@ export const UserReviewsList = ({ reviews, avgRating }: Props) => {
           </div>
           <div>
             <h3 className="font-bold text-platinum">Reseñas de Clientes</h3>
-            <p className="text-[10px] text-blue-light uppercase tracking-widest font-bold">
-              {reviews.length} comentarios totales
-            </p>
+            {section.ok && (
+              <p className="text-[10px] text-blue-text uppercase tracking-widest font-bold">
+                {section.data.total} comentarios totales
+              </p>
+            )}
           </div>
         </div>
 
         <div className="flex items-center gap-3 bg-night/50 px-4 py-2 rounded-2xl border border-white/5">
           <span className="text-xl font-black text-platinum">
-            {avgRating.toFixed(1)}
+            {avgRating.ok ? rating.toFixed(1) : '—'}
           </span>
           <div className="flex text-lion">
             {[...Array(5)].map((_, i) => (
               <Star
                 key={i}
                 size={14}
-                fill={i < Math.round(avgRating) ? 'currentColor' : 'none'}
+                fill={i < Math.round(rating) ? 'currentColor' : 'none'}
                 className={
-                  i < Math.round(avgRating) ? 'text-lion' : 'text-white/10'
+                  i < Math.round(rating) ? 'text-lion' : 'text-white/10'
                 }
               />
             ))}
@@ -64,7 +72,9 @@ export const UserReviewsList = ({ reviews, avgRating }: Props) => {
 
       {/* GRID DE RESEÑAS */}
       <div className="p-6">
-        {reviews.length > 0 ? (
+        {!section.ok ? (
+          <SectionError />
+        ) : reviews.length > 0 ? (
           <>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {currentReviews.map((rev: Review) => (

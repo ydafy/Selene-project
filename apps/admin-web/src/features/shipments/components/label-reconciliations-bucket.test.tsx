@@ -2,6 +2,8 @@ import { afterEach, expect, it, mock, spyOn } from 'bun:test';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LabelReconciliationsBucket } from './label-reconciliations-bucket';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactState } from '@/shared/lib/user-contacts';
 import {
   resolveLabelReconciliationErrorMessage,
   type LabelReconciliation,
@@ -70,6 +72,7 @@ function harness(overrides: Record<string, unknown> = {}) {
   const resolved: unknown[] = [];
   const props = {
     cases: [base],
+    contactFor,
     isLoading: false,
     isError: false,
     isResolving: false,
@@ -430,4 +433,20 @@ it('falls back to a generic message for an unknown failure', async () => {
   h.type('note', 'nota');
   await h.click(CONFIRM_NONE);
   expect(h.html()).toContain(resolveLabelReconciliationErrorMessage(null));
+});
+
+const contactFor = (id: string | null | undefined): ContactState =>
+  id
+    ? {
+        status: 'ready',
+        contact: { id, name: `name-${id}`, email: `${id}@mail.mx` },
+      }
+    : { status: 'missing' };
+
+it('shows the seller and the buyer to contact on each card', () => {
+  const lines = nodes(harness().render()).filter((n) => n.type === ContactLine);
+  expect(lines.map((n) => n.props)).toEqual([
+    { role: 'seller', state: contactFor(base.sellerId) },
+    { role: 'buyer', state: contactFor(base.buyerId) },
+  ]);
 });

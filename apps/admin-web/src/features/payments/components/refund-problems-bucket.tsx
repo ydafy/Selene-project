@@ -4,6 +4,8 @@ import { ErrorState } from '@/shared/ui/error-state';
 import { Modal } from '@/shared/ui/modal';
 import { BucketEmptyState } from '@/shared/ui/bucket-empty-state';
 import { workbenchFocus } from '@/shared/ui/workbench-focus';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactLookup } from '@/shared/lib/user-contacts';
 import { centsToMoney } from '@/shared/utils/cents-to-money';
 import { formatCurrency } from '@/shared/utils/format-currency';
 import { formatTime } from '@/shared/utils/format-date';
@@ -30,6 +32,8 @@ interface RefundProblemsBucketProps {
   isLoading: boolean;
   isError: boolean;
   isResolving: boolean;
+  /** The buyer to contact for each problem; read by the panel in one batch. */
+  contactFor: ContactLookup;
   onRetry: () => void;
   /** Rejects with the server's stable error code on failure. */
   onResolve: (shipmentId: string, reference: string) => Promise<unknown>;
@@ -45,6 +49,7 @@ export const RefundProblemsBucket = ({
   isLoading,
   isError,
   isResolving,
+  contactFor,
   onRetry,
   onResolve,
 }: RefundProblemsBucketProps) => {
@@ -192,6 +197,9 @@ export const RefundProblemsBucket = ({
                 </dd>
               </div>
             </dl>
+            <div className="mt-3">
+              <ContactLine role="buyer" state={contactFor(problem.buyerId)} />
+            </div>
             <button
               type="button"
               onClick={() => setSelected(problem)}

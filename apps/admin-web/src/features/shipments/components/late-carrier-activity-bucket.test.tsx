@@ -2,6 +2,8 @@ import { afterEach, expect, it, mock, spyOn } from 'bun:test';
 import * as React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LateCarrierActivityBucket } from './late-carrier-activity-bucket';
+import { ContactLine } from '@/shared/ui/contact-line';
+import type { ContactState } from '@/shared/lib/user-contacts';
 import {
   resolveLateCarrierActivityErrorMessage,
   type LateCarrierActivity,
@@ -59,6 +61,9 @@ function harness(overrides: Record<string, unknown> = {}) {
   const acknowledged: Array<[string, string]> = [];
   const props = {
     cases: [base],
+    contactFor,
+    buyerContactFor: (orderId: string): ContactState =>
+      contactFor(`buyer-of-${orderId}`),
     isLoading: false,
     isError: false,
     isAcknowledging: false,
@@ -289,4 +294,20 @@ it('falls back to a generic message for an unknown failure', async () => {
   h.type('nota');
   await h.click(CONFIRM);
   expect(h.html()).toContain(resolveLateCarrierActivityErrorMessage(null));
+});
+
+const contactFor = (id: string | null | undefined): ContactState =>
+  id
+    ? {
+        status: 'ready',
+        contact: { id, name: `name-${id}`, email: `${id}@mail.mx` },
+      }
+    : { status: 'missing' };
+
+it('shows the seller and the buyer of the order to contact on each card', () => {
+  const lines = nodes(harness().render()).filter((n) => n.type === ContactLine);
+  expect(lines.map((n) => n.props)).toEqual([
+    { role: 'seller', state: contactFor(base.sellerId) },
+    { role: 'buyer', state: contactFor(`buyer-of-${base.orderId}`) },
+  ]);
 });

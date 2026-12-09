@@ -13,8 +13,8 @@ CREATE OR REPLACE FUNCTION public.fn_record_shipment_carrier_cancellation (
 DECLARE
   v_shipment public.shipments%ROWTYPE;
   v_operation public.shipment_cancellation_operations%ROWTYPE;
+  v_carrier public.shipment_carrier_cancellations%ROWTYPE;
   v_loss BIGINT;
-  v_now TIMESTAMPTZ;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
   IF p_outcome IS NULL OR p_outcome NOT IN ('accepted', 'refused', 'ambiguous')
@@ -37,15 +37,17 @@ BEGIN
     RAISE EXCEPTION 'INVALID_CARRIER_CANCELLATION_SOURCE';
   END IF;
 
-  IF v_operation.carrier_cancellation_outcome IS NOT NULL THEN
-    IF v_operation.carrier_cancellation_outcome = p_outcome
-       AND v_operation.carrier_balance_returned IS NOT DISTINCT FROM p_balance_returned
-       AND v_operation.carrier_balance_returned_at IS NOT DISTINCT FROM p_balance_returned_at THEN
+  -- The carrier row is written once; the operation lock keeps a second writer out.
+  SELECT * INTO v_carrier FROM public.shipment_carrier_cancellations WHERE shipment_id = p_shipment_id;
+  IF FOUND THEN
+    IF v_carrier.outcome = p_outcome
+       AND v_carrier.balance_returned IS NOT DISTINCT FROM p_balance_returned
+       AND v_carrier.balance_returned_at IS NOT DISTINCT FROM p_balance_returned_at THEN
       RETURN jsonb_build_object(
-        'carrier_cancellation_outcome', v_operation.carrier_cancellation_outcome,
-        'carrier_cancellation_recorded_at', v_operation.carrier_cancellation_recorded_at,
-        'carrier_balance_returned', v_operation.carrier_balance_returned,
-        'carrier_balance_returned_at', v_operation.carrier_balance_returned_at,
+        'carrier_cancellation_outcome', v_carrier.outcome,
+        'carrier_cancellation_recorded_at', v_carrier.recorded_at,
+        'carrier_balance_returned', v_carrier.balance_returned,
+        'carrier_balance_returned_at', v_carrier.balance_returned_at,
         'label_cost_loss_cents', v_operation.label_cost_loss_cents,
         'changed', FALSE);
     END IF;
@@ -62,27 +64,21 @@ BEGIN
     ELSE v_shipment.label_provider_cost_cents
   END;
 
-  -- The operation columns and the carrier row get the same values and one time
-  -- (#648: both copies are kept until the old columns are dropped).
-  v_now := clock_timestamp();
+  -- The label loss stays on the operation (S6); the carrier answer lives only in its row.
   UPDATE public.shipment_cancellation_operations
-    SET carrier_cancellation_outcome = p_outcome,
-        carrier_cancellation_recorded_at = v_now,
-        carrier_balance_returned = p_balance_returned,
-        carrier_balance_returned_at = p_balance_returned_at,
-        label_cost_loss_cents = v_loss
-    WHERE shipment_id = p_shipment_id
-    RETURNING * INTO v_operation;
+    SET label_cost_loss_cents = v_loss
+    WHERE shipment_id = p_shipment_id;
   INSERT INTO public.shipment_carrier_cancellations (shipment_id, outcome, recorded_at, balance_returned, balance_returned_at)
-    VALUES (p_shipment_id, p_outcome, v_now, p_balance_returned, p_balance_returned_at);
+    VALUES (p_shipment_id, p_outcome, clock_timestamp(), p_balance_returned, p_balance_returned_at)
+    RETURNING * INTO v_carrier;
   PERFORM internal.fn_assert_shipment_carrier_balance(p_shipment_id);
 
   RETURN jsonb_build_object(
-    'carrier_cancellation_outcome', v_operation.carrier_cancellation_outcome,
-    'carrier_cancellation_recorded_at', v_operation.carrier_cancellation_recorded_at,
-    'carrier_balance_returned', v_operation.carrier_balance_returned,
-    'carrier_balance_returned_at', v_operation.carrier_balance_returned_at,
-    'label_cost_loss_cents', v_operation.label_cost_loss_cents,
+    'carrier_cancellation_outcome', v_carrier.outcome,
+    'carrier_cancellation_recorded_at', v_carrier.recorded_at,
+    'carrier_balance_returned', v_carrier.balance_returned,
+    'carrier_balance_returned_at', v_carrier.balance_returned_at,
+    'label_cost_loss_cents', v_loss,
     'changed', TRUE);
 END;
 $function$;

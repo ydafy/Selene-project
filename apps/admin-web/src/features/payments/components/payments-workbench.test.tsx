@@ -94,6 +94,10 @@ if (process.env.PAYMENTS_WORKBENCH_CHILD !== '1') {
   const retryCalls: { retryRunId: string }[] = [];
   const queueSearches: string[] = [];
   let queueRefreshes = 0;
+  // Contacts are read by their own query; these pages are checked without one.
+  mock.module('@/shared/hooks/use-user-contacts', () => ({
+    useUserContacts: () => () => ({ status: 'missing' }),
+  }));
   mock.module('@/shared/hooks/use-debounce', () => ({
     useDebounce: (value: string) => value,
   }));
