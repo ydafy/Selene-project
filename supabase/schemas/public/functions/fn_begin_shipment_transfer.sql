@@ -15,8 +15,15 @@ DECLARE
   v_order public.orders%ROWTYPE;
   v_row public.admin_connect_payout_release_view%ROWTYPE;
   v_token UUID;
+  v_paused BOOLEAN;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  -- Payout pause (#777, odd/tasks/payout-emergency-pause.md S4, S8): FOR SHARE
+  -- waits for fn_admin_set_payouts_pause's FOR UPDATE, so a pause committed
+  -- after the Edge Function read it still stops the money here. Paused or a
+  -- missing settings row: no transfer starts.
+  SELECT payouts_paused INTO v_paused FROM public.system_settings WHERE id = 1 FOR SHARE;
+  IF NOT FOUND OR v_paused IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'PAYOUTS_PAUSED'; END IF;
   -- Match existing resume/terminal lock order: run, mapping, shipment. A
   -- cancellation owns only shipment/operation and reads transfer fences without
   -- locking mappings, so it cannot form a reverse-order lock cycle.

@@ -13,7 +13,17 @@ DECLARE
   v_token TEXT;
   v_stage TEXT;
   v_expires TIMESTAMPTZ;
+  v_paused BOOLEAN;
 BEGIN
+  -- Payout pause (#777, odd/tasks/payout-emergency-pause.md S4, S8): FOR SHARE
+  -- waits for fn_admin_set_payouts_pause's FOR UPDATE, so a pause committed
+  -- after the Edge Function read it still stops the money here. Paused or a
+  -- missing settings row: the fence never opens.
+  SELECT payouts_paused INTO v_paused FROM public.system_settings WHERE id = 1 FOR SHARE;
+  IF NOT FOUND OR v_paused IS DISTINCT FROM FALSE THEN
+    RAISE EXCEPTION 'PAYOUTS_PAUSED';
+  END IF;
+
   SELECT cpr.release_stage, cpr.release_stage_version, cpr.payout_claim_token,
          cpr.payout_claim_expires_at
   INTO v_stage, v_version, v_token, v_expires
