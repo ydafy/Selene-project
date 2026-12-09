@@ -221,10 +221,20 @@ select is(
 -- success:error_message, or the raised error; then whether dispute 9421
 -- changed; then the errors of the internal.ops_failures rows the call wrote for
 -- it (S6d).
+-- service_role holds no privilege on internal.ops_failures (#913), so the
+-- rows are read through these owner (SECURITY DEFINER) helpers.
+create function pg_temp.t9_last_failure() returns bigint language sql security definer as $$
+  select coalesce(max(f.id), 0) from internal.ops_failures f
+$$;
+create function pg_temp.t9_failure_log(p_last bigint) returns text language sql security definer as $$
+  select 'log ' || string_agg(f.source || ':' || f.code || ':' || (f.context ->> 'error'), ',' order by f.id)
+  from internal.ops_failures f
+  where f.id > p_last and f.context ->> 'dispute_id' = pg_temp.mu(9421)::text
+$$;
 create function pg_temp.t9_resolve(p_to text, p_actor uuid) returns text language plpgsql as $$
 declare
   v_before text := (select d::text from public.disputes d where d.id = pg_temp.mu(9421));
-  v_last bigint := (select coalesce(max(f.id), 0) from internal.ops_failures f);
+  v_last bigint := pg_temp.t9_last_failure();
   v_result text;
 begin
   begin
@@ -240,9 +250,7 @@ begin
   end;
   return v_result || '|' || case when (select d::text from public.disputes d where d.id = pg_temp.mu(9421)) = v_before
     then 'unchanged' else 'changed' end
-    || '|' || coalesce((select 'log ' || string_agg(f.source || ':' || f.code || ':' || (f.context ->> 'error'), ',' order by f.id)
-                        from internal.ops_failures f
-                        where f.id > v_last and f.context ->> 'dispute_id' = pg_temp.mu(9421)::text), 'no log');
+    || '|' || coalesce(pg_temp.t9_failure_log(v_last), 'no log');
 end $$;
 
 select set_config('request.jwt.claims', '{"role": "service_role"}', true);
