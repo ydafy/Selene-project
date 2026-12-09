@@ -349,7 +349,9 @@ Any active admin can turn the pause on. Every change records its author in `admi
 3. Write the reason (up to 500 characters) and select **Confirmar pausa**.
 4. Check that the panel shows **Pagos a vendedores pausados** with the reason, your user and the time.
 
-A release or a `resume-pending-payouts` run that read the pause as off before you turned it on finishes the run it already started. Wait 5 minutes for the next `resume-pending-payouts` run, then look at **En proceso** for payouts that left before the pause. The pause does not cancel a payout that Stripe already created. Each paused run logs `Payouts are paused: no further awaiting-balance run was claimed`, with the number of runs it claimed before the pause, in the `resume-pending-payouts` logs.
+A release or a `resume-pending-payouts` run that read the pause as off before you turned it on still stops before its next Stripe transfer or payout: the database step right before each one reads the pause and refuses. Only a Stripe call already sent, or whose database step finished, when the pause took effect finishes, and the pause does not cancel a payout that Stripe already created. Wait 5 minutes for the next `resume-pending-payouts` run, then look at **En proceso** for payouts that left before the pause. Each paused run logs `Payouts are paused: no further awaiting-balance run was claimed`, with the number of runs it claimed before the pause, in the `resume-pending-payouts` logs.
+
+A release stopped this way answers `payouts_paused`. If all its transfers had left, its run waits in **En proceso** and `resume-pending-payouts` creates the payout after you turn the pause off. If it stopped before a transfer, its run stays in **En proceso** with that shipment not transferred, the same state any refused transfer leaves, and only the same release sent again finishes it.
 
 ### Turn the pause off
 

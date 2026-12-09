@@ -812,6 +812,60 @@ describe('release-connect-payout handler', () => {
     ]);
   });
 
+  const pausedBody = {
+    success: false,
+    error: 'PAYOUTS_PAUSED',
+    code: 'payouts_paused',
+    retryable: true,
+  };
+  const pausedError = { code: 'P0001', message: 'PAYOUTS_PAUSED' };
+
+  it('answers payouts_paused when the begin-transfer RPC raises PAYOUTS_PAUSED, before any Stripe call (#777, S8)', async () => {
+    const { handler, effects } = setup({
+      rpc: (name) =>
+        name === 'fn_begin_shipment_transfer'
+          ? { data: null, error: pausedError }
+          : undefined,
+    });
+    expect(await call(handler, post(releaseBody))).toEqual({
+      status: 200,
+      body: pausedBody,
+    });
+    expect(effects.at(-1)).toEqual([
+      'rpc',
+      'fn_begin_shipment_transfer',
+      transferContext,
+    ]);
+    expect(hasStripeEffect(effects)).toBe(false);
+  });
+
+  it('answers payouts_paused when the fence RPC raises PAYOUTS_PAUSED and hands the run to the worker (#777, S8)', async () => {
+    const { handler, effects } = setup({
+      rpc: (name) => {
+        if (name === 'fn_begin_manual_payout_create_fence') {
+          return { data: null, error: pausedError };
+        }
+        if (name === 'fn_atomic_payout_resume_mapping') return ok(2);
+        return undefined;
+      },
+    });
+    expect(await call(handler, post(releaseBody))).toEqual({
+      status: 200,
+      body: pausedBody,
+    });
+    expect(effects.slice(-2).map((effect) => effect[1])).toEqual([
+      'fn_begin_manual_payout_create_fence',
+      'fn_atomic_payout_resume_mapping',
+    ]);
+    expect(effects.at(-1)?.[2]).toMatchObject({
+      p_run_id: 'run-1',
+      p_mode: 'pending',
+    });
+    expect(
+      effects.filter((effect) => effect[0] === 'stripe.payouts.create'),
+    ).toEqual([]);
+  });
+
   it('resumes a failed pre-Stripe run through the atomic resume RPC and stops on its refusal', async () => {
     const resumed = runRow({
       status: 'failed',

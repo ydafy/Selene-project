@@ -242,7 +242,8 @@ export type ResumeRunFailureReason =
   | 'claim_lease_expired'
   | 'webhook_terminal_interleaved'
   | 'run_shape_invalid'
-  | 'unresolved_create_outcome';
+  | 'unresolved_create_outcome'
+  | 'payouts_paused';
 
 export interface ResumeRunResult {
   runId: string;
@@ -845,6 +846,15 @@ async function processCreateClaim(
     // A stale claim token or a lost race: the worker aborts without calling
     // Stripe.
     await releaseClaimSafe(deps, claimed);
+    // A pause committed after this tick read it (#777, S8): the fence never
+    // opened, so the released run is claimed again once the pause is off.
+    if (toErrorText(error).includes('PAYOUTS_PAUSED')) {
+      return {
+        runId: claimed.run_id,
+        status: 'skipped',
+        reason: 'payouts_paused',
+      };
+    }
     const stale = toErrorText(error).includes('STALE_CLAIM');
     return {
       runId: claimed.run_id,
@@ -1001,7 +1011,12 @@ export async function resumePendingPayoutRuns(
     if (!claimed) break;
 
     try {
-      results.push(await processCreateClaim(deps, claimed));
+      const result = await processCreateClaim(deps, claimed);
+      results.push(result);
+      if (result.reason === 'payouts_paused') {
+        paused = true;
+        break;
+      }
     } catch (error: unknown) {
       // Validation or unexpected failure: release the claim and record it.
       await releaseClaimSafe(deps, claimed);

@@ -980,4 +980,37 @@ describe('resume-pending-payouts pause turned on mid-tick (#777, S6, S8)', () =>
       claimedBeforePause: 1,
     });
   });
+
+  test('a pause the fence RPC reports releases the claim, creates no payout and answers paused', async () => {
+    const result = await invoke({
+      rpc: {
+        fn_claim_awaiting_balance_payout_run: [ok([run]), ok([run])],
+        fn_claim_payout_create_reconciliation: [ok(null)],
+        fn_get_connect_account_actionability: [
+          ok([{ is_actionable: true, blocked_reason: null }]),
+        ],
+        fn_verify_payout_claim: [ok(true)],
+        fn_begin_payout_create_fence: [
+          { data: null, error: { code: 'P0001', message: 'PAYOUTS_PAUSED' } },
+        ],
+        fn_release_payout_claim: [ok(true)],
+      },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ paused: true, claimed: 1, errors: 0 });
+    expect(
+      result.effects.filter(
+        (effect) => 'stripe' in effect && effect.stripe === 'payouts.create',
+      ),
+    ).toEqual([]);
+    expect(
+      result.effects.filter(
+        (effect) =>
+          'rpc' in effect &&
+          (effect.rpc === 'fn_claim_awaiting_balance_payout_run' ||
+            effect.rpc === 'fn_release_payout_claim'),
+      ),
+    ).toHaveLength(2);
+  });
 });

@@ -1005,6 +1005,38 @@ describe('emergency payout pause (#777, S6)', () => {
     expect(summary.awaitingBalanceClaimed).toBe(1);
   });
 
+  test('a fence refused with PAYOUTS_PAUSED releases the claim, stops claiming and creates no payout (S8)', async () => {
+    const deps = createWorkerDeps({
+      createClaimQueue: [
+        claimedRun(),
+        claimedRun({ run_id: 'run-awaiting-2', claim_token: 'claim-token-2' }),
+        null,
+      ],
+      reconcileClaimQueue: [fencedRun(), null],
+      beginPayoutCreate: async () => {
+        throw new Error('P0001 PAYOUTS_PAUSED');
+      },
+    });
+
+    const summary = await resumePendingPayoutRuns(deps);
+
+    expect(summary.paused).toBe(true);
+    expect(deps.calls.createClaims).toHaveLength(1);
+    expect(deps.calls.claimReleases).toEqual([
+      { runId: claimedRun().run_id, claimToken: claimedRun().claim_token },
+    ]);
+    expect(deps.calls.stripePayoutCreates).toEqual([]);
+    expect(summary.results[0]).toEqual({
+      runId: claimedRun().run_id,
+      status: 'skipped',
+      reason: 'payouts_paused',
+    });
+    expect(summary.errors).toBe(0);
+    expect(summary.awaitingBalanceClaimed).toBe(1);
+    // Fenced runs are still reconciled, with a listing and never a create.
+    expect(deps.calls.stripePayoutLists).toHaveLength(1);
+  });
+
   test('reports paused: false and claims as usual when payouts run', async () => {
     const deps = createWorkerDeps({ createClaimQueue: [claimedRun(), null] });
 

@@ -521,6 +521,21 @@ function toFailureReason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The S5 answer while payouts are paused (#777). */
+function payoutsPausedResponse(): ReleaseConnectPayoutResponse {
+  return {
+    success: false,
+    error: 'PAYOUTS_PAUSED',
+    code: 'payouts_paused',
+    retryable: true,
+  };
+}
+
+/** The SQL pause gate's refusal (#777, S8), raised before any write. */
+function isPayoutsPausedRefusal(error: unknown): boolean {
+  return toFailureReason(error).includes('PAYOUTS_PAUSED');
+}
+
 type ExecutorClaimConflict = 'live' | 'stale';
 
 /**
@@ -667,6 +682,10 @@ export function createShipmentTransferAdapters(rpc: {
   return {
     beginShipmentTransfer: async (args) => {
       const { data, error } = await rpc.begin(args);
+      // The SQL pause gate refused before writing anything (#777, S8).
+      if (isRecord(error) && error.message === 'PAYOUTS_PAUSED') {
+        throw new ConnectPayoutReleaseError('PAYOUTS_PAUSED', 409);
+      }
       if (error) {
         throw new ConnectPayoutReleaseError(
           'SHIPMENT_TRANSFER_BEGIN_FAILED',
@@ -779,12 +798,7 @@ export async function releaseConnectPayout(
   // call, for a new release, a replay and a retry alike. A release that read it
   // as off before it was turned on finishes the run it already started.
   if (await deps.isPayoutsPaused()) {
-    return {
-      success: false,
-      error: 'PAYOUTS_PAUSED',
-      code: 'payouts_paused',
-      retryable: true,
-    };
+    return payoutsPausedResponse();
   }
 
   let request: OriginalReleaseRequest;
@@ -1056,7 +1070,16 @@ export async function releaseConnectPayout(
       };
       // SQL revalidates ownership under the shared shipment lock and commits
       // the possible-effect marker before returning authority for one call.
-      const started = await deps.beginShipmentTransfer(transferContext);
+      let started: unknown;
+      try {
+        started = await deps.beginShipmentTransfer(transferContext);
+      } catch (error) {
+        // A pause committed after the first read (#777, S8): SQL wrote nothing
+        // for this shipment and the run keeps its stage, so replaying the same
+        // release after the pause resumes it, like any other refused begin.
+        if (isPayoutsPausedRefusal(error)) return payoutsPausedResponse();
+        throw error;
+      }
       assertTransferEnvelope(started, {
         stripeAccountId: row.stripe_account_id,
         amount: row.release_amount_cents,
@@ -1142,7 +1165,22 @@ export async function releaseConnectPayout(
   }
 
   let payout: { id: string };
-  const fencedVersion = await openPayoutCreateFence(deps, run.id);
+  let fencedVersion: number;
+  try {
+    fencedVersion = await openPayoutCreateFence(deps, run.id);
+  } catch (error) {
+    if (!isPayoutsPausedRefusal(error)) throw error;
+    // A pause committed after the first read (#777, S8): the fence never
+    // opened. A run whose transfers are all done waits in
+    // awaiting_connected_balance, like an insufficient balance, so
+    // resume-pending-payouts creates the payout once the pause is off.
+    if (hasSingleModalSettlement) {
+      assertResumeApplied(
+        await deps.markRunPendingReconciliation(resumeIntent),
+      );
+    }
+    return payoutsPausedResponse();
+  }
 
   // Revalidate current release eligibility inside the fence, immediately
   // before Stripe: an active dispute or another eligibility/amount change

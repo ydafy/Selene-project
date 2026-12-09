@@ -3535,3 +3535,149 @@ describe('emergency payout pause (#777, S5)', () => {
     expect(deps.calls.payouts).toHaveLength(1);
   });
 });
+
+describe('payout pause raised by the SQL gate (#777, S5, S8)', () => {
+  const request = {
+    actorId: 'admin-1',
+    sellerId: 'seller-1',
+    shipmentIds: ['shipment-1'],
+    idempotencyKey: 'paused-key',
+  };
+  const paused = {
+    success: false,
+    error: 'PAYOUTS_PAUSED',
+    code: 'payouts_paused',
+    retryable: true,
+  };
+  const singleModal = (overrides: Partial<RetryReleaseDependencies> = {}) =>
+    createDeps({
+      loadReleaseOrders: async () => [
+        {
+          id: 'order-1',
+          stripe_charge_id: 'ch_server',
+          stripe_transfer_group: 'group_server',
+        },
+      ],
+      ...overrides,
+    });
+
+  it('answers the paused refusal when the transfer begin raises PAYOUTS_PAUSED, sending nothing', async () => {
+    const deps = singleModal({
+      beginShipmentTransfer: async () => {
+        throw new ConnectPayoutReleaseError('PAYOUTS_PAUSED', 409);
+      },
+    });
+    expect(await releaseConnectPayout(request, deps)).toEqual(paused);
+    expect(deps.calls.transfers).toEqual([]);
+    expect(deps.calls.transferCompletions).toEqual([]);
+    expect(deps.calls.fenceBegins).toEqual([]);
+    expect(deps.calls.payouts).toEqual([]);
+    // The run keeps its stage, so a replay of the same release resumes it.
+    expect(deps.calls.updates).toEqual([]);
+  });
+
+  it('hands a transferred run to the worker and answers paused when the fence raises PAYOUTS_PAUSED', async () => {
+    const deps = singleModal({
+      beginPayoutCreateFence: async (input) => {
+        deps.calls.fenceBegins.push(input);
+        throw new Error('P0001 PAYOUTS_PAUSED');
+      },
+    });
+    expect(await releaseConnectPayout(request, deps)).toEqual(paused);
+    expect(deps.calls.transfers).toHaveLength(1);
+    expect(deps.calls.fenceBegins).toEqual([{ runId: 'run-1' }]);
+    expect(deps.calls.payouts).toEqual([]);
+    expect(deps.calls.fenceFailures).toEqual([]);
+    expect(deps.calls.fenceAborts).toEqual([]);
+    // awaiting_connected_balance: resume-pending-payouts creates the payout
+    // after the pause is turned off.
+    expect(deps.calls.updates).toEqual([
+      {
+        runId: 'run-1',
+        expectedStatus: 'pending_reconciliation',
+        expectedStage: 'release_accepted',
+        expectedVersion: 1,
+        shipmentIds: ['shipment-1'],
+        parent: null,
+      },
+    ]);
+  });
+
+  it('answers paused for a legacy run whose fence raises PAYOUTS_PAUSED, without a stage write', async () => {
+    const deps = createDeps({
+      beginPayoutCreateFence: async () => {
+        throw new Error('P0001 PAYOUTS_PAUSED');
+      },
+    });
+    expect(await releaseConnectPayout(request, deps)).toEqual(paused);
+    expect(deps.calls.payouts).toEqual([]);
+    expect(deps.calls.updates).toEqual([]);
+    expect(deps.calls.fenceFailures).toEqual([]);
+  });
+
+  it('keeps PAYOUTS_PAUSED from the begin-transfer RPC instead of a 500', async () => {
+    const ports = releaseModule.createShipmentTransferAdapters({
+      begin: async () => ({
+        data: null,
+        error: { code: 'P0001', message: 'PAYOUTS_PAUSED' },
+      }),
+      complete: async () => ({ data: true, error: null }),
+    });
+    await expect(
+      ports.beginShipmentTransfer({
+        p_run_id: 'run-1',
+        p_shipment_id: 'shipment-1',
+        p_expected_stage_version: 1,
+      }),
+    ).rejects.toEqual(new ConnectPayoutReleaseError('PAYOUTS_PAUSED', 409));
+  });
+});
+
+describe('pause mid-loop (#777, S8)', () => {
+  it('a PAYOUTS_PAUSED begin on the second shipment keeps the first transfer, writes no stage and sends no payout', async () => {
+    const deps = createDeps({
+      loadReleaseRows: async () => [
+        completedShipment({ shipment_id: 'shipment-1', order_id: 'order-1' }),
+        completedShipment({ shipment_id: 'shipment-2', order_id: 'order-1' }),
+      ],
+      loadReleaseOrders: async () => [
+        {
+          id: 'order-1',
+          stripe_charge_id: 'ch_server',
+          stripe_transfer_group: 'group_server',
+        },
+      ],
+    });
+    const original = deps.beginShipmentTransfer;
+    let begins = 0;
+    deps.beginShipmentTransfer = async (args) => {
+      begins += 1;
+      if (begins === 2) {
+        throw new ConnectPayoutReleaseError('PAYOUTS_PAUSED', 409);
+      }
+      return original(args);
+    };
+
+    expect(
+      await releaseConnectPayout(
+        {
+          actorId: 'admin-1',
+          sellerId: 'seller-1',
+          shipmentIds: ['shipment-1', 'shipment-2'],
+          idempotencyKey: 'mid-loop-key',
+        },
+        deps,
+      ),
+    ).toEqual({
+      success: false,
+      error: 'PAYOUTS_PAUSED',
+      code: 'payouts_paused',
+      retryable: true,
+    });
+    expect(begins).toBe(2);
+    expect(deps.calls.transfers).toHaveLength(1);
+    expect(deps.calls.fenceBegins).toEqual([]);
+    expect(deps.calls.payouts).toEqual([]);
+    expect(deps.calls.updates).toEqual([]);
+  });
+});
