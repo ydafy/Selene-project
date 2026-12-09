@@ -3,6 +3,7 @@ import { PauseCircle, PlayCircle } from 'lucide-react';
 import { formatTime } from '@/shared/utils/format-date';
 import { workbenchFocus } from '@/shared/ui/workbench-focus';
 import {
+  isConfirmingResume,
   PAUSE_REASON_MAX_LENGTH,
   validatePauseReason,
   type PayoutsPauseState,
@@ -33,7 +34,9 @@ export const PayoutPausePanel = ({
   onResume,
 }: PayoutPausePanelProps) => {
   const [writing, setWriting] = useState(false);
-  const [confirmingResume, setConfirmingResume] = useState(false);
+  const [confirmingResumeFor, setConfirmingResumeFor] = useState<string | null>(
+    null,
+  );
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
 
@@ -69,6 +72,7 @@ export const PayoutPausePanel = ({
   ) : null;
 
   if (state.paused) {
+    const confirmingResume = isConfirmingResume(confirmingResumeFor, state);
     return (
       <section
         role="alert"
@@ -99,7 +103,7 @@ export const PayoutPausePanel = ({
               <button
                 type="button"
                 disabled={isSaving}
-                onClick={() => setConfirmingResume(false)}
+                onClick={() => setConfirmingResumeFor(null)}
                 className={secondary}
               >
                 Cancelar
@@ -109,7 +113,7 @@ export const PayoutPausePanel = ({
                 disabled={isSaving}
                 onClick={() => {
                   void onResume()
-                    .then(() => setConfirmingResume(false))
+                    .then(() => setConfirmingResumeFor(null))
                     .catch(() => undefined);
                 }}
                 className={secondary}
@@ -121,7 +125,7 @@ export const PayoutPausePanel = ({
             <button
               type="button"
               disabled={isSaving}
-              onClick={() => setConfirmingResume(true)}
+              onClick={() => setConfirmingResumeFor(state.pausedAt)}
               className={`${secondary} inline-flex shrink-0 items-center gap-2`}
             >
               <PlayCircle size={14} aria-hidden />

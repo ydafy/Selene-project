@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import {
   PAUSE_REASON_MAX_LENGTH,
+  isConfirmingResume,
   parsePayoutsPause,
   payoutsPauseErrorMessage,
   validatePauseReason,
@@ -117,5 +118,46 @@ describe('formatConnectPayoutReleaseError with the payout pause', () => {
     ).toBe(
       'Los pagos a vendedores están pausados. Reanúdalos en esta pantalla para liberar el pago.',
     );
+  });
+});
+
+describe('isConfirmingResume (#777, S7)', () => {
+  const pause = (pausedAt: string) => ({
+    paused: true,
+    reason: 'Revisión',
+    pausedAt,
+    pausedByUsername: 'ana',
+  });
+
+  it('keeps the confirmation open while the same pause is shown', () => {
+    expect(
+      isConfirmingResume(
+        '2026-12-08T12:00:00.000Z',
+        pause('2026-12-08T12:00:00.000Z'),
+      ),
+    ).toBe(true);
+  });
+
+  it('drops the confirmation opened for an earlier pause', () => {
+    expect(
+      isConfirmingResume(
+        '2026-12-08T12:00:00.000Z',
+        pause('2026-12-09T08:00:00.000Z'),
+      ),
+    ).toBe(false);
+  });
+
+  it('is closed when no confirmation was opened or payouts run', () => {
+    expect(isConfirmingResume(null, pause('2026-12-08T12:00:00.000Z'))).toBe(
+      false,
+    );
+    expect(
+      isConfirmingResume('2026-12-08T12:00:00.000Z', {
+        paused: false,
+        reason: null,
+        pausedAt: null,
+        pausedByUsername: null,
+      }),
+    ).toBe(false);
   });
 });

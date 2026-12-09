@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { fetchPayoutsPause, setPayoutsPause } from '../lib/payouts-pause-api';
 import { payoutsPauseErrorMessage } from '../logic/payouts-pause';
+import { writePayoutsPauseCache } from '../logic/payouts-pause-cache';
 import { PAYOUTS_PAUSE_KEY } from './payment-query-keys';
 
 /** Reads the emergency payout pause and turns it on or off (#777). */
@@ -13,8 +14,8 @@ export function usePayoutsPause() {
   });
   const mutation = useMutation({
     mutationFn: setPayoutsPause,
-    onSuccess: (state) => {
-      queryClient.setQueryData(PAYOUTS_PAUSE_KEY, state);
+    onSuccess: async (state) => {
+      await writePayoutsPauseCache(queryClient, state);
       toast.success(
         state.paused
           ? 'Pagos a vendedores pausados.'

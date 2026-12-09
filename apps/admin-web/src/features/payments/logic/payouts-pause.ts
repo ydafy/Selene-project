@@ -58,6 +58,19 @@ const SERVER_MESSAGES: Record<string, string> = {
     'Falta la configuración del sistema. Los pagos a vendedores siguen detenidos.',
 };
 
+/**
+ * The resume confirmation belongs to the pause it was opened for, named by
+ * its start time. A later pause starts with its own first step (#777).
+ */
+export function isConfirmingResume(
+  confirmingFor: string | null,
+  state: PayoutsPauseState,
+): boolean {
+  return (
+    state.paused && confirmingFor !== null && confirmingFor === state.pausedAt
+  );
+}
+
 export function payoutsPauseErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : '';
   return (
