@@ -1,0 +1,42 @@
+meta {
+  name: payouts-pause-admin-off
+  type: http
+  seq: 210
+}
+
+post {
+  url: {{baseUrl}}/rest/v1/rpc/fn_admin_set_payouts_pause
+  body: json
+  auth: none
+}
+
+headers {
+  apikey: {{publishableKey}}
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "p_paused": false
+  }
+}
+
+tests {
+  test("an admin resumes payouts and the details are cleared", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()).to.deep.equal([
+      {
+        paused: false,
+        reason: null,
+        paused_at: null,
+        paused_by: null,
+        paused_by_username: null,
+      },
+    ]);
+  });
+}
+
+docs {
+  #777, S3. Ends the pause payouts-pause-admin-on started, so later runs of the collection
+  find payouts running.
+}
