@@ -7,6 +7,7 @@ import { findMisplacedMarkdown } from './markdown-placement';
 const root = join(import.meta.dir, '..', '..');
 
 describe('Markdown placement (probes)', () => {
+  // .pi/notes.md checks that only .pi/agents/, not all of .pi/, is a home.
   it('reports Markdown next to code', () => {
     expect(
       findMisplacedMarkdown([

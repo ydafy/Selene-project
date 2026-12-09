@@ -1,7 +1,7 @@
 -- The system_settings row (id = 1) for the pgTAP files (#929). Include it
 -- after `select plan(n);` with `\ir ../fixtures/settings.psql` (money.psql
--- includes it already). It writes every column, so a test sees these values
--- whether or not the seed ran, and the file's rollback restores the old row.
+-- includes it already). It writes every column (package_presets gets its
+-- column default), so a test sees these values whether or not the seed ran, and the file's rollback restores the old row.
 -- A test that needs another value (Envia label settings, checkout recovery)
 -- sets it with its own update.
 insert into public.system_settings (

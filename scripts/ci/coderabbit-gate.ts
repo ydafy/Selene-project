@@ -31,6 +31,8 @@ export const CRITICAL_PATHS = [
   '.agents/skills/selene-maintenance-routine/**',
   '.agents/skills/selene-technical-writing/**',
   '.agents/skills/verify-selene/**',
+  // Project subagents, such as the pre-merge reviewer (#953).
+  '.pi/agents/**',
   'docs/go-live.md',
   'docs/findings.md',
   'docs/conventions.md',
