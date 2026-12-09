@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { ilikeAnyFilter } from '@/shared/lib/postgrest-search';
 import { supabase } from '@/shared/lib/supabase';
 
 export const useActiveDisputes = (
@@ -30,8 +31,9 @@ export const useActiveDisputes = (
         if (isUUID) {
           query = query.or(`dispute_id.eq.${search},order_id.eq.${search}`);
         } else {
+          // Case-insensitive literal match; the helper escapes the text.
           query = query.or(
-            `buyer_username.ilike.%${search}%,seller_username.ilike.%${search}%`,
+            ilikeAnyFilter(['buyer_username', 'seller_username'], search),
           );
         }
       }
