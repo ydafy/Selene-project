@@ -7,7 +7,8 @@ import {
   type CronWatchJob,
   type CronWatchReport,
   type OpsFailureEvent,
-  type OpsFailureRow,
+  type OpsFailureMark,
+  type OpsFailureReport,
 } from './handler';
 import type { CronHealthRow } from './health';
 
@@ -31,14 +32,124 @@ const healthyRow = (jobname: string, jobid = 1): CronHealthRow => ({
 const minutesAgo = (minutes: number): string =>
   new Date(NOW.getTime() - minutes * 60_000).toISOString();
 
+/** One internal.ops_failures row, as a writer inserts it. */
+interface OpsRow {
+  source: string;
+  code: string;
+  context: Record<string, unknown>;
+  occurred_at: string;
+}
+
 interface OpsFailureOptions {
-  list?: {
-    data: OpsFailureRow[] | null;
+  /** Rows waiting in internal.ops_failures before the first run. */
+  rows?: OpsRow[];
+  /** Replaces the fake fn_ops_failures_sync result (an error). */
+  syncResult?: {
+    data: OpsFailureReport[] | null;
     error: { message: string } | null;
   };
+  syncThrows?: boolean;
   /** Per event, whether Sentry acknowledged it (a boolean applies to all). */
   delivered?: boolean | boolean[];
-  deleteResult?: { data: number | null; error: { message: string } | null };
+  reportThrows?: boolean;
+  markResult?: { data: number | null; error: { message: string } | null };
+  markThrows?: boolean;
+}
+
+const OPS_SUBJECT_KEYS = [
+  'shipment_id',
+  'dispute_id',
+  'order_id',
+  'seller_id',
+  'product_id',
+  'target_id',
+];
+const HOUR_MS = 3_600_000;
+
+/**
+ * In-memory fn_ops_failures_sync and fn_ops_failures_mark_reported (#913),
+ * pinned against the SQL by supabase/tests/database/ops_failure_watch.test.sql:
+ * sync folds the rows by (source, code, subject), drops a fully reported
+ * failure quiet for a day, and returns the unreported ones never delivered or
+ * delivered 24 hours ago or more; mark is a compare-and-set on reported_at.
+ */
+function fakeOpsWatch(rows: OpsRow[]) {
+  const pending = [...rows];
+  const state = new Map<string, OpsFailureReport>();
+  let offsetHours = 0;
+  const clock = () => new Date(NOW.getTime() + offsetHours * HOUR_MS);
+  const subjectOf = (context: Record<string, unknown>) => {
+    const key = OPS_SUBJECT_KEYS.find(
+      (k) => typeof context[k] === 'string' || typeof context[k] === 'number',
+    );
+    return key ? `${key}:${String(context[key])}` : '';
+  };
+  const sync = (limit: number): OpsFailureReport[] => {
+    for (const row of pending.splice(0)) {
+      const subject = subjectOf(row.context);
+      const key = [row.source, row.code, subject].join('|');
+      const stored = state.get(key);
+      if (!stored) {
+        state.set(key, {
+          source: row.source,
+          code: row.code,
+          subject,
+          failure_count: 1,
+          first_seen_at: row.occurred_at,
+          last_seen_at: row.occurred_at,
+          context: row.context,
+          reported_at: null,
+        });
+      } else {
+        stored.failure_count += 1;
+        if (row.occurred_at >= stored.last_seen_at) {
+          stored.last_seen_at = row.occurred_at;
+          stored.context = row.context;
+        }
+      }
+    }
+    const now = clock().getTime();
+    for (const [key, failure] of state) {
+      if (
+        failure.failure_count === 0 &&
+        Date.parse(failure.last_seen_at) < now - 24 * HOUR_MS
+      )
+        state.delete(key);
+    }
+    return [...state.values()]
+      .filter(
+        (f) =>
+          f.failure_count > 0 &&
+          (f.reported_at === null ||
+            Date.parse(f.reported_at) <= now - 24 * HOUR_MS),
+      )
+      .sort((a, b) => a.first_seen_at.localeCompare(b.first_seen_at))
+      .slice(0, limit)
+      .map((f) => ({ ...f }));
+  };
+  const mark = (marks: OpsFailureMark[]): number => {
+    let updated = 0;
+    for (const m of marks) {
+      const stored = state.get([m.source, m.code, m.subject].join('|'));
+      if (!stored || stored.reported_at !== m.reported_at) continue;
+      stored.reported_at = clock().toISOString();
+      stored.failure_count = Math.max(
+        stored.failure_count - m.failure_count,
+        0,
+      );
+      updated += 1;
+    }
+    return updated;
+  };
+  return {
+    sync,
+    mark,
+    add: (more: OpsRow[]) => pending.push(...more),
+    advance: (hours: number) => {
+      offsetHours += hours;
+    },
+    clock,
+  };
 }
 
 interface CronWatchOptions {
@@ -220,10 +331,11 @@ function setup(
   let onReport: (() => Promise<void>) | undefined;
   let rpcCalls = 0;
   let monitorRuns = 0;
-  let listCalls = 0;
-  const listLimits: number[] = [];
+  const opsFake = fakeOpsWatch(ops.rows ?? []);
+  let opsDelivered = ops.delivered;
+  const opsSyncLimits: number[] = [];
   const reportedBatches: OpsFailureEvent[][] = [];
-  const deletedBatches: number[][] = [];
+  const opsMarkCalls: OpsFailureMark[][] = [];
   const deps: CronWatchdogDeps = {
     getCronSecret: () => secret,
     now: () => NOW,
@@ -265,19 +377,21 @@ function setup(
       markResults.push(result.data);
       return result;
     },
-    listOpsFailures: async (limit) => {
-      listCalls += 1;
-      listLimits.push(limit);
-      return ops.list ?? { data: [], error: null };
+    syncOpsFailures: async (limit) => {
+      opsSyncLimits.push(limit);
+      if (ops.syncThrows) throw new Error('network down');
+      return ops.syncResult ?? { data: opsFake.sync(limit), error: null };
     },
     reportOpsFailures: async (events) => {
       reportedBatches.push(events);
-      const delivered = ops.delivered ?? true;
+      if (ops.reportThrows) throw new Error('sentry down');
+      const delivered = opsDelivered ?? true;
       return Array.isArray(delivered) ? delivered : events.map(() => delivered);
     },
-    deleteOpsFailures: async (ids) => {
-      deletedBatches.push(ids);
-      return ops.deleteResult ?? { data: ids.length, error: null };
+    markOpsFailuresReported: async (marks) => {
+      opsMarkCalls.push(marks);
+      if (ops.markThrows) throw new Error('network down');
+      return ops.markResult ?? { data: opsFake.mark(marks), error: null };
     },
     runMonitored: async (fn) => {
       monitorRuns += 1;
@@ -306,26 +420,25 @@ function setup(
     messages,
     logs,
     reportedBatches,
-    deletedBatches,
-    listLimits,
+    opsMarkCalls,
+    opsSyncLimits,
+    addOpsRows: opsFake.add,
+    advanceOps: opsFake.advance,
+    setOpsDelivered: (delivered: boolean | boolean[]) => {
+      opsDelivered = delivered;
+    },
     rpcCalls: () => rpcCalls,
-    listCalls: () => listCalls,
     monitorRuns: () => monitorRuns,
   };
 }
 
-const failureRow = (
-  id: number,
+/** A row written `ago` minutes before NOW. */
+const opsRow = (
   source: string,
   code: string,
-  context: Record<string, unknown> = {},
-): OpsFailureRow => ({
-  id,
-  source,
-  code,
-  context,
-  occurred_at: minutesAgo(id),
-});
+  context: Record<string, unknown>,
+  ago: number,
+): OpsRow => ({ source, code, context, occurred_at: minutesAgo(ago) });
 
 const post = (headers: Record<string, string> = {}) =>
   new Request('https://example.test/cron-watchdog', {
@@ -412,7 +525,7 @@ describe('cron-watchdog handler', () => {
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain('permission denied');
     expect(ctx.messages).toHaveLength(0);
-    expect(ctx.listCalls()).toBe(0);
+    expect(ctx.opsSyncLimits).toEqual([]);
   });
 
   it('returns 200 with an empty list and sends nothing to Sentry when healthy', async () => {
@@ -426,7 +539,7 @@ describe('cron-watchdog handler', () => {
     expect(await response.json()).toEqual({
       checked: 2,
       unhealthy: [],
-      opsFailures: { reported: 0, deleted: 0, kept: 0 },
+      opsFailures: { reported: 0, marked: 0, kept: 0 },
     });
     expect(ctx.messages).toHaveLength(0);
     expect(ctx.rpcCalls()).toBe(1);
@@ -448,7 +561,7 @@ describe('cron-watchdog handler', () => {
         { jobname: 'weekly', reason: 'unsupported-schedule' },
         { jobname: 'zz-fail', reason: 'failed' },
       ],
-      opsFailures: { reported: 0, deleted: 0, kept: 0 },
+      opsFailures: { reported: 0, marked: 0, kept: 0 },
     });
     expect(ctx.messages).toEqual([
       {
@@ -488,7 +601,7 @@ describe('cron-watchdog handler', () => {
     expect(await response.json()).toEqual({
       checked: 2,
       unhealthy: [{ jobname: 'dispatch-push', reason: 'http-failed' }],
-      opsFailures: { reported: 0, deleted: 0, kept: 0 },
+      opsFailures: { reported: 0, marked: 0, kept: 0 },
     });
     expect(ctx.messages).toEqual([
       {
@@ -542,7 +655,7 @@ describe('cron-watchdog handler', () => {
         { jobname: 'b-late', reason: 'overdue' },
         { jobname: 'c-weekly', reason: 'unsupported-schedule' },
       ],
-      opsFailures: { reported: 0, deleted: 0, kept: 0 },
+      opsFailures: { reported: 0, marked: 0, kept: 0 },
     });
     expect(ctx.messages.map((m) => m.message)).toEqual([
       'cron a-failed failed',
@@ -584,29 +697,30 @@ describe('cron-watchdog handler', () => {
 
     expect(response.status).toBe(405);
     expect(ctx.rpcCalls()).toBe(0);
-    expect(ctx.listCalls()).toBe(0);
+    expect(ctx.opsSyncLimits).toEqual([]);
   });
 });
 
-describe('cron-watchdog ops failures (internal.ops_failures)', () => {
+describe('cron-watchdog ops failures (fn_ops_failures_sync, #913)', () => {
   const authorized = () => post({ 'x-cron-secret': SECRET });
   const failedJob = (): CronHealthRow => ({
     ...healthyRow('zz-fail'),
     last_status: 'failed',
   });
 
-  it('reports each failure as one Sentry event after the health report, then deletes the reported ids', async () => {
+  it('reports each failure the sync returns as one Sentry event after the health report, then marks the delivered ones', async () => {
     const ctx = setup({ data: [failedJob()], error: null }, SECRET, {
-      list: {
-        data: [
-          failureRow(7, 'fn_cron_return_delivery_timeout', 'P0001', {
-            dispute_id: 'd-1',
-            error: 'boom',
-          }),
-          failureRow(9, 'fn_update_product_fts', '22001'),
-        ],
-        error: null,
-      },
+      rows: [
+        opsRow('fn_notify_held_payouts', 'P0001', { shipment_id: 's-1' }, 50),
+        opsRow('fn_notify_held_payouts', 'P0001', { shipment_id: 's-1' }, 40),
+        opsRow(
+          'fn_notify_held_payouts',
+          'P0001',
+          { shipment_id: 's-1', error: 'boom' },
+          30,
+        ),
+        opsRow('fn_update_product_fts', '22001', {}, 20),
+      ],
     });
     const response = await ctx.handler(authorized());
 
@@ -614,61 +728,130 @@ describe('cron-watchdog ops failures (internal.ops_failures)', () => {
     expect(await response.json()).toEqual({
       checked: 1,
       unhealthy: [{ jobname: 'zz-fail', reason: 'failed' }],
-      opsFailures: { reported: 2, deleted: 2, kept: 0 },
+      opsFailures: { reported: 2, marked: 2, kept: 0 },
     });
     expect(ctx.messages.map((m) => m.message)).toEqual(['cron zz-fail failed']);
-    expect(ctx.listLimits).toEqual([25]);
+    expect(ctx.opsSyncLimits).toEqual([25]);
     expect(ctx.reportedBatches).toEqual([
       [
         {
-          message: 'ops failure: fn_cron_return_delivery_timeout P0001',
-          fingerprint: [
-            'ops-failure',
-            'fn_cron_return_delivery_timeout',
-            'P0001',
-          ],
+          message:
+            'ops failure: fn_notify_held_payouts P0001 (3 occurrences since the last report)',
+          fingerprint: ['ops-failure', 'fn_notify_held_payouts', 'P0001'],
           tags: {
-            'ops.source': 'fn_cron_return_delivery_timeout',
+            'ops.source': 'fn_notify_held_payouts',
             'ops.code': 'P0001',
           },
           extra: {
-            ops_failure_id: 7,
-            context: { dispute_id: 'd-1', error: 'boom' },
-            occurred_at: minutesAgo(7),
+            subject: 'shipment_id:s-1',
+            failure_count: 3,
+            first_seen_at: minutesAgo(50),
+            last_seen_at: minutesAgo(30),
+            context: { shipment_id: 's-1', error: 'boom' },
           },
         },
         {
           message: 'ops failure: fn_update_product_fts 22001',
           fingerprint: ['ops-failure', 'fn_update_product_fts', '22001'],
           tags: { 'ops.source': 'fn_update_product_fts', 'ops.code': '22001' },
-          extra: { ops_failure_id: 9, context: {}, occurred_at: minutesAgo(9) },
+          extra: {
+            subject: '',
+            failure_count: 1,
+            first_seen_at: minutesAgo(20),
+            last_seen_at: minutesAgo(20),
+            context: {},
+          },
         },
       ],
     ]);
-    expect(ctx.deletedBatches).toEqual([[7, 9]]);
+    expect(ctx.opsMarkCalls).toEqual([
+      [
+        {
+          source: 'fn_notify_held_payouts',
+          code: 'P0001',
+          subject: 'shipment_id:s-1',
+          failure_count: 3,
+          reported_at: null,
+        },
+        {
+          source: 'fn_update_product_fts',
+          code: '22001',
+          subject: '',
+          failure_count: 1,
+          reported_at: null,
+        },
+      ],
+    ]);
   });
 
-  it('sends nothing to Sentry and deletes nothing when there are no failures', async () => {
-    const ctx = setup({ data: [healthyRow('a')], error: null }, SECRET, {
-      list: { data: [], error: null },
+  it('reports a failure that repeats on every run once, then once a day with the count since the last report', async () => {
+    const repeat = () =>
+      opsRow('fn_notify_held_payouts', 'P0001', { shipment_id: 's-1' }, 1);
+    const ctx = setup({ data: [], error: null }, SECRET, { rows: [repeat()] });
+
+    await ctx.handler(authorized());
+    // The same notice fails on every hourly run for the next 23 hours.
+    for (let hour = 1; hour < 24; hour += 1) {
+      ctx.advanceOps(1);
+      ctx.addOpsRows([repeat()]);
+      const response = await ctx.handler(authorized());
+      expect((await response.json()).opsFailures).toEqual({
+        reported: 0,
+        marked: 0,
+        kept: 0,
+      });
+    }
+    expect(ctx.reportedBatches.flat().map((e) => e.message)).toEqual([
+      'ops failure: fn_notify_held_payouts P0001',
+    ]);
+
+    ctx.advanceOps(1);
+    ctx.addOpsRows([repeat()]);
+    await ctx.handler(authorized());
+
+    expect(ctx.reportedBatches.flat().map((e) => e.message)).toEqual([
+      'ops failure: fn_notify_held_payouts P0001',
+      'ops failure: fn_notify_held_payouts P0001 (24 occurrences since the last report)',
+    ]);
+  });
+
+  it('reports a new subject of the same source and code at once', async () => {
+    const ctx = setup({ data: [], error: null }, SECRET, {
+      rows: [
+        opsRow('fn_notify_held_payouts', 'P0001', { shipment_id: 's-1' }, 1),
+      ],
     });
+    await ctx.handler(authorized());
+    ctx.addOpsRows([
+      opsRow('fn_notify_held_payouts', 'P0001', { shipment_id: 's-1' }, 1),
+      opsRow('fn_notify_held_payouts', 'P0001', { shipment_id: 's-2' }, 1),
+    ]);
+    await ctx.handler(authorized());
+
+    expect(
+      ctx.reportedBatches.map((batch) => batch.map((e) => e.extra.subject)),
+    ).toEqual([['shipment_id:s-1'], ['shipment_id:s-2']]);
+  });
+
+  it('sends nothing to Sentry and marks nothing when there are no failures', async () => {
+    const ctx = setup({ data: [healthyRow('a')], error: null });
     const response = await ctx.handler(authorized());
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       checked: 1,
       unhealthy: [],
-      opsFailures: { reported: 0, deleted: 0, kept: 0 },
+      opsFailures: { reported: 0, marked: 0, kept: 0 },
     });
-    expect(ctx.listCalls()).toBe(1);
+    expect(ctx.opsSyncLimits).toEqual([25]);
     expect(ctx.reportedBatches).toEqual([]);
-    expect(ctx.deletedBatches).toEqual([]);
+    expect(ctx.opsMarkCalls).toEqual([]);
     expect(ctx.messages).toEqual([]);
   });
 
-  it('reports a list error to Sentry without its text and still returns the health report', async () => {
+  it('reports a sync error to Sentry without its text and still returns the health report', async () => {
     const ctx = setup({ data: [failedJob()], error: null }, SECRET, {
-      list: {
+      syncResult: {
         data: null,
         error: { message: 'permission denied for function x' },
       },
@@ -680,7 +863,7 @@ describe('cron-watchdog ops failures (internal.ops_failures)', () => {
     expect(JSON.parse(body)).toEqual({
       checked: 1,
       unhealthy: [{ jobname: 'zz-fail', reason: 'failed' }],
-      opsFailures: { error: 'OPS_FAILURES_LIST_FAILED' },
+      opsFailures: { error: 'OPS_FAILURES_SYNC_FAILED' },
     });
     expect(body).not.toContain('permission denied');
     expect(ctx.messages).toEqual([
@@ -690,57 +873,37 @@ describe('cron-watchdog ops failures (internal.ops_failures)', () => {
         tags: { 'cron.job': 'zz-fail', 'cron.reason': 'failed' },
       },
       {
-        message: 'cron-watchdog could not list ops failures',
-        fingerprint: ['ops-failures-list-failed'],
+        message: 'cron-watchdog could not sync ops failures',
+        fingerprint: ['ops-failures-sync-failed'],
         tags: { edge_function: 'cron-watchdog' },
       },
     ]);
     expect(ctx.reportedBatches).toEqual([]);
-    expect(ctx.deletedBatches).toEqual([]);
+    expect(ctx.opsMarkCalls).toEqual([]);
   });
 
-  it('treats a list call that throws like a list error', async () => {
-    const messages: string[][] = [];
-    const handler = createCronWatchdogHandler({
-      getCronSecret: () => SECRET,
-      now: () => NOW,
-      fetchCronHealth: async () => ({ data: [], error: null }),
-      reportMessage: async (_message, options) => {
-        messages.push(options.fingerprint);
-      },
-      syncCronWatch: async () => ({ data: [], error: null }),
-      reportCronReports: async (events) => events.map(() => true),
-      markCronWatchReported: async () => ({ data: 0, error: null }),
-      info: () => undefined,
-      listOpsFailures: async () => {
-        throw new Error('network down');
-      },
-      reportOpsFailures: async (events) => events.map(() => true),
-      deleteOpsFailures: async () => ({ data: 0, error: null }),
-      runMonitored: async (fn) => fn(),
-      log: () => undefined,
-    });
-    const response = await handler(authorized());
+  it('treats a sync call that throws like a sync error', async () => {
+    const ctx = setup({ data: [], error: null }, SECRET, { syncThrows: true });
+    const response = await ctx.handler(authorized());
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       checked: 0,
       unhealthy: [],
-      opsFailures: { error: 'OPS_FAILURES_LIST_FAILED' },
+      opsFailures: { error: 'OPS_FAILURES_SYNC_FAILED' },
     });
-    expect(messages).toEqual([['ops-failures-list-failed']]);
+    expect(ctx.messages.map((m) => m.fingerprint)).toEqual([
+      ['ops-failures-sync-failed'],
+    ]);
   });
 
-  it('deletes only the rows whose events Sentry acknowledged and keeps the rest', async () => {
+  it('marks only the failures Sentry acknowledged; the others come back on the next run', async () => {
     const ctx = setup({ data: [], error: null }, SECRET, {
-      list: {
-        data: [
-          failureRow(1, 'fn_a', 'A'),
-          failureRow(2, 'fn_b', 'B'),
-          failureRow(3, 'fn_c', 'C'),
-        ],
-        error: null,
-      },
+      rows: [
+        opsRow('fn_a', 'A', {}, 3),
+        opsRow('fn_b', 'B', {}, 2),
+        opsRow('fn_c', 'C', {}, 1),
+      ],
       delivered: [true, false, true],
     });
     const response = await ctx.handler(authorized());
@@ -749,20 +912,25 @@ describe('cron-watchdog ops failures (internal.ops_failures)', () => {
     expect(await response.json()).toEqual({
       checked: 0,
       unhealthy: [],
-      opsFailures: { reported: 2, deleted: 2, kept: 1 },
+      opsFailures: { reported: 2, marked: 2, kept: 1 },
     });
-    expect(ctx.deletedBatches).toEqual([[1, 3]]);
+    expect(ctx.opsMarkCalls.map((marks) => marks.map((m) => m.source))).toEqual(
+      [['fn_a', 'fn_c']],
+    );
     expect(ctx.logs).toEqual([
       'cron-watchdog: Sentry did not acknowledge 1 of 3 ops failures; kept for the next run',
     ]);
+
+    ctx.setOpsDelivered(true);
+    await ctx.handler(authorized());
+    expect(ctx.reportedBatches[1].map((e) => e.message)).toEqual([
+      'ops failure: fn_b B',
+    ]);
   });
 
-  it('keeps every row when Sentry acknowledges none of them (429, 5xx, dropped or no answer)', async () => {
+  it('marks nothing when Sentry acknowledges none of them (429, 5xx, dropped or no answer)', async () => {
     const ctx = setup({ data: [], error: null }, SECRET, {
-      list: {
-        data: [failureRow(3, 'fn_refresh_seller_stats', 'P0001')],
-        error: null,
-      },
+      rows: [opsRow('fn_refresh_seller_stats', 'P0001', {}, 3)],
       delivered: false,
     });
     const response = await ctx.handler(authorized());
@@ -774,38 +942,18 @@ describe('cron-watchdog ops failures (internal.ops_failures)', () => {
       opsFailures: { error: 'OPS_FAILURES_NOT_DELIVERED' },
     });
     expect(ctx.reportedBatches).toHaveLength(1);
-    expect(ctx.deletedBatches).toEqual([]);
+    expect(ctx.opsMarkCalls).toEqual([]);
     expect(ctx.logs).toEqual([
       'cron-watchdog: Sentry did not acknowledge 1 of 1 ops failures; kept for the next run',
     ]);
   });
 
-  it('keeps every row when the reporter throws', async () => {
-    let deleteCalls = 0;
-    const handler = createCronWatchdogHandler({
-      getCronSecret: () => SECRET,
-      now: () => NOW,
-      fetchCronHealth: async () => ({ data: [], error: null }),
-      reportMessage: async () => undefined,
-      syncCronWatch: async () => ({ data: [], error: null }),
-      reportCronReports: async (events) => events.map(() => true),
-      markCronWatchReported: async () => ({ data: 0, error: null }),
-      info: () => undefined,
-      listOpsFailures: async () => ({
-        data: [failureRow(3, 'fn_x', 'X')],
-        error: null,
-      }),
-      reportOpsFailures: async () => {
-        throw new Error('sentry down');
-      },
-      deleteOpsFailures: async () => {
-        deleteCalls += 1;
-        return { data: 1, error: null };
-      },
-      runMonitored: async (fn) => fn(),
-      log: () => undefined,
+  it('marks nothing when the reporter throws', async () => {
+    const ctx = setup({ data: [], error: null }, SECRET, {
+      rows: [opsRow('fn_x', 'X', {}, 3)],
+      reportThrows: true,
     });
-    const response = await handler(authorized());
+    const response = await ctx.handler(authorized());
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
@@ -813,13 +961,13 @@ describe('cron-watchdog ops failures (internal.ops_failures)', () => {
       unhealthy: [],
       opsFailures: { error: 'OPS_FAILURES_NOT_DELIVERED' },
     });
-    expect(deleteCalls).toBe(0);
+    expect(ctx.opsMarkCalls).toEqual([]);
   });
 
-  it('reports a delete error to Sentry without its text and still returns the health report', async () => {
+  it('reports a mark error to Sentry without its text and still returns the health report', async () => {
     const ctx = setup({ data: [], error: null }, SECRET, {
-      list: { data: [failureRow(4, 'fn_x', 'X')], error: null },
-      deleteResult: {
+      rows: [opsRow('fn_x', 'X', {}, 4)],
+      markResult: {
         data: null,
         error: { message: 'permission denied secret' },
       },
@@ -831,16 +979,34 @@ describe('cron-watchdog ops failures (internal.ops_failures)', () => {
     expect(JSON.parse(body)).toEqual({
       checked: 0,
       unhealthy: [],
-      opsFailures: { error: 'OPS_FAILURES_DELETE_FAILED' },
+      opsFailures: { error: 'OPS_FAILURES_MARK_FAILED' },
     });
     expect(body).not.toContain('permission denied');
-    expect(ctx.deletedBatches).toEqual([[4]]);
+    expect(ctx.opsMarkCalls).toHaveLength(1);
     expect(ctx.messages).toEqual([
       {
-        message: 'cron-watchdog could not delete reported ops failures',
-        fingerprint: ['ops-failures-delete-failed'],
+        message: 'cron-watchdog could not record reported ops failures',
+        fingerprint: ['ops-failures-mark-failed'],
         tags: { edge_function: 'cron-watchdog' },
       },
+    ]);
+  });
+
+  it('treats a mark call that throws like a mark error', async () => {
+    const ctx = setup({ data: [], error: null }, SECRET, {
+      rows: [opsRow('fn_x', 'X', {}, 4)],
+      markThrows: true,
+    });
+    const response = await ctx.handler(authorized());
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      checked: 0,
+      unhealthy: [],
+      opsFailures: { error: 'OPS_FAILURES_MARK_FAILED' },
+    });
+    expect(ctx.messages.map((m) => m.fingerprint)).toEqual([
+      ['ops-failures-mark-failed'],
     ]);
   });
 });

@@ -6,9 +6,10 @@
  * to Sentry as an error. When the project sets `SENTRY_CRON_MONITOR=on`, the run
  * itself is a Sentry Cron Monitor, so a missed or failed watchdog run alerts too.
  * See odd/tasks/sentry-observability.md (L12, S8).
- * Then reports each `internal.ops_failures` row to Sentry and deletes the rows
- * Sentry acknowledged (`fn_list_ops_failures`, `fn_delete_ops_failures`; see
- * odd/tasks/table-cleanup.md S6b).
+ * Then reports `internal.ops_failures`: rows of the same source, code and
+ * subject fold into one failure, reported once and again at most every 24 h
+ * with a count, and marked only after Sentry acknowledged it
+ * (`fn_ops_failures_sync`, `fn_ops_failures_mark_reported`; #913).
  * A lasting condition (failed, overdue, unsupported-schedule) is reported once
  * per change and again every 24 h (`fn_cron_watch_sync`), and marked only after
  * Sentry acknowledged it (`fn_cron_watch_mark_reported`; S9, #620). Each
@@ -29,7 +30,7 @@ import {
 import {
   createCronWatchdogHandler,
   type CronWatchAction,
-  type OpsFailureRow,
+  type OpsFailureReport,
 } from './handler.ts';
 import type { CronHealthRow } from './health.ts';
 
@@ -83,21 +84,22 @@ const handler = createCronWatchdogHandler({
     );
     return { data: typeof data === 'number' ? data : null, error };
   },
-  listOpsFailures: async (limit) => {
+  syncOpsFailures: async (limit) => {
     const supabaseAdmin = createAdminClient();
     if (!supabaseAdmin) return MISSING_SERVER_CONFIG;
-    const { data, error } = await supabaseAdmin.rpc('fn_list_ops_failures', {
+    const { data, error } = await supabaseAdmin.rpc('fn_ops_failures_sync', {
       p_limit: limit,
     });
-    return { data: (data as OpsFailureRow[] | null) ?? null, error };
+    return { data: (data as OpsFailureReport[] | null) ?? null, error };
   },
   reportOpsFailures: reportMessagesDelivered,
-  deleteOpsFailures: async (ids) => {
+  markOpsFailuresReported: async (marks) => {
     const supabaseAdmin = createAdminClient();
     if (!supabaseAdmin) return MISSING_SERVER_CONFIG;
-    const { data, error } = await supabaseAdmin.rpc('fn_delete_ops_failures', {
-      p_ids: ids,
-    });
+    const { data, error } = await supabaseAdmin.rpc(
+      'fn_ops_failures_mark_reported',
+      { p_reports: marks },
+    );
     return { data: typeof data === 'number' ? data : null, error };
   },
   reportMessage,
