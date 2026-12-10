@@ -167,6 +167,24 @@ async function openHome(
           status === 200 ? { queues } : { error: 'SIMULATED_COUNTS_FAILURE' },
       });
     }
+    // Pagos reads the emergency payout pause (#777) on load; it is off here.
+    // Its change, fn_admin_set_payouts_pause, stays unexpected.
+    if (
+      request.method() === 'POST' &&
+      url.pathname === '/rest/v1/rpc/fn_admin_get_payouts_pause'
+    )
+      return route.fulfill({
+        headers: cors,
+        json: [
+          {
+            paused: false,
+            reason: null,
+            paused_at: null,
+            paused_by: null,
+            paused_by_username: null,
+          },
+        ],
+      });
     if (
       request.method() === 'GET' &&
       url.pathname === '/rest/v1/admin_audit_logs'
