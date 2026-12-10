@@ -8,7 +8,6 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/shared/lib/supabase';
 import {
   EnrichedShipment,
-  Dispute,
   BuyerEvidence,
   SellerEvidence,
   Tables,
@@ -19,6 +18,7 @@ import { useAuthContext } from '@/shared/lib/auth/auth-provider';
 import { canCancelShipment } from '../logic/shipment-cancel-safety';
 import { canConfirmShipmentDelivery } from '../logic/shipment-confirmation';
 import { ITEM_PRODUCT_EMBED, mergeItemProducts } from './use-orders';
+import { DISPUTE_EMBED, type OrderDispute } from '../types/order-dispute';
 
 const DISPUTE_WINDOW_MS = 48 * 60 * 60 * 1000;
 const ACTIVE_DISPUTE_STATUSES: readonly Enums<'dispute_status'>[] = [
@@ -31,12 +31,12 @@ const ACTIVE_DISPUTE_STATUSES: readonly Enums<'dispute_status'>[] = [
 
 type RawShipment = Tables<'shipments'> & {
   items: (Tables<'order_items'> & { product: Tables<'products'> })[];
-  dispute: Tables<'disputes'> | null;
+  dispute: OrderDispute | null;
   seller: Tables<'profiles'> | null;
   order: { buyer_id: string } | null;
 };
 
-type EnrichedDispute = Dispute & {
+type EnrichedDispute = OrderDispute & {
   buyer_evidence: BuyerEvidence;
   seller_evidence: SellerEvidence;
 };
@@ -146,7 +146,7 @@ export const useShipmentsByOrder = (orderId: string | undefined) => {
         .select(
           `*,
           items:order_items(*, ${ITEM_PRODUCT_EMBED}),
-          dispute:disputes(*),
+          ${DISPUTE_EMBED},
           seller:profiles!shipments_seller_id_fkey(*),
           order:orders(buyer_id)`,
         )
@@ -186,7 +186,7 @@ export const useShipmentById = (shipmentId: string | undefined) => {
         .select(
           `*,
           items:order_items(*, ${ITEM_PRODUCT_EMBED}),
-          dispute:disputes(*),
+          ${DISPUTE_EMBED},
           seller:profiles!shipments_seller_id_fkey(*),
           order:orders(buyer_id)`,
         )

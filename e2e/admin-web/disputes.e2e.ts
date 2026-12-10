@@ -30,13 +30,29 @@ const dispute = {
   resolved_at: null,
 };
 
+const adminNotes = 'Reembolso aprobado: el GPU llegó con daño en tránsito';
+const resolvedDispute = {
+  id: disputeId,
+  status: 'resolved',
+  description: 'Llegó con los pines doblados',
+  resolution_type: 'buyer',
+  updated_at: '2026-11-21T10:00:00.000Z',
+  buyer_evidence: null,
+  buyer: { id: dispute.buyer_id, username: 'compradora_e2e', avatar_url: null },
+  seller: {
+    id: dispute.seller_id,
+    username: 'vendedora_e2e',
+    avatar_url: null,
+  },
+  resolved_admin: { username: 'Admin Fixture' },
+  order: null,
+  shipment: null,
+};
+
 // Every backend call is mocked; anything outside the mock origin fails the test.
-async function openDisputes(
-  page: Page,
-  context: BrowserContext,
-  baseURL: string,
-) {
+async function mockBackend(context: BrowserContext, baseURL: string) {
   const unexpected: string[] = [];
+  const requests: { method: string; url: URL; body: string | null }[] = [];
   const cors = {
     'access-control-allow-origin': baseURL,
     'access-control-allow-headers': '*',
@@ -63,12 +79,17 @@ async function openDisputes(
       'vnd.pgrst.object',
     );
     const table = url.pathname.replace('/rest/v1/', '');
+    requests.push({ method: request.method(), url, body: request.postData() });
+    if (table === 'rpc/fn_get_dispute_admin_notes')
+      return route.fulfill({ headers: cors, json: adminNotes });
     const rows =
       table === 'admin_user_directory_view'
         ? [admin]
         : table === 'admin_disputes_monitor_view'
           ? [dispute]
-          : [];
+          : table === 'disputes'
+            ? [resolvedDispute]
+            : [];
     return route.fulfill({
       headers: {
         ...cors,
@@ -106,9 +127,18 @@ async function openDisputes(
     },
     { adminId, token, expiresAt },
   );
+  return { unexpected, requests };
+}
+
+async function openDisputes(
+  page: Page,
+  context: BrowserContext,
+  baseURL: string,
+) {
+  const audit = await mockBackend(context, baseURL);
   await page.goto('/disputes');
   await expect(page.getByText('@compradora_e2e')).toBeVisible();
-  return { unexpected };
+  return audit;
 }
 
 async function searchFilter(page: Page, text: string) {
@@ -150,5 +180,30 @@ test('a UUID dispute search matches the dispute or order id', async ({
   const filter = await searchFilter(page, disputeId);
 
   expect(filter).toBe(`(dispute_id.eq.${disputeId},order_id.eq.${disputeId})`);
+  expect(audit.unexpected).toEqual([]);
+});
+
+test('the dispute detail names its columns and shows the notes from the admin RPC', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const audit = await mockBackend(context, baseURL!);
+
+  await page.goto(`/disputes/${disputeId}`);
+
+  await expect(page.getByText('Sentencia de Mediación')).toBeVisible();
+  await expect(page.getByText(adminNotes)).toBeVisible();
+  const select = audit.requests
+    .find((r) => r.url.pathname === '/rest/v1/disputes')
+    ?.url.searchParams.get('select');
+  expect(select).toBeTruthy();
+  expect(select).not.toContain('admin_notes');
+  expect(select!.replace(/\s/g, '').startsWith('id,status,')).toBe(true);
+  const rpc = audit.requests.find(
+    (r) => r.url.pathname === '/rest/v1/rpc/fn_get_dispute_admin_notes',
+  );
+  expect(rpc?.method).toBe('POST');
+  expect(JSON.parse(rpc!.body!)).toEqual({ p_dispute_id: disputeId });
   expect(audit.unexpected).toEqual([]);
 });
