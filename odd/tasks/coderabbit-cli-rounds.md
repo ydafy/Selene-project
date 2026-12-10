@@ -16,7 +16,7 @@ On #818 an agent needed four CodeRabbit CLI rounds for a small change: the round
   - no stamp is usable;
   - the commits since the stamp's head include a merge commit;
   - `--full` is passed.
-- S5. The stamp records `mode` (`full` or `incremental`), `baseCommit` (incremental only) and `round`. `round` is 1 for a full review with no usable stamp, and the usable stamp's round + 1 otherwise. From round 3 on, `review:local` prints one line pointing to the round cap in `docs/worktrees.md`.
+- S5. The stamp records `mode` (`full` or `incremental`), `baseCommit` (incremental only) and `round`. `round` is 1 for a full review with no usable stamp, and the usable stamp's round + 1 otherwise. From round 3 on, `review:local` runs no CLI review: it prints the round cap and the `CODERABBIT_CLI_SKIP` push command, and exits 1 (#962).
 - S6. Existing behavior holds:
   - an existing stamp for the current fingerprint still short-circuits;
   - the pre-push check, the `CODERABBIT_CLI_SKIP` bypass, the `review_completed` status rule and the HEAD-moved check are unchanged;

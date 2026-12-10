@@ -125,7 +125,9 @@ REVOKE ALL ON TABLE "public"."disputes" FROM "anon";
 
 REVOKE ALL ON TABLE "public"."disputes" FROM "authenticated";
 
-GRANT SELECT ON TABLE "public"."disputes" TO "authenticated";
+-- Every column except admin_notes, which stays internal: admins read it
+-- through fn_get_dispute_admin_notes.
+GRANT SELECT ("id", "order_id", "buyer_id", "seller_id", "reason", "description", "buyer_evidence", "seller_evidence", "status", "resolution_type", "created_at", "updated_at", "locked_by", "locked_at", "resolved_by", "return_label_url", "return_tracking_number", "return_delivered_at", "return_payout_id", "return_payout_status", "return_last_tracked_at", "shipment_id") ON TABLE "public"."disputes" TO "authenticated";
 
 REVOKE ALL ON TABLE "public"."disputes" FROM "postgres";
 

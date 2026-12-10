@@ -33,6 +33,23 @@ const BYPASS = [
   'If `coderabbit doctor` fails or the CLI quota is spent, push with:',
   '  CODERABBIT_CLI_SKIP="<reason>" git push ...',
 ];
+// Round 3 and later run no CLI review and name the skip (#962).
+const CAP = (round: number) => [
+  `review-local: CLI round ${round} of this branch is past the round cap of 2 (docs/worktrees.md, "Merge while other sessions work in parallel", step 1); fix only findings that let something past a control or break the change, then push with:`,
+  `  CODERABBIT_CLI_SKIP="CLI round cap: round ${round}: <what the fix changes>" git push`,
+];
+
+// An object stamp is filed under its fingerprint, as review:local writes
+// it; pass a string to write a file as is.
+function writeStamp(cwd: string, name: string, stamp: object | string) {
+  mkdirSync(stampDir(cwd), { recursive: true });
+  writeFileSync(
+    join(stampDir(cwd), `${name}.json`),
+    typeof stamp === 'string'
+      ? stamp
+      : JSON.stringify({ fingerprint: name, ...stamp }),
+  );
+}
 
 const roots: string[] = [];
 afterEach(() => {
@@ -632,6 +649,51 @@ describe('review-local --pre-push (S5)', () => {
     expect(stamps(cwd)).toEqual([`${fp}.json`]);
   });
 
+  it('#962: a critical push refused after two CLI rounds prints the round cap skip instead of another review:local', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+    writeStamp(cwd, 'second', { head: first, mode: 'full', round: 2 });
+    const head = commit(cwd, { 'supabase/x.sql': 'select 2;\n' });
+    const fp = fingerprint(cwd);
+
+    const result = run(cwd, ['--pre-push'], { stdin: pushLine(head) });
+
+    expect(result.code).toBe(1);
+    expect(result.calls).toEqual([]);
+    expect(result.out).toEqual([]);
+    expect(result.err).toEqual([
+      `review-local: feature changes critical paths without a CodeRabbit CLI review of its diff (${fp}):`,
+      '  supabase/x.sql',
+      ...CAP(3),
+      STALE_BASE,
+      ...BYPASS,
+    ]);
+    expect(stamps(cwd)).toEqual(['second.json']);
+  });
+
+  it('#962: a critical push refused after one CLI round still points to review:local', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
+    writeStamp(cwd, 'first', { head: first, mode: 'full', round: 1 });
+    const head = commit(cwd, { 'supabase/x.sql': 'select 2;\n' });
+    const fp = fingerprint(cwd);
+
+    const result = run(cwd, ['--pre-push'], { stdin: pushLine(head) });
+
+    expect(result.code).toBe(1);
+    expect(result.calls).toEqual([]);
+    expect(result.out).toEqual([]);
+    expect(result.err).toEqual([
+      `review-local: feature changes critical paths without a CodeRabbit CLI review of its diff (${fp}):`,
+      '  supabase/x.sql',
+      'Review it with:',
+      '  bun run review:local',
+      STALE_BASE,
+      ...BYPASS,
+    ]);
+    expect(stamps(cwd)).toEqual(['first.json']);
+  });
+
   it('S5: deletions and pushes to main are skipped, each with a line (#842)', () => {
     const cwd = repo();
     const head = commit(cwd, { 'supabase/x.sql': 'select 1;\n' });
@@ -821,20 +883,6 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     '--base-commit',
     base,
   ];
-  const CAP = (round: number) =>
-    `review-local: this is CLI round ${round} of this branch; past round 2 the round cap applies (docs/worktrees.md, "Merge while other sessions work in parallel", step 1)`;
-
-  // An object stamp is filed under its fingerprint, as review:local writes
-  // it; pass a string to write a file as is.
-  function writeStamp(cwd: string, name: string, stamp: object | string) {
-    mkdirSync(stampDir(cwd), { recursive: true });
-    writeFileSync(
-      join(stampDir(cwd), `${name}.json`),
-      typeof stamp === 'string'
-        ? stamp
-        : JSON.stringify({ fingerprint: name, ...stamp }),
-    );
-  }
 
   // As a push leaves it: the branch on origin at the stamped commit (#826).
   function pushed(cwd: string, sha: string) {
@@ -879,13 +927,52 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     });
   });
 
-  it('S3/S5: with several usable stamps it picks the one with the fewest commits to HEAD, and round 3 points to the cap', () => {
+  it('#962: round 2 still runs the CLI', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    writeStamp(cwd, 'first', { head: first, mode: 'full', round: 1 });
+    const head = commit(cwd, { 'notes/readme.txt': 'two\n' });
+    const fp = fingerprint(cwd);
+
+    pushed(cwd, first);
+    const result = run(cwd, [], { cli: completeCli });
+
+    expect(result.code).toBe(0);
+    expect(result.calls).toEqual([{ args: incrementalArgs(first), cwd }]);
+    expect(result.err).toEqual([]);
+    expect(result.out).toEqual([
+      `review-local: incremental review (round 2) of the commits since ${first}`,
+      `review-local: running coderabbit ${incrementalArgs(first).join(' ')} on ${head} (${fp})`,
+      'review-local: 0 findings',
+      `review-local: stamp written for ${fp}`,
+    ]);
+    expect((readStamp(cwd, fp) as { round: number }).round).toBe(2);
+  });
+
+  it('#962: round 3 or later runs no CLI review, with or without --full, and prints the round cap skip', () => {
+    const cwd = repo();
+    const first = commit(cwd, { 'notes/readme.txt': 'one\n' });
+    writeStamp(cwd, 'third', { head: first, mode: 'full', round: 3 });
+    commit(cwd, { 'notes/readme.txt': 'two\n' });
+    pushed(cwd, first);
+
+    for (const argv of [[], ['--full']]) {
+      const result = run(cwd, argv, { cli: completeCli });
+
+      expect(result.code).toBe(1);
+      expect(result.calls).toEqual([]);
+      expect(result.out).toEqual([]);
+      expect(result.err).toEqual(CAP(4));
+      expect(stamps(cwd)).toEqual(['third.json']);
+    }
+  });
+
+  it('S3/S5: with several usable stamps it picks the one with the fewest commits to HEAD, and round 3 is refused by the cap', () => {
     const cwd = repo();
     const zero = commit(cwd, { 'notes/0.txt': '0\n' });
     const a = commit(cwd, { 'notes/a.txt': 'a\n' });
     const b = commit(cwd, { 'notes/b.txt': 'b\n' });
-    const head = commit(cwd, { 'notes/c.txt': 'c\n' });
-    const fp = fingerprint(cwd);
+    commit(cwd, { 'notes/c.txt': 'c\n' });
     // The closest stamp sorts between the other two, so neither the first
     // nor the last file read wins by accident.
     writeStamp(cwd, 'a-oldest', { head: zero, mode: 'full', round: 1 });
@@ -900,25 +987,16 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     pushed(cwd, b);
     const result = run(cwd, [], { cli: completeCli });
 
-    expect(result.code).toBe(0);
-    expect(result.calls).toEqual([{ args: incrementalArgs(b), cwd }]);
-    expect(result.err).toEqual([]);
-    expect(result.out).toEqual([
-      `review-local: incremental review (round 3) of the commits since ${b}`,
-      CAP(3),
-      `review-local: running coderabbit ${incrementalArgs(b).join(' ')} on ${head} (${fp})`,
-      'review-local: 0 findings',
-      `review-local: stamp written for ${fp}`,
+    // Only the closest stamp has round 2, so round 3 proves it was picked.
+    expect(result.code).toBe(1);
+    expect(result.calls).toEqual([]);
+    expect(result.out).toEqual([]);
+    expect(result.err).toEqual(CAP(3));
+    expect(stamps(cwd).sort()).toEqual([
+      'a-oldest.json',
+      'm-newest.json',
+      'z-older.json',
     ]);
-    expect(readStamp(cwd, fp)).toEqual({
-      fingerprint: fp,
-      findings: 0,
-      reviewedAt: NOW.toISOString(),
-      head,
-      mode: 'incremental',
-      baseCommit: b,
-      round: 3,
-    });
   });
 
   it('#826: a stamp head that is not on origin yet falls back to the full review and keeps the round', () => {
@@ -1018,7 +1096,7 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
   it('S4: --full runs the full review even with a usable stamp', () => {
     const cwd = repo();
     const first = commit(cwd, { 'notes/readme.txt': 'one\n' });
-    writeStamp(cwd, 'first', { head: first, mode: 'full', round: 2 });
+    writeStamp(cwd, 'first', { head: first, mode: 'full', round: 1 });
     const head = commit(cwd, { 'notes/readme.txt': 'two\n' });
     const fp = fingerprint(cwd);
 
@@ -1028,8 +1106,7 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     expect(result.calls).toEqual([{ args: CLI_ARGS, cwd }]);
     expect(result.err).toEqual([]);
     expect(result.out).toEqual([
-      'review-local: full review (round 3): --full was passed',
-      CAP(3),
+      'review-local: full review (round 2): --full was passed',
       `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
       'review-local: 0 findings',
       `review-local: stamp written for ${fp}`,
@@ -1040,7 +1117,7 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
       reviewedAt: NOW.toISOString(),
       head,
       mode: 'full',
-      round: 3,
+      round: 2,
     });
   });
 
@@ -1088,7 +1165,7 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
       fingerprint: 'base-moved',
       head,
       mode: 'full',
-      round: 2,
+      round: 1,
     });
 
     const result = run(cwd, [], { cli: completeCli });
@@ -1097,8 +1174,7 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     expect(result.calls).toEqual([{ args: CLI_ARGS, cwd }]);
     expect(result.err).toEqual([]);
     expect(result.out).toEqual([
-      'review-local: full review (round 3): the fingerprint changed but HEAD did not (base moved)',
-      CAP(3),
+      'review-local: full review (round 2): the fingerprint changed but HEAD did not (base moved)',
       `review-local: running coderabbit ${CLI_ARGS.join(' ')} on ${head} (${fp})`,
       'review-local: 0 findings',
       `review-local: stamp written for ${fp}`,
@@ -1109,15 +1185,14 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
       reviewedAt: NOW.toISOString(),
       head,
       mode: 'full',
-      round: 3,
+      round: 2,
     });
   });
 
   it('S5: usable stamps at the same distance from HEAD pick the higher round', () => {
     const cwd = repo();
     const b = commit(cwd, { 'notes/b.txt': 'b\n' });
-    const head = commit(cwd, { 'notes/c.txt': 'c\n' });
-    const fp = fingerprint(cwd);
+    commit(cwd, { 'notes/c.txt': 'c\n' });
     // The lower round sorts first, so the first file read must not win.
     writeStamp(cwd, 'a-lower', { head: b, mode: 'full', round: 1 });
     writeStamp(cwd, 'z-higher', { head: b, mode: 'full', round: 2 });
@@ -1125,25 +1200,12 @@ describe('review:local incremental rounds (coderabbit-cli-rounds S3-S6)', () => 
     pushed(cwd, b);
     const result = run(cwd, [], { cli: completeCli });
 
-    expect(result.code).toBe(0);
-    expect(result.calls).toEqual([{ args: incrementalArgs(b), cwd }]);
-    expect(result.err).toEqual([]);
-    expect(result.out).toEqual([
-      `review-local: incremental review (round 3) of the commits since ${b}`,
-      CAP(3),
-      `review-local: running coderabbit ${incrementalArgs(b).join(' ')} on ${head} (${fp})`,
-      'review-local: 0 findings',
-      `review-local: stamp written for ${fp}`,
-    ]);
-    expect(readStamp(cwd, fp)).toEqual({
-      fingerprint: fp,
-      findings: 0,
-      reviewedAt: NOW.toISOString(),
-      head,
-      mode: 'incremental',
-      baseCommit: b,
-      round: 3,
-    });
+    // Round 3 (refused by the cap) proves the round 2 stamp was picked.
+    expect(result.code).toBe(1);
+    expect(result.calls).toEqual([]);
+    expect(result.out).toEqual([]);
+    expect(result.err).toEqual(CAP(3));
+    expect(stamps(cwd).sort()).toEqual(['a-lower.json', 'z-higher.json']);
   });
 
   it('S3/S8: a stamp whose fingerprint does not match its file name is not usable', () => {

@@ -8,7 +8,6 @@ import { supabase } from '@/shared/lib/supabase';
 import {
   EnrichedOrder,
   OrderStatus,
-  Dispute,
   BuyerEvidence,
   SellerEvidence,
   Tables,
@@ -20,6 +19,7 @@ import {
   ITEM_PRODUCT_EMBED,
   mergeItemProducts,
 } from '../logic/order-item-products';
+import { DISPUTE_EMBED, type OrderDispute } from '../types/order-dispute';
 
 const DISPUTE_WINDOW_MS = 48 * 60 * 60 * 1000;
 
@@ -41,14 +41,14 @@ type RawOrder = Tables<'orders'> & {
   compensation_state?: string | null;
   payment_processing?: boolean | null;
   items: (Tables<'order_items'> & { product: Tables<'products'> })[];
-  dispute: Tables<'disputes'> | null;
+  dispute: OrderDispute | null;
   shipments: (Tables<'shipments'> & {
     items: (Tables<'order_items'> & { product: Tables<'products'> })[];
     seller: Pick<
       Tables<'profiles'>,
       'username' | 'avatar_url' | 'deleted_at'
     > | null;
-    dispute: Tables<'disputes'> | null;
+    dispute: OrderDispute | null;
   })[];
   // PostgREST returns `review` as a SINGLE object when the FK is detected as
   // 1:1 (exactly one review row matches) and as an ARRAY for 0 or 2+ rows.
@@ -63,7 +63,7 @@ type RawOrderItem = Tables<'order_items'> & {
   order?: RawOrder;
 };
 
-type EnrichedDispute = Dispute & {
+type EnrichedDispute = OrderDispute & {
   buyer_evidence: BuyerEvidence;
   seller_evidence: SellerEvidence;
 };
@@ -203,8 +203,8 @@ export const useOrderById = (orderId: string | undefined) => {
         .select(
           `*,
           items:order_items(*, ${ITEM_PRODUCT_EMBED}),
-          dispute:disputes(*),
-          shipments:shipments(*, seller:profiles(username, avatar_url, deleted_at), items:order_items(*, ${ITEM_PRODUCT_EMBED}), dispute:disputes(*)),
+          ${DISPUTE_EMBED},
+          shipments:shipments(*, seller:profiles(username, avatar_url, deleted_at), items:order_items(*, ${ITEM_PRODUCT_EMBED}), ${DISPUTE_EMBED}),
           review:reviews(id, rating, comment, created_at, product_id, shipment_id, seller_id)`,
         )
         .eq('id', orderId)
@@ -233,7 +233,7 @@ export const useMyPurchases = (userId: string | undefined) => {
       const { data, error } = await supabase
         .from('orders')
         .select(
-          '*, items:order_items(*, product:products_public(*)), dispute:disputes(*), shipments:shipments(*,seller:profiles(username, avatar_url, deleted_at),  items:order_items(*, product:products_public(*)), dispute:disputes(*)), review:reviews(id, rating, comment, created_at, product_id, shipment_id, seller_id)',
+          `*, items:order_items(*, product:products_public(*)), ${DISPUTE_EMBED}, shipments:shipments(*,seller:profiles(username, avatar_url, deleted_at),  items:order_items(*, product:products_public(*)), ${DISPUTE_EMBED}), review:reviews(id, rating, comment, created_at, product_id, shipment_id, seller_id)`,
         )
         .eq('buyer_id', userId)
         .order('created_at', { ascending: false });
@@ -255,7 +255,7 @@ export const useMySales = (userId: string | undefined) => {
       const { data, error } = await supabase
         .from('order_items')
         .select(
-          `*, order:orders(*, dispute:disputes(*), shipments:shipments(*, seller:profiles(username, avatar_url, deleted_at), items:order_items(*, ${ITEM_PRODUCT_EMBED}), dispute:disputes(*)), review:reviews(id, rating, comment, created_at)), product:products(*)`,
+          `*, order:orders(*, ${DISPUTE_EMBED}, shipments:shipments(*, seller:profiles(username, avatar_url, deleted_at), items:order_items(*, ${ITEM_PRODUCT_EMBED}), ${DISPUTE_EMBED}), review:reviews(id, rating, comment, created_at)), product:products(*)`,
         )
         .eq('seller_id', userId)
         .order('created_at', { ascending: false });

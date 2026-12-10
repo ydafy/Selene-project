@@ -224,14 +224,13 @@ async function acknowledge(
   return result;
 }
 
-// Everything on the operation and its late activity record except the
-// acknowledgement columns, as JSON. The operation still carries its own copy of
-// those columns until the writer stops writing them (#648).
+// The whole operation and its late activity record except the record's
+// acknowledgement columns, as JSON. The acknowledgement writes only the record
+// (#648).
 async function operationWithoutAcknowledgement(tx: Tx, shipmentId: string) {
   const [row] = await asOwnerFor(
     tx,
-    () => tx`SELECT to_jsonb(o) - 'late_carrier_activity_acknowledged_at'
-      - 'late_carrier_activity_acknowledged_by' - 'late_carrier_activity_acknowledged_note' AS op,
+    () => tx`SELECT to_jsonb(o) AS op,
       to_jsonb(a) - 'acknowledged_at' - 'acknowledged_by' - 'acknowledged_note' AS late
     FROM public.shipment_cancellation_operations o
     LEFT JOIN public.shipment_late_carrier_activities a ON a.shipment_id = o.shipment_id

@@ -2395,12 +2395,6 @@ export type Database = {
           created_at: string;
           external_started_at: string | null;
           label_cost_loss_cents: number | null;
-          late_carrier_activity_acknowledged_at: string | null;
-          late_carrier_activity_acknowledged_by: string | null;
-          late_carrier_activity_acknowledged_note: string | null;
-          late_carrier_activity_at: string | null;
-          late_carrier_activity_event_type:
-            Database['public']['Enums']['shipment_tracking_event_type'] | null;
           operation_key: string | null;
           order_id: string;
           reason: string;
@@ -2417,12 +2411,6 @@ export type Database = {
           created_at?: string;
           external_started_at?: string | null;
           label_cost_loss_cents?: number | null;
-          late_carrier_activity_acknowledged_at?: string | null;
-          late_carrier_activity_acknowledged_by?: string | null;
-          late_carrier_activity_acknowledged_note?: string | null;
-          late_carrier_activity_at?: string | null;
-          late_carrier_activity_event_type?:
-            Database['public']['Enums']['shipment_tracking_event_type'] | null;
           operation_key?: never;
           order_id: string;
           reason: string;
@@ -2438,12 +2426,6 @@ export type Database = {
           created_at?: string;
           external_started_at?: string | null;
           label_cost_loss_cents?: number | null;
-          late_carrier_activity_acknowledged_at?: string | null;
-          late_carrier_activity_acknowledged_by?: string | null;
-          late_carrier_activity_acknowledged_note?: string | null;
-          late_carrier_activity_at?: string | null;
-          late_carrier_activity_event_type?:
-            Database['public']['Enums']['shipment_tracking_event_type'] | null;
           operation_key?: never;
           order_id?: string;
           reason?: string;
@@ -4312,6 +4294,10 @@ export type Database = {
           recorded_event_count: number;
           refresh_pending: boolean;
         }[];
+      };
+      fn_get_dispute_admin_notes: {
+        Args: { p_dispute_id: string };
+        Returns: string;
       };
       fn_get_location_by_zip: {
         Args: { p_zip: string };
