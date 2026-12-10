@@ -1,0 +1,62 @@
+# The controls-guard required check: a pull request that changes a control path
+# (CI, a Git hook, a required check, agent instructions) passes only with the
+# `maintainer-approved` label, which only the maintainer adds (docs/adr/0009).
+# Any other pull request passes at once. The rules and paths live in
+# scripts/ci/controls-guard.ts; it only reads, and never adds a label.
+#
+# Agents use the maintainer's own GitHub token, so this stops a mistaken agent,
+# not a deliberate one.
+#
+# The job runs the base branch's copy of the script, never the pull request's:
+# a pull request that edits the guard is judged by the guard it would replace.
+# It reads the changed paths and labels from the API at run time, so adding or
+# removing the label (or re-running the job) decides again.
+
+name: Controls guard
+
+on:
+  pull_request:
+    # `labeled` and `unlabeled` decide again when the label changes; `edited`
+    # covers a retargeted base branch.
+    types:
+      [
+        opened,
+        synchronize,
+        reopened,
+        labeled,
+        unlabeled,
+        ready_for_review,
+        edited,
+      ]
+
+permissions: {}
+
+jobs:
+  controls-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    # A newer event on the same head (a label added right after another)
+    # cancels the older run.
+    concurrency:
+      group: controls-guard-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: scripts/ci
+      # The script imports nothing from node_modules, so no install step.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # The pull request that adds the guard has a base without it.
+      - name: Check that the base branch has the guard
+        run: test -f scripts/ci/controls-guard.ts || { echo '::error::scripts/ci/controls-guard.ts is not on the base branch yet; the maintainer merges the pull request that adds it'; exit 1; }
+      - name: Check for the maintainer's approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bun scripts/ci/controls-guard.ts --pr "$PR_NUMBER"
