@@ -76,7 +76,7 @@ Always:
 Ask first:
 
 - Changing ESLint, TypeScript, formatter, test runner, Git hook, build, or CI configuration. Never change it to make a change pass; it needs explicit maintainer approval.
-- Pushing, opening PRs, or merging. Do it only when asked. Before a delicate PR merges (one that changes money, SQL or migrations, RLS or grants, auth, webhooks or cron, CI or another control such as a required check or a Git hook, or a security rule in agent instructions), whoever merges it (auto-merge included) first runs the `pr-review-discipline` skill on it in the `pr-reviewer` subagent, not the session that wrote the code, and gives the maintainer its verdict package. Other PRs merge on CI, CodeRabbit when its gate asks, and the native review when due. Load the skill only for that review, not on every push.
+- Merging a PR that changes a control (CI, the ruleset, a Git hook, a required check, a security rule in agent instructions) or fixes a vulnerability: the maintainer approves it, with the `pr-review-discipline` verdict from the `pr-reviewer` subagent, not the session that wrote the code. Any other PR you push, open, and merge yourself (auto-merge included) once CI, CodeRabbit when its gate asks, and the native review when due pass, and, on a delicate PR (money, SQL or migrations, RLS or grants, auth, webhooks or cron), once `pr-reviewer` returns "merge". Tell the other sessions before merging and wait your turn (`docs/adr/0009-agents-merge-their-own-pull-requests.md`). Load the skill only for that review.
 
 Never:
 
