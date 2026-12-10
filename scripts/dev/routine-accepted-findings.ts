@@ -46,12 +46,13 @@ export const ACCEPTED_REMOTE_FINDINGS: AcceptedAdvisorLint[] = [
       'internal_cron_http_requests',
       'internal_cron_leases',
       'internal_ops_failures',
+      'internal_ops_failure_watch',
       'internal_refund_events',
       'internal_stripe_fee_reconciliation_jobs',
       'internal_webhook_deliveries',
     ].map((table) => `rls_enabled_no_policy_${table}`),
     reason:
-      'Server-owned records that server code reaches through RPCs and the service role. Each table file revokes all from anon and authenticated, and only service_role has USAGE on internal. No client policy is intended (odd/tasks/internal-schema.md, S3; odd/tasks/held-payout-overdue-refund.md, T1; odd/tasks/refund-cancellation-history.md). Refund and shipment cancellation tables added 2026-11-30 (weekly routine, decision B2).',
+      'Server-owned records that server code reaches through RPCs (the service role, or SECURITY DEFINER functions such as fn_ops_failures_sync, #913). Each table file revokes all from anon and authenticated, and only service_role has USAGE on internal. No client policy is intended (odd/tasks/internal-schema.md, S3; odd/tasks/held-payout-overdue-refund.md, T1; odd/tasks/refund-cancellation-history.md). Refund and shipment cancellation tables added 2026-11-30 (weekly routine, decision B2).',
   },
   {
     type: 'security',

@@ -1,8 +1,8 @@
 -- internal.ops_failures (odd/tasks/table-cleanup.md T6a, S6a and S6c): the
 -- server-only record of a failure that a cron or trigger catches and continues
 -- past, so one bad row does not stop the rest. It holds a source, a short code
--- and an ids-only context; no client role reaches it, and service_role may only
--- read and delete it (cron-watchdog drains it, S6b). Each cron below records a
+-- and an ids-only context; no client role and not service_role reach it
+-- (cron-watchdog drains it through fn_ops_failures_sync, #913). Each cron below records a
 -- forced failure there and still processes the other rows; the writers that
 -- only repeated a fact stored elsewhere write nothing.
 -- fn_cron_dispute_shipping_timeout and fn_complete_shipment_transfer are pinned
@@ -40,8 +40,8 @@ select results_eq(
     from pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) a
     where c.oid = 'internal.ops_failures'::regclass and a.grantee <> c.relowner
     order by 1, 2$$,
-  $$values ('service_role', 'DELETE'), ('service_role', 'SELECT')$$,
-  'only service_role holds a privilege on ops_failures besides the owner: SELECT and DELETE');
+  $$select null::text, null::text where false$$,
+  'no role holds a privilege on ops_failures besides the owner');
 
 set local role anon;
 select throws_ok('select 1 from internal.ops_failures', '42501', null, 'anon cannot read ops_failures');
@@ -50,7 +50,7 @@ set local role authenticated;
 select throws_ok('select 1 from internal.ops_failures', '42501', null, 'authenticated cannot read ops_failures');
 reset role;
 set local role service_role;
-select lives_ok('select 1 from internal.ops_failures limit 1', 'service_role can read ops_failures');
+select throws_ok('select 1 from internal.ops_failures limit 1', '42501', null, 'service_role cannot read ops_failures');
 select throws_ok($$insert into internal.ops_failures (source, code) values ('x', 'y')$$, '42501', null,
   'service_role cannot insert into ops_failures');
 reset role;

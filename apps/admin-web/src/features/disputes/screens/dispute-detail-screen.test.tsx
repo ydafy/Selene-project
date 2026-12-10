@@ -42,6 +42,8 @@ if (process.env.DISPUTE_DETAIL_PAGE_CHILD !== '1') {
     },
   };
 
+  let current: Record<string, unknown> = dispute;
+
   mock.module('react-router-dom', () => ({
     useParams: () => ({ id: dispute.id }),
     useNavigate: () => () => undefined,
@@ -49,7 +51,7 @@ if (process.env.DISPUTE_DETAIL_PAGE_CHILD !== '1') {
   mock.module('@/shared/lib/supabase', () => ({ supabase: {} }));
   mock.module('../hooks/use-dispute-detail', () => ({
     useDisputeDetail: () => ({
-      data: dispute,
+      data: current,
       isLoading: false,
       isError: false,
       refetch: async () => undefined,
@@ -78,6 +80,23 @@ if (process.env.DISPUTE_DETAIL_PAGE_CHILD !== '1') {
     }) => <img alt={alt} data-path={path} data-bucket={bucket} />,
   }));
   const { DisputeDetailPage } = await import('./dispute-detail-screen');
+
+  it('shows the admin notes the detail hook returns in the mediation verdict', () => {
+    current = {
+      ...dispute,
+      status: 'resolved',
+      resolution_type: 'buyer',
+      admin_notes: 'Reembolso aprobado por daño en tránsito',
+      resolved_admin: { username: 'staff' },
+    };
+    try {
+      const html = renderToStaticMarkup(<DisputeDetailPage />);
+      expect(html).toContain('Sentencia de Mediación');
+      expect(html).toContain('Reembolso aprobado por daño en tránsito');
+    } finally {
+      current = dispute;
+    }
+  });
 
   it("passes the seller's stored packing photos to SecureImage from the evidence bucket", () => {
     const html = renderToStaticMarkup(<DisputeDetailPage />);

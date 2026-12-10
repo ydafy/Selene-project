@@ -4317,7 +4317,6 @@ export type Database = {
         };
         Returns: boolean;
       };
-      fn_delete_ops_failures: { Args: { p_ids: number[] }; Returns: number };
       fn_enqueue_stripe_fee_reconciliation_job: {
         Args: { p_order_id: string; p_stripe_payment_intent_id: string };
         Returns: boolean;
@@ -4382,6 +4381,10 @@ export type Database = {
           refresh_pending: boolean;
         }[];
       };
+      fn_get_dispute_admin_notes: {
+        Args: { p_dispute_id: string };
+        Returns: string;
+      };
       fn_get_location_by_zip: {
         Args: { p_zip: string };
         Returns: {
@@ -4423,16 +4426,6 @@ export type Database = {
         Returns: {
           object_names: string[];
           order_id: string;
-        }[];
-      };
-      fn_list_ops_failures: {
-        Args: { p_limit: number };
-        Returns: {
-          code: string;
-          context: Json;
-          id: number;
-          occurred_at: string;
-          source: string;
         }[];
       };
       fn_list_push_receipts_due: {
@@ -4628,6 +4621,23 @@ export type Database = {
         Returns: {
           dispute_id: string;
           error_code: string;
+        }[];
+      };
+      fn_ops_failures_mark_reported: {
+        Args: { p_reports: Json };
+        Returns: number;
+      };
+      fn_ops_failures_sync: {
+        Args: { p_limit: number };
+        Returns: {
+          code: string;
+          context: Json;
+          failure_count: number;
+          first_seen_at: string;
+          last_seen_at: string;
+          reported_at: string;
+          source: string;
+          subject: string;
         }[];
       };
       fn_park_payout_run_from_fence: {

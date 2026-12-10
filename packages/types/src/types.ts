@@ -445,8 +445,9 @@ export interface EnrichedShipment extends Shipment {
   // Joins aislados por paquete
   items: (Tables<'order_items'> & { product: Product })[];
   seller: Profile | null;
+  // admin_notes is admin-only: clients read every other disputes column.
   dispute?:
-    | (Dispute & {
+    | (Omit<Dispute, 'admin_notes'> & {
         buyer_evidence: BuyerEvidence;
         seller_evidence: SellerEvidence;
       })
