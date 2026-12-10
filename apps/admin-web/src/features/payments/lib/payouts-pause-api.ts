@@ -11,14 +11,21 @@ export async function fetchPayoutsPause(): Promise<PayoutsPauseState> {
   return parsePayoutsPause(data);
 }
 
-/** The server checks the admin, trims the reason and writes the audit row. */
+/**
+ * The server checks the admin, trims the reason and writes the audit row. A
+ * resume names the pause it ends by the `pausedAt` the admin confirmed, sent
+ * back exactly as the server returned it; the server refuses it with
+ * `PAYOUTS_PAUSE_CHANGED` when the stored pause differs (#777).
+ */
 export async function setPayoutsPause(
-  input: { paused: true; reason: string } | { paused: false },
+  input: { paused: true; reason: string } | { paused: false; pausedAt: string },
 ): Promise<PayoutsPauseState> {
-  const { data, error } = await supabase.rpc('fn_admin_set_payouts_pause', {
-    p_paused: input.paused,
-    ...(input.paused ? { p_reason: input.reason } : {}),
-  });
+  const { data, error } = await supabase.rpc(
+    'fn_admin_set_payouts_pause',
+    input.paused
+      ? { p_paused: true, p_reason: input.reason }
+      : { p_paused: false, p_expected_paused_at: input.pausedAt },
+  );
   if (error) throw new Error(error.message);
   return parsePayoutsPause(data);
 }

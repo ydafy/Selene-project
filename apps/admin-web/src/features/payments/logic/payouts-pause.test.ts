@@ -100,6 +100,9 @@ describe('payoutsPauseErrorMessage', () => {
     ).toBe(
       'Falta la configuración del sistema. Los pagos a vendedores siguen detenidos.',
     );
+    expect(payoutsPauseErrorMessage(new Error('PAYOUTS_PAUSE_CHANGED'))).toBe(
+      'La pausa cambió mientras confirmabas; revisa el estado antes de reanudar.',
+    );
     expect(payoutsPauseErrorMessage(new Error('network down'))).toBe(
       'No se pudo cambiar la pausa de pagos. Intenta de nuevo.',
     );

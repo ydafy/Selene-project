@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { formatTime } from '@/shared/utils/format-date';
 import { PayoutPausePanel } from './payout-pause-control';
 
 const noop = async () => undefined;
@@ -33,19 +34,21 @@ describe('PayoutPausePanel (#777, S7)', () => {
   });
 
   it('shows the pause with its reason, author and date, and offers to resume', () => {
+    const pausedAt = '2026-12-08T12:00:00.000Z';
     const html = render({
       state: {
         paused: true,
         reason: 'Revisión de fraude',
-        // Midday UTC, so the date is the same in every time zone from -11 to +11.
-        pausedAt: '2026-12-08T12:00:00.000Z',
+        pausedAt,
         pausedByUsername: 'ana',
       },
     });
     expect(html).toContain('Pagos a vendedores pausados');
     expect(html).toContain('Revisión de fraude');
     expect(html).toContain('@ana');
-    expect(html).toContain('08/12/2026');
+    // The local date and time of the same instant, so the test holds in any
+    // time zone (UTC+14 shows 09/12/2026).
+    expect(html).toContain(`@ana · ${formatTime(pausedAt)}`);
     expect(html).toContain('Reanudar pagos');
     expect(html).not.toContain('Pausar pagos');
     expect(html).toContain('role="alert"');

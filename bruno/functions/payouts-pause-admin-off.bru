@@ -1,7 +1,7 @@
 meta {
   name: payouts-pause-admin-off
   type: http
-  seq: 210
+  seq: 211
 }
 
 post {
@@ -17,7 +17,8 @@ headers {
 
 body:json {
   {
-    "p_paused": false
+    "p_paused": false,
+    "p_expected_paused_at": "{{payoutsPausedAt}}"
   }
 }
 
@@ -37,6 +38,6 @@ tests {
 }
 
 docs {
-  #777, S3. Ends the pause payouts-pause-admin-on started, so later runs of the collection
-  find payouts running.
+  #777, S3. Ends the pause payouts-pause-admin-on started, named by the paused_at it returned,
+  so later runs of the collection find payouts running.
 }

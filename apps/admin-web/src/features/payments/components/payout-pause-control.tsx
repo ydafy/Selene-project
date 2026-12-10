@@ -16,7 +16,8 @@ interface PayoutPausePanelProps {
   isError: boolean;
   isSaving: boolean;
   onPause: (reason: string) => Promise<void>;
-  onResume: () => Promise<void>;
+  /** Resumes the pause that started at `pausedAt`, the one being confirmed. */
+  onResume: (pausedAt: string) => Promise<void>;
 }
 
 const frame = 'rounded-2xl border p-4';
@@ -73,6 +74,8 @@ export const PayoutPausePanel = ({
 
   if (state.paused) {
     const confirmingResume = isConfirmingResume(confirmingResumeFor, state);
+    // isConfirmingResume ties the confirmation to the shown pause's start.
+    const confirmedPausedAt = confirmingResume ? confirmingResumeFor : null;
     return (
       <section
         role="alert"
@@ -112,7 +115,8 @@ export const PayoutPausePanel = ({
                 type="button"
                 disabled={isSaving}
                 onClick={() => {
-                  void onResume()
+                  if (confirmedPausedAt === null) return;
+                  void onResume(confirmedPausedAt)
                     .then(() => setConfirmingResumeFor(null))
                     .catch(() => undefined);
                 }}

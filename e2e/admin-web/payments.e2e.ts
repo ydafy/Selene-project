@@ -235,6 +235,23 @@ async function openPayments(
             paused_by: userId,
             paused_by_username: 'Browser fixture',
           });
+        } else if (
+          body.p_paused === false &&
+          pauseRow.paused &&
+          body.p_expected_paused_at !== pauseRow.paused_at
+        ) {
+          // fn_admin_set_payouts_pause refuses a resume of another pause.
+          await route.fulfill({
+            status: 400,
+            headers: cors,
+            json: {
+              code: 'P0001',
+              message: 'PAYOUTS_PAUSE_CHANGED',
+              details: null,
+              hint: null,
+            },
+          });
+          return;
         } else if (body.p_paused === false) {
           Object.assign(pauseRow, {
             paused: false,
@@ -456,7 +473,9 @@ async function openPayments(
       exact: true,
     }),
   ).toBeVisible();
-  return { reads, mutations, unexpected, actions, contactReads };
+  // pauseRow is returned so a spec can change the stored pause behind the page,
+  // as another admin would.
+  return { reads, mutations, unexpected, actions, contactReads, pauseRow };
 }
 
 const sellerCards = (page: Page) =>
@@ -1221,7 +1240,71 @@ test('resumes paused payouts only after a confirmation (#777)', async ({
 
   await expect(page.getByText('Pagos a vendedores activos')).toBeVisible();
   expect(audit.actions).toEqual([
-    { path: PAUSE_WRITE_PATH, body: { p_paused: false } },
+    {
+      path: PAUSE_WRITE_PATH,
+      body: {
+        p_paused: false,
+        p_expected_paused_at: '2026-12-08T18:30:00.000Z',
+      },
+    },
+  ]);
+  expect(audit.mutations).toEqual([]);
+  expect(audit.unexpected).toEqual([]);
+});
+
+test('refuses a resume when the pause changed while the admin confirmed it (#777)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const audit = await openPayments(
+    page,
+    context,
+    baseURL!,
+    false,
+    {},
+    {
+      paused: true,
+    },
+  );
+  const paused = page.getByRole('alert').filter({
+    hasText: 'Pagos a vendedores pausados',
+  });
+  await expect(
+    paused.getByText('Monto equivocado en la liberación'),
+  ).toBeVisible();
+  await paused.getByRole('button', { name: 'Reanudar pagos' }).click();
+
+  // Another admin resumes the shown pause and starts a new one.
+  Object.assign(audit.pauseRow, {
+    reason: 'Cuenta de vendedor comprometida',
+    paused_at: '2026-12-09T08:00:00.000Z',
+  });
+  await paused.getByRole('button', { name: 'Confirmar: reanudar' }).click();
+
+  await expect(
+    page.getByText(
+      'La pausa cambió mientras confirmabas; revisa el estado antes de reanudar.',
+    ),
+  ).toBeVisible();
+  await expect(
+    paused.getByText('Cuenta de vendedor comprometida'),
+  ).toBeVisible();
+  await expect(
+    paused.getByRole('button', { name: 'Reanudar pagos' }),
+  ).toBeVisible();
+  await expect(
+    paused.getByRole('button', { name: 'Confirmar: reanudar' }),
+  ).toHaveCount(0);
+  expect(audit.pauseRow.paused).toBe(true);
+  expect(audit.actions).toEqual([
+    {
+      path: PAUSE_WRITE_PATH,
+      body: {
+        p_paused: false,
+        p_expected_paused_at: '2026-12-08T18:30:00.000Z',
+      },
+    },
   ]);
   expect(audit.mutations).toEqual([]);
   expect(audit.unexpected).toEqual([]);

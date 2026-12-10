@@ -54,6 +54,8 @@ const SERVER_MESSAGES: Record<string, string> = {
   ADMIN_REQUIRED: 'Solo un admin activo puede pausar o reanudar los pagos.',
   PAUSE_REASON_REQUIRED: REASON_REQUIRED,
   PAUSE_REASON_TOO_LONG: REASON_TOO_LONG,
+  PAYOUTS_PAUSE_CHANGED:
+    'La pausa cambió mientras confirmabas; revisa el estado antes de reanudar.',
   SYSTEM_SETTINGS_NOT_FOUND:
     'Falta la configuración del sistema. Los pagos a vendedores siguen detenidos.',
 };

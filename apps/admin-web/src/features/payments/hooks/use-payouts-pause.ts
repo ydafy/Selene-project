@@ -22,6 +22,8 @@ export function usePayoutsPause() {
           : 'Pagos a vendedores reanudados.',
       );
     },
+    // A refused change (a resume whose pause changed, PAYOUTS_PAUSE_CHANGED,
+    // included) rereads the pause, so the panel shows the stored one.
     onError: async (error) => {
       toast.error(payoutsPauseErrorMessage(error));
       await queryClient.invalidateQueries({ queryKey: PAYOUTS_PAUSE_KEY });
@@ -36,8 +38,9 @@ export function usePayoutsPause() {
     pause: async (reason: string) => {
       await mutation.mutateAsync({ paused: true, reason });
     },
-    resume: async () => {
-      await mutation.mutateAsync({ paused: false });
+    /** Ends the pause that started at `pausedAt`, the one the admin confirmed. */
+    resume: async (pausedAt: string) => {
+      await mutation.mutateAsync({ paused: false, pausedAt });
     },
   };
 }

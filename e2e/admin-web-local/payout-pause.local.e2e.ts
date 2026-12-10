@@ -1,6 +1,8 @@
 // Emergency payout pause against the LOCAL Supabase stack (#777, S3, S5, S7):
 // real login, the real fn_admin_set_payouts_pause and fn_admin_get_payouts_pause
 // RPCs, and release-connect-payout refusing every release while the pause is on.
+// A resume names the pause it ends: one confirmed for a pause that changed
+// meanwhile is refused and changes nothing.
 //
 //   supabase start
 //   bun run functions:serve   (right before the specs)
@@ -136,6 +138,34 @@ test('an admin pauses payouts, a release is refused, and the admin resumes them'
     .eq('idempotency_key', `e2e-pause-${run}`);
   expect(runs).toBe(0);
 
+  // The pause changes while the admin confirms the resume (as when another
+  // admin resumes it and pauses again): the real RPC refuses the resume.
+  await paused.getByRole('button', { name: 'Reanudar pagos' }).click();
+  const changedAt = new Date(
+    Date.parse(row.payouts_paused_at!) + 1000,
+  ).toISOString();
+  const { error: changeError } = await db
+    .from('system_settings')
+    .update({ payouts_paused_at: changedAt })
+    .eq('id', 1);
+  expect(changeError).toBeNull();
+  await paused.getByRole('button', { name: 'Confirmar: reanudar' }).click();
+  await expect(
+    page.getByText(
+      'La pausa cambió mientras confirmabas; revisa el estado antes de reanudar.',
+    ),
+  ).toBeVisible();
+  await expect(
+    paused.getByRole('button', { name: 'Reanudar pagos' }),
+  ).toBeVisible();
+  const kept = await pauseRow();
+  expect(kept.payouts_paused).toBe(true);
+  expect(Date.parse(kept.payouts_paused_at!)).toBe(Date.parse(changedAt));
+  expect((await auditRows()).map((r) => r.action_type)).toEqual([
+    'PAYOUTS_PAUSED',
+  ]);
+
+  // Confirmed again for the pause now shown, the resume goes through.
   await paused.getByRole('button', { name: 'Reanudar pagos' }).click();
   await paused.getByRole('button', { name: 'Confirmar: reanudar' }).click();
   await expect(panel.getByText('Pagos a vendedores activos')).toBeVisible();
