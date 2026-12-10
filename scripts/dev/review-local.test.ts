@@ -36,7 +36,7 @@ const BYPASS = [
 // Round 3 and later run no CLI review and name the skip (#962).
 const CAP = (round: number) => [
   `review-local: CLI round ${round} of this branch is past the round cap of 2 (docs/worktrees.md, "Merge while other sessions work in parallel", step 1); fix only findings that let something past a control or break the change, then push with:`,
-  `  CODERABBIT_CLI_SKIP="CLI round cap: round ${round}" git push`,
+  `  CODERABBIT_CLI_SKIP="CLI round cap: round ${round}: <what the fix changes>" git push`,
 ];
 
 // An object stamp is filed under its fingerprint, as review:local writes

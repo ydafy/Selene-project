@@ -79,7 +79,7 @@ const USAGE = 'usage: bun scripts/dev/review-local.ts [--pre-push | --full]';
 const ROUND_CAP_FROM = 3;
 const ROUND_CAP = (round: number) => [
   `${PREFIX} CLI round ${round} of this branch is past the round cap of ${ROUND_CAP_FROM - 1} (docs/worktrees.md, "Merge while other sessions work in parallel", step 1); fix only findings that let something past a control or break the change, then push with:`,
-  `  CODERABBIT_CLI_SKIP="CLI round cap: round ${round}" git push`,
+  `  CODERABBIT_CLI_SKIP="CLI round cap: round ${round}: <what the fix changes>" git push`,
 ];
 
 // Hooks export GIT_DIR and friends (#775): git must use the repository at cwd.
