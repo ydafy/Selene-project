@@ -3935,7 +3935,11 @@ export type Database = {
         Returns: boolean;
       };
       fn_admin_set_payouts_pause: {
-        Args: { p_paused: boolean; p_reason?: string };
+        Args: {
+          p_expected_paused_at?: string;
+          p_paused: boolean;
+          p_reason?: string;
+        };
         Returns: {
           paused: boolean;
           paused_at: string;

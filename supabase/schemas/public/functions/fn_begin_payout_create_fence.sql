@@ -18,7 +18,8 @@ BEGIN
   -- Payout pause (#777, odd/tasks/payout-emergency-pause.md S4, S8): FOR SHARE
   -- waits for fn_admin_set_payouts_pause's FOR UPDATE, so a pause committed
   -- after the Edge Function read it still stops the money here. Paused or a
-  -- missing settings row: the fence never opens.
+  -- missing settings row: the fence never opens. A fence that committed before
+  -- the pause is not undone: its Stripe create still runs.
   SELECT payouts_paused INTO v_paused FROM public.system_settings WHERE id = 1 FOR SHARE;
   IF NOT FOUND OR v_paused IS DISTINCT FROM FALSE THEN
     RAISE EXCEPTION 'PAYOUTS_PAUSED';
@@ -40,8 +41,10 @@ BEGIN
   END IF;
 
   -- A lapsed lease means the worker lost durable ownership: it must abort
-  -- without opening the fence, and the Stripe create must never run.
-  IF v_expires IS NULL OR v_expires <= now() THEN
+  -- without opening the fence, and the Stripe create must never run. Wall
+  -- clock, not the transaction start: the lease can lapse while this call
+  -- waits for the settings or run lock.
+  IF v_expires IS NULL OR v_expires <= clock_timestamp() THEN
     RAISE EXCEPTION 'CLAIM_LEASE_EXPIRED';
   END IF;
 

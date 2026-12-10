@@ -41,7 +41,7 @@ insert into expected_grants values
   ('authenticated', 'internal.fn_check_order_access(uuid, uuid)'), -- orders and order_items RLS
   ('authenticated', 'public.fn_admin_get_payouts_pause()'),
   ('authenticated', 'public.fn_admin_restore_product(uuid)'),
-  ('authenticated', 'public.fn_admin_set_payouts_pause(boolean, text)'),
+  ('authenticated', 'public.fn_admin_set_payouts_pause(boolean, text, timestamp with time zone)'),
   ('authenticated', 'public.fn_admin_soft_delete_product(uuid, text)'),
   ('authenticated', 'public.fn_admin_toggle_verified_seller(uuid, boolean)'),
   ('authenticated', 'public.fn_admin_update_user_status(uuid, account_status, text)'),

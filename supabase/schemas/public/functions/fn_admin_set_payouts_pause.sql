@@ -1,6 +1,7 @@
 CREATE OR REPLACE FUNCTION public.fn_admin_set_payouts_pause (
-  p_paused boolean,
-  p_reason text DEFAULT NULL
+  p_paused             boolean,
+  p_reason             text DEFAULT NULL,
+  p_expected_paused_at timestamp with time zone DEFAULT NULL
 )
   RETURNS TABLE (
     paused             boolean,
@@ -17,7 +18,12 @@ CREATE OR REPLACE FUNCTION public.fn_admin_set_payouts_pause (
 -- S3). Any active admin turns it on with a reason or turns it off. Each change
 -- writes one admin_audit_logs row; asking for the current state changes
 -- nothing and writes no row. A missing settings row is refused, never created:
--- the payout functions already read a missing row as paused.
+-- the payout functions already read a missing row as paused. A resume names
+-- the pause it ends with the payouts_paused_at the admin confirmed; another or
+-- a missing one means the pause changed while the admin looked at it, so the
+-- resume is refused (PAYOUTS_PAUSE_CHANGED) and nothing changes. The pause
+-- stops new claims, fences and transfer begins; it does not cancel a Stripe
+-- call whose database step already committed (S8).
 DECLARE
     v_actor  uuid := auth.uid();
     v_row    public.system_settings%ROWTYPE;
@@ -57,6 +63,14 @@ BEGIN
             INSERT INTO public.admin_audit_logs (admin_id, action_type, target_id, details)
             VALUES (v_actor, 'PAYOUTS_PAUSED', NULL, jsonb_build_object('reason', v_reason));
         ELSE
+            -- Compared on the row locked FOR UPDATE above, so a pause that
+            -- another admin ended and restarted is never resumed by a stale
+            -- confirmation.
+            IF p_expected_paused_at IS NULL
+               OR p_expected_paused_at IS DISTINCT FROM v_row.payouts_paused_at THEN
+                RAISE EXCEPTION 'PAYOUTS_PAUSE_CHANGED';
+            END IF;
+
             UPDATE public.system_settings
             SET payouts_paused = false,
                 payouts_paused_reason = NULL,
@@ -81,12 +95,12 @@ BEGIN
 END;
 $function$;
 
-GRANT EXECUTE ON FUNCTION "public"."fn_admin_set_payouts_pause"(boolean, text) TO "authenticated";
+GRANT EXECUTE ON FUNCTION "public"."fn_admin_set_payouts_pause"(boolean, text, timestamp with time zone) TO "authenticated";
 
-GRANT EXECUTE ON FUNCTION "public"."fn_admin_set_payouts_pause"(boolean, text) TO "service_role";
+GRANT EXECUTE ON FUNCTION "public"."fn_admin_set_payouts_pause"(boolean, text, timestamp with time zone) TO "service_role";
 
-REVOKE ALL ON FUNCTION "public"."fn_admin_set_payouts_pause"(boolean, text) FROM "postgres";
+REVOKE ALL ON FUNCTION "public"."fn_admin_set_payouts_pause"(boolean, text, timestamp with time zone) FROM "postgres";
 
-GRANT EXECUTE ON FUNCTION "public"."fn_admin_set_payouts_pause"(boolean, text) TO "postgres";
+GRANT EXECUTE ON FUNCTION "public"."fn_admin_set_payouts_pause"(boolean, text, timestamp with time zone) TO "postgres";
 
-REVOKE ALL ON FUNCTION "public"."fn_admin_set_payouts_pause"(boolean, text) FROM PUBLIC, "anon";
+REVOKE ALL ON FUNCTION "public"."fn_admin_set_payouts_pause"(boolean, text, timestamp with time zone) FROM PUBLIC, "anon";

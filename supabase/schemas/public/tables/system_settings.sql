@@ -89,7 +89,7 @@ GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON
 
 COMMENT ON COLUMN "public"."system_settings"."service_fee_pct" IS 'Legacy/Selene marketplace commission percentage. In Stripe Connect checkout this is a seller-side deduction, not a buyer charge.';
 
-COMMENT ON COLUMN "public"."system_settings"."payouts_paused" IS 'Emergency pause for money sent to sellers (#777). While true, release-connect-payout and resume-pending-payouts create no Stripe transfer or payout. Server-only; admins change it through fn_admin_set_payouts_pause.';
+COMMENT ON COLUMN "public"."system_settings"."payouts_paused" IS 'Emergency pause for money sent to sellers (#777). While true, release-connect-payout and resume-pending-payouts create no Stripe transfer or payout: fn_claim_awaiting_balance_payout_run claims no run, and fn_begin_payout_create_fence, fn_begin_manual_payout_create_fence and fn_begin_shipment_transfer raise PAYOUTS_PAUSED. It does not cancel a Stripe call whose claim, fence or transfer begin committed before the pause did; wait for it, then check. Server-only; admins change it through fn_admin_set_payouts_pause.';
 
 COMMENT ON COLUMN "public"."system_settings"."shipping_buffer_cents" IS 'Seller-side logistics buffer in centavos used by seller earnings estimates. Buyer does not pay seller shipping in Stripe Connect checkout.';
 

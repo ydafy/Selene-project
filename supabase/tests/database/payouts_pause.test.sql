@@ -4,10 +4,12 @@
 -- fn_admin_set_payouts_pause, which writes one admin_audit_logs row per change
 -- and nothing when the state is already the one asked for. A plain user, a
 -- suspended admin and anon are refused and nothing changes. A missing settings
--- row is refused, never created.
+-- row is refused, never created. A resume names the pause it ends by its
+-- payouts_paused_at; another or a missing one is refused (PAYOUTS_PAUSE_CHANGED)
+-- and changes nothing.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(49);
+select plan(56);
 
 \ir ../fixtures/money.psql
 
@@ -90,7 +92,8 @@ select ok(
   'anon and authenticated neither read nor write the pause columns');
 
 -- Function contract ---------------------------------------------------------------
-select is_definer('public', 'fn_admin_set_payouts_pause', array['boolean', 'text'],
+select is_definer('public', 'fn_admin_set_payouts_pause',
+  array['boolean', 'text', 'timestamp with time zone'],
   'fn_admin_set_payouts_pause is SECURITY DEFINER');
 select is_definer('public', 'fn_admin_get_payouts_pause', array[]::text[],
   'fn_admin_get_payouts_pause is SECURITY DEFINER');
@@ -193,23 +196,29 @@ select is(
   't|t|fraud check',
   'the audit row names the admin and the reason');
 
--- Refused callers cannot resume while paused (resuming re-enables money out) -------
+-- The pause start an admin confirms when resuming.
+create table pg_temp.confirmed as
+  select payouts_paused_at as paused_at from public.system_settings where id = 1;
+grant select on pg_temp.confirmed to anon, authenticated;
+
+-- Refused callers cannot resume while paused (resuming re-enables money out),
+-- even when they name the stored pause --------------------------------------------
 select set_config('request.jwt.claims', '{"role": "anon"}', true);
 set local role anon;
 select throws_ok(
-  $$select public.fn_admin_set_payouts_pause(false, null)$$,
+  format($$select public.fn_admin_set_payouts_pause(false, null, %L)$$, (select paused_at from pg_temp.confirmed)),
   '42501', null, 'anon cannot resume');
 reset role;
 select pg_temp.as_user(7772);
 set local role authenticated;
 select throws_ok(
-  $$select public.fn_admin_set_payouts_pause(false, null)$$,
+  format($$select public.fn_admin_set_payouts_pause(false, null, %L)$$, (select paused_at from pg_temp.confirmed)),
   '42501', 'ADMIN_REQUIRED', 'a plain user cannot resume');
 reset role;
 select pg_temp.as_user(7773);
 set local role authenticated;
 select throws_ok(
-  $$select public.fn_admin_set_payouts_pause(false, null)$$,
+  format($$select public.fn_admin_set_payouts_pause(false, null, %L)$$, (select paused_at from pg_temp.confirmed)),
   '42501', 'ADMIN_REQUIRED', 'a suspended admin cannot resume');
 select throws_ok(
   $$select * from public.fn_admin_get_payouts_pause()$$,
@@ -221,14 +230,46 @@ select is(pg_temp.pause_state(),
 select is(pg_temp.audit_count('PAYOUTS_RESUMED'), 0::bigint,
   'refused resumes write no audit row');
 
+-- Active admin: a resume must name the stored pause -------------------------------
+select pg_temp.as_user(7771);
+set local role authenticated;
+select throws_ok(
+  $$select public.fn_admin_set_payouts_pause(false, null)$$,
+  'P0001', 'PAYOUTS_PAUSE_CHANGED', 'a resume that names no pause is refused');
+select throws_ok(
+  $$select public.fn_admin_set_payouts_pause(false, null, null)$$,
+  'P0001', 'PAYOUTS_PAUSE_CHANGED', 'a resume with a null paused_at is refused');
+select throws_ok(
+  format($$select public.fn_admin_set_payouts_pause(false, null, %L)$$,
+    (select paused_at from pg_temp.confirmed) - interval '1 microsecond'),
+  'P0001', 'PAYOUTS_PAUSE_CHANGED', 'a resume that names another pause is refused');
+reset role;
+select is(pg_temp.pause_state(),
+  format('t|fraud check|t|%s', pg_temp.mu(7771)),
+  'a resume naming another or no pause leaves the pause on with its details');
+select is(pg_temp.audit_count('PAYOUTS_RESUMED'), 0::bigint,
+  'a resume naming another or no pause writes no audit row');
+
+-- Pausing ignores the expected paused_at; a repeated pause keeps the stored one.
+select pg_temp.as_user(7771);
+set local role authenticated;
+select is(
+  (select format('%s|%s', paused, reason)
+   from public.fn_admin_set_payouts_pause(true, 'again', '2000-01-01T00:00:00Z')),
+  't|fraud check',
+  'pausing again with any paused_at returns the current state');
+reset role;
+select is(pg_temp.audit_count('PAYOUTS_PAUSED'), 1::bigint,
+  'pausing again with a paused_at writes no audit row');
+
 -- Active admin: resume -------------------------------------------------------------
 select pg_temp.as_user(7771);
 set local role authenticated;
 select is(
   (select format('%s|%s|%s|%s', paused, coalesce(reason, '-'), paused_at is null, paused_by is null)
-   from public.fn_admin_set_payouts_pause(false, null)),
+   from public.fn_admin_set_payouts_pause(false, null, (select paused_at from pg_temp.confirmed))),
   'f|-|t|t',
-  'an admin resumes payouts');
+  'an admin resumes payouts by naming the stored pause');
 select is(
   (select paused from public.fn_admin_set_payouts_pause(false, 'ignored')),
   false,
@@ -239,10 +280,11 @@ select is(pg_temp.pause_state(), 'f|-|f|-',
 select is(pg_temp.audit_count('PAYOUTS_RESUMED'), 1::bigint,
   'one audit row for the resume, none for the repeated call');
 select is(
-  (select format('%s|%s', admin_id = pg_temp.mu(7771), details->>'previous_reason')
+  (select format('%s|%s|%s', admin_id = pg_temp.mu(7771), details->>'previous_reason',
+     (details->>'paused_at')::timestamptz = (select paused_at from pg_temp.confirmed))
    from public.admin_audit_logs where action_type = 'PAYOUTS_RESUMED'),
-  't|fraud check',
-  'the resume audit row keeps the reason of the pause it ended');
+  't|fraud check|t',
+  'the resume audit row keeps the reason and start of the pause it ended');
 
 -- Missing settings row ------------------------------------------------------------
 delete from public.system_settings where id = 1;

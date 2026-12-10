@@ -8,7 +8,7 @@
 -- raises PAYOUTS_PAUSED; nothing in the runs or their mappings changes.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(19);
+select plan(22);
 \ir ../fixtures/money.psql
 
 -- Runs p_setup and p_query inside a subtransaction that always rolls back and
@@ -55,6 +55,36 @@ $$;
 create function pg_temp.missing() returns text language sql as $$
   select 'delete from public.system_settings where id = 1'
 $$;
+
+-- Lease timing (#777, CodeRabbit round 2): the lease starts and is checked on
+-- the wall clock (clock_timestamp()), not at the transaction start (now()), so a
+-- wait for the locks neither eats the requested lease nor keeps a lapsed one
+-- alive. This file runs in one transaction, so clock_timestamp() is already
+-- past now() here.
+-- Unpauses and sets the run's lease to a moment between the transaction start
+-- and the wall clock: alive for now(), lapsed for clock_timestamp().
+create function pg_temp.unpause_and_lapse(p_run uuid) returns void language plpgsql as $$
+begin
+  update public.system_settings set payouts_paused = false, payouts_paused_reason = null,
+    payouts_paused_at = null, payouts_paused_by = null where id = 1;
+  update public.connect_payout_runs
+  set payout_claim_expires_at = now() + (clock_timestamp() - now()) / 2
+  where id = p_run;
+end $$;
+
+-- Claims with a one-second lease and reports the run and whether the lease
+-- ends at least one second after the wall clock read right before the call.
+create function pg_temp.claim_on_wall_clock() returns text language plpgsql as $$
+declare
+  v_before timestamptz := clock_timestamp();
+  v_run uuid;
+  v_expires timestamptz;
+begin
+  select run_id, claim_expires_at into v_run, v_expires
+  from public.fn_claim_awaiting_balance_payout_run(1);
+  return format('%s|%s', coalesce(v_run::text, '-'),
+    coalesce((v_expires >= v_before + interval '1 second')::text, '-'));
+end $$;
 
 -- Seller 1 and seller 11 have Stripe accounts, 2 is the buyer, 3 the admin.
 select pg_temp.money_user(1);
@@ -181,6 +211,25 @@ select is(
     format('select (transfer_started_at is not null)::text from public.connect_payout_run_shipments
       where run_id = %L', pg_temp.mu(901))),
   'true', 'not paused: the shipment transfer starts');
+
+-- Lease timing (run 10, claimed above) ----------------------------------------------
+select ok(
+  (select pg_get_functiondef(p.oid) ~ 'SKIP LOCKED.*v_lease := clock_timestamp\(\) \+ make_interval.*UPDATE public\.connect_payout_runs'
+      and pg_get_functiondef(p.oid) !~ 'now\(\) \+ make_interval'
+   from pg_proc p
+   where p.oid = 'public.fn_claim_awaiting_balance_payout_run(integer)'::regprocedure),
+  'the claim computes its lease from the wall clock after locking the run, right before the claim update');
+select is(
+  pg_temp.peek(format('select pg_temp.unpause_and_lapse(%L)', pg_temp.mu(10)),
+    'select pg_temp.claim_on_wall_clock()'),
+  pg_temp.mu(10)::text || '|true',
+  'a lease lapsed on the wall clock is claimable, and the new lease runs its full length from the claim');
+select throws_ok(
+  format('select pg_temp.peek(%L, %L)',
+    format('select pg_temp.unpause_and_lapse(%L)', pg_temp.mu(10)),
+    format('select public.fn_begin_payout_create_fence(id, payout_claim_token, release_stage_version)::text
+      from public.connect_payout_runs where id = %L', pg_temp.mu(10))),
+  'P0001', 'CLAIM_LEASE_EXPIRED', 'the worker fence refuses a lease lapsed on the wall clock');
 
 select * from finish();
 rollback;
