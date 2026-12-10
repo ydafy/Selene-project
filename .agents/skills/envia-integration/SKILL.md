@@ -31,7 +31,7 @@ Load for any Envia fulfillment planning, implementation, review, or debugging in
 
 1. Fetch `https://docs.envia.com/llms.txt` live.
 2. Select the focused official documentation page and read its `.md` page before inspecting implementation details.
-3. Then read the applicable OpenSpec contract, shared database types, implementation, and tests; reconcile any difference in favor of current remote provider documentation and repository safety invariants.
+3. Then read the applicable spec in `docs/specs/` (`docs/specs/shipments.md` for quotes, labels, and tracking; `docs/specs/shipment-cancellation-coordination.md` for label and carrier cancellation; `docs/specs/money-core.md` for label cost entries), shared database types, implementation, and tests; reconcile any difference in favor of current remote provider documentation and repository safety invariants.
 4. Record the documentation URLs consulted and validate sandbox behavior before proposing production operations.
 
 ## Output Contract
