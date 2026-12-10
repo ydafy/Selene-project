@@ -6,7 +6,7 @@
 
 ## Overview
 
-Shipments are the central entity for multi-seller orders. Each order can have N shipments (one per seller). Every shipment has its own tracking, label, carrier, and dispute lifecycle. The order status is **derived** from its shipments via `fn_shipments_status_trigger`.
+Shipments are the central entity for multi-seller orders. Each order can have N shipments, one per purchased product (checkout rejects anything else with `ONE_PRODUCT_PER_SHIPMENT_REQUIRED`). Every shipment has its own tracking, label, carrier, and dispute lifecycle. The order status is **derived** from its shipments via `fn_shipments_status_trigger`.
 
 ## Requirements
 
@@ -384,25 +384,49 @@ Accepts:
 { shipmentId: string; originAddress: AddressObject; shippingEvidence: { images: string[] } }
 ```
 
+The seller calls it from the Prepare screen (`/profile/orders/prepare/[id]`). Checkout never buys a label.
+
 Validates:
 
 - Shipment exists and `status = 'paid'`
 - `tracking_number IS NULL`
-- Caller is seller (`shipment.seller_id = auth.uid()`) or admin
-- Anti-fraud: seller has < 10 shipments in `preparing`/`shipped` (counted in shipments table)
+- Caller is the shipment's seller (`shipment.seller_id = auth.uid()`); an admin cannot generate the label
+- Anti-fraud: the seller's active shipments stay below a limit from `system_settings`. A seller with fewer than `novice_completed_threshold` completed shipments gets `novice_active_limit`; any other seller gets `trusted_active_limit`. Reaching the limit returns 429.
 - Exact Envia rate evidence exists or is persisted before generation, and is solely Paquetexpress ground in MXN
 
 Updates atomically: `shipments.status = 'preparing'`, `tracking_number`, `label_url`, `carrier`, accepted quote evidence, immutable input hash, and non-negative integer `label_provider_cost_cents`
 
+### envia-webhook
+
+Envia sends a signed `tracking.simple` webhook for each carrier event. The webhook is the main tracking path. `track-shipments` only reconciles events the webhook missed. The function runs with `verify_jwt = false`.
+
+- `verifyEnviaWebhook` (`supabase/functions/_shared/envia/envia-webhook-verify.ts`) checks `X-Webhook-Signature`, a `v1=` HMAC-SHA256 of `${timestamp}.${event}.${rawBody}`. The secret is `ENVIA_WEBHOOK_SECRET_PROD` or `ENVIA_WEBHOOK_SECRET_SANDBOX`, as `ENVIA_MODE` selects. A missing or wrong signature, or an `X-Webhook-Timestamp` more than 5 minutes from now, gets 401 `INVALID_SIGNATURE`.
+- An event other than `tracking.simple`, or a request without `X-Webhook-Id`, gets 400 `INVALID_WEBHOOK_EVENT`.
+- `fn_claim_envia_webhook_delivery` claims the delivery by `X-Webhook-Id` and the SHA-256 of the body. A repeated delivery gets 200 and is not processed again. The same id with a different body gets 409 `DELIVERY_PAYLOAD_CONFLICT`.
+- A new delivery gets 200 at once, and the function records the event in the background. The tracking number must match exactly one shipment `tracking_number` or one dispute `return_tracking_number`. Otherwise `fn_mark_webhook_delivery` marks the delivery `failed`.
+
 ### track-shipments
 
-Cron: queries `shipments WHERE status IN ('preparing','shipped') AND tracking_number IS NOT NULL`
+Polling reconciliation in two lanes. The cron jobs `track-shipments-preparing` (every 5 minutes) and `track-shipments-shipped` (every 15 minutes) send `{ "lane": "preparing" }` or `{ "lane": "shipped" }` with `Authorization: Bearer <TRACK_SHIPMENTS_CRON_SECRET>` (`supabase/schemas/_cluster/misc.sql`). `docs/go-live.md` covers deployment and the `TRACK_SHIPMENTS_POLLING_ENABLED` flag.
 
-- Batch size: 50, ordered by `last_tracked_at ASC NULLS FIRST`
-- Envia `generaltrack/` → delivered → call `fn_mark_shipment_delivered(shipment_id)`
-- Update `last_tracked_at` for all tracked shipments
+- Each lane takes its own lease from `fn_acquire_cron_lease` (`track_shipments_preparing` or `track_shipments_shipped`, 300 seconds). If another run holds the lease, the run answers 200 with `"reason": "busy"` and does nothing. The handler releases the lease when it ends. The lease of a crashed run expires.
+- A run selects up to 50 shipments in the lane's status that have a `tracking_number` and a `last_tracked_at` that is null or older than the lane interval, oldest first. It asks the Envia `generaltrack/` endpoint for all of them in one request.
+- It records each observed event through `fn_record_tracking_event`. It sets `last_tracked_at` on a shipment when every event of that shipment was recorded or Envia returned nothing for it. An Envia or RPC failure leaves the shipment due for the next run.
+- A run stops at 90 seconds with 504 `TRACKING_DEADLINE_EXCEEDED`.
+- Polling reads only shipment tracking numbers. Events of a return label arrive only through `envia-webhook`.
 
 Return tracking has no Edge Function; it is rebuilt in #266.
+
+### Tracking events and shipment status
+
+Both paths map the Envia status with `normalizeEnviaTrackingStatus` (`supabase/functions/_shared/envia/envia-tracking.ts`) and call `fn_record_tracking_event`. That function appends the event to `shipment_tracking_events` once, keyed by shipment, dispute, raw status, `event_at`, and location. Then it applies these rules:
+
+- Generating the label sets only `preparing`. The first carrier scan (Envia `Shipped`, `Picked Up`, `Out for Delivery`, or `Out for Pickup`) moves a `preparing` shipment to `shipped` and sets `shipped_at` to the carrier's `event_at`.
+- `Delivered` moves a `shipped` shipment to `delivered` and sets `delivered_at` to the carrier's `event_at`.
+- Every other event changes no status. This includes the events mapped to `exception` (such as `Lost`, `Damaged`, `Address error`, and delivery attempts), returned events, and every event of a return label.
+- After a cancellation refund has started, no event changes the status. The first scan that would have moved the shipment goes to `shipment_late_carrier_activities` for an admin ([money-core](money-core.md#carrier-cancellation-review-and-late-carrier-activity)).
+
+No job times out a `shipped` shipment. Nothing alerts on an exception event today.
 
 ### cancel-order
 
@@ -429,7 +453,7 @@ Refund:
 - Capped against `charge.amount - charge.amount_refunded` when charge is available
 - Idempotency key: `cancel_shipment_{shipmentId}`
 - Metadata: `{ shipment_id, order_id, caller_role, reason }`
-- `reverse_transfer` applies only to legacy manual-cancel flows with an actual connected transfer; auto-cancel refunds on platform-held PIs do not set it
+- No cancellation refund sets `reverse_transfer`. A manual cancellation needs a `paid` shipment and `auto-cancel-preparing` cancels `preparing` ones, while Selene creates a Transfer only for a `completed` shipment.
 
 DB mutation: calls `fn_cancel_shipment(p_shipment_id, p_cancelled_by_role : 'buyer' | 'seller', p_reason)` using a service-role Supabase client after Edge Function actor validation and refund sequencing.
 
@@ -437,21 +461,13 @@ DB mutation: calls `fn_cancel_shipment(p_shipment_id, p_cancelled_by_role : 'buy
 
 ## Stripe Integration
 
-### create-payment-intent
-
-After `fn_reserve_products`:
-
-1. Query `products` for each `product_id` → get `seller_id` and `shipping_cost_cents`
-2. Group reserved items by `seller_id`
-3. Sum shipping costs per seller (buyer-pays only)
-4. Add to PaymentIntent metadata:
-   - `seller_ids: JSON.stringify([...sellerIds])`
-   - `seller_shipping: JSON.stringify({ [sellerId]: shippingCost })`
-5. Total amount unchanged (buyer pays all shipping)
+Checkout runs in `create-connect-payment`: it reserves the products, builds one shipment per product, and puts the allocation in the PaymentIntent metadata (`docs/specs/money-core.md`; the seller pays shipping, ADR 0003).
 
 ### stripe-webhooks
 
-On `payment_intent.succeeded`, the single-modal flow creates the order, one shipment per seller and the order items through `fn_create_shipments_from_single_payment`. The old `app_name` branch and `fn_create_order_from_payment` were removed (expo-push-notifications T6a): every shipment is a Connect shipment.
+On `payment_intent.succeeded`, the single-modal flow creates the order, one shipment per product and the order items through `fn_create_shipments_from_single_payment`. The old `app_name` branch and `fn_create_order_from_payment` were removed (expo-push-notifications T6a): every shipment is a Connect shipment.
+
+When a paid PaymentIntent cannot become an order, `compensateRecoveryShell` refunds the full charge. `stripe-webhooks` and `checkout-recovery-worker` both run it. It sets `reverse_transfer` only when the charge has a destination transfer (`charge.transfer`), so Stripe takes the transferred amount back from the connected account.
 
 ---
 
@@ -467,7 +483,7 @@ Flow:
 
 1. Validate `dispute.status IN ('return_delivered', 'waiting_return')`
 2. Refuse with 422 when the shipment is missing, is not shipped or delivered, or has no `stripe_payment_intent_id`; this happens before any call to Stripe
-3. Stripe refund of the shipment amount with `reverse_transfer` (idempotent)
+3. Stripe refund of the shipment amount, idempotency key `refund_dispute_<disputeId>`. It sets `reverse_transfer`, although a `shipped` or `delivered` shipment has no Transfer to reverse ([money-core](money-core.md#entry-kinds))
 4. Call `fn_record_dispute_refund` to mark the shipment refunded and resolve the dispute
 
 `fn_complete_shipment_refund` was removed (expo-push-notifications T6a).
@@ -499,10 +515,10 @@ Marks a shipment `completed`; it moves no money. A completed shipment becomes pa
 - Connect shipment: resolves the dispute for the buyer, refund pending in `resolve-dispute-refund`
 - Shipment without a payment intent: records a `SHIPMENT_NOT_CONNECT` row in `internal.ops_failures`, counts it in `total_errors` and leaves the dispute for manual intervention
 
-### fn_cron_release_shipment_funds
+### complete-delivered-shipments
 
-- Releases funds to seller if shipment not disputed within 15 days of delivery
-- Uses `delivered_at` (not `updated_at`) for 48h grace period
+- Runs every 5 minutes. It completes, through `fn_confirm_shipment_delivery`, up to 100 `delivered` shipments that have a payment intent, no buyer confirmation, no active dispute, and a `delivered_at` at least 48 hours old (`AUTO_COMPLETION_DELAY_MS`), oldest first.
+- Completion moves no money. The funds stay held until an admin releases the payout ([payout-operating-model](payout-operating-model.md#requirement-safety-first-manual-release-after-shipment-completion)).
 
 ### auto-cancel-orders
 
@@ -520,7 +536,7 @@ Marks a shipment `completed`; it moves no money. A completed shipment becomes pa
 
 ### track-shipments
 
-- Cron triggers (described above)
+- Two lanes, `track-shipments-preparing` and `track-shipments-shipped` ([track-shipments](#track-shipments))
 
 ---
 

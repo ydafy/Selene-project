@@ -309,6 +309,7 @@ The admin-web reports render errors, unhandled errors and the RPC faults `docs/o
 
 1. `get_advisors` security and performance: no new findings.
 2. A real end-to-end purchase, label, delivery, and payout with live keys and a small amount.
+   - Before public launch, hand in one real low-risk label at a Paquetexpress branch, and record the branch receipt and the first tracking event. Sandbox tests check the label payload, not whether a branch admits the package, so real shipping is not ready for release until both are recorded ([0004](adr/0004-ship-paquetexpress-ground-through-envia.md)).
 3. One manual pass of the main journeys in the app and admin-web (purchase, cancellation with refund, notifications, admin Payments "Necesita atención"). It looks for what automated checks cannot see: confusing copy, layout, real-device behavior. Logic is already covered by the automated checks in `AGENTS.md`, "Verifying a change".
    Auth journeys in that pass, on a real device unless noted:
    - Sign up with email, receive the 6-digit code, verify. Sign in with Google: the first time, then again.
