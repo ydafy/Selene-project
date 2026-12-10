@@ -1,14 +1,14 @@
--- Late carrier activity history (#648, P13): fn_record_tracking_event keeps writing the
--- late_carrier_activity_* columns of shipment_cancellation_operations and also inserts one
--- public.shipment_late_carrier_activities row with the same event type and time;
+-- Late carrier activity history (#648, P13, P26a): fn_record_tracking_event inserts one
+-- public.shipment_late_carrier_activities row per late shipment and writes no operation column;
 -- fn_acknowledge_shipment_late_carrier_activity locks the shipment, the operation and then
--- the activity row, and acknowledges both copies with the same admin, note and time, once.
+-- the activity row, and acknowledges that row, once (late_activity_record_writers.test.sql
+-- pins that the operation stays unchanged).
 -- A repeated or refused call writes nothing, and every other effect of a scan (tracking
 -- event, status transition, milestone notice) stays as it was
 -- (docs/specs/money-core.md, "Carrier cancellation, review, and late carrier activity").
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(42);
+select plan(39);
 \ir ../fixtures/money.psql
 
 -- Users: 74001 seller, 74002 buyer, 74003 admin, 74004 plain user.
@@ -36,14 +36,10 @@ language sql as $$
   select public.fn_acknowledge_shipment_late_carrier_activity(pg_temp.mu(p_ship), pg_temp.mu(p_admin), p_note)
 $$;
 
--- The operation's late activity columns and the activity row: at|type|ack_at|by|note, or '-'.
+-- The whole operation row as JSON, or '-'; and the activity row: at|type|ack_at|by|note, or '-'.
 create function pg_temp.old_late(p_ship integer) returns text language sql as $$
-  select coalesce((select coalesce(o.late_carrier_activity_at::text, '-') || '|'
-    || coalesce(o.late_carrier_activity_event_type::text, '-') || '|'
-    || coalesce(o.late_carrier_activity_acknowledged_at::text, '-') || '|'
-    || coalesce(o.late_carrier_activity_acknowledged_by::text, '-') || '|'
-    || coalesce(o.late_carrier_activity_acknowledged_note, '-')
-    from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_ship)), '-|-|-|-|-')
+  select coalesce((select to_jsonb(o)::text
+    from public.shipment_cancellation_operations o where o.shipment_id = pg_temp.mu(p_ship)), '-')
 $$;
 create function pg_temp.new_late(p_ship integer) returns text language sql as $$
   select coalesce((select a.first_activity_at::text || '|' || a.event_type::text || '|'
@@ -51,8 +47,8 @@ create function pg_temp.new_late(p_ship integer) returns text language sql as $$
     || coalesce(a.acknowledged_note, '-')
     from public.shipment_late_carrier_activities a where a.shipment_id = pg_temp.mu(p_ship)), '-|-|-|-|-')
 $$;
--- Everything the two RPCs write for p_ship, parts joined by ' # ': both copies, the
--- shipment, its tracking events and the buyer's notices.
+-- Everything the two RPCs could write for p_ship, parts joined by ' # ': the operation, the
+-- activity row, the shipment, its tracking events and the buyer's notices.
 create function pg_temp.state(p_ship integer) returns text language sql as $$
   select pg_temp.old_late(p_ship) || ' # ' || pg_temp.new_late(p_ship) || ' # '
     || coalesce((select s.status::text || '|' || coalesce(s.shipped_at::text, '-') || '|'
@@ -94,32 +90,29 @@ select is(
   'both RPCs keep one signature and RETURNS jsonb');
 -- Each lock is the row read with FOR UPDATE, so removing a FOR UPDATE fails the test.
 select ok(
-  (select s > 0 and s < o and o < u and u < i
+  (select s > 0 and s < o and o < i
    from (select
      pg_temp.at(f, 'FROM public\.shipments\s+WHERE id = p_shipment_id\s+FOR UPDATE') as s,
      pg_temp.at(f, 'FROM public\.shipment_cancellation_operations\s+WHERE shipment_id = p_shipment_id\s+FOR UPDATE') as o,
-     pg_temp.at(f, 'UPDATE public\.shipment_cancellation_operations') as u,
      pg_temp.at(f, 'INSERT INTO public\.shipment_late_carrier_activities') as i
      from (select 'public.fn_record_tracking_event(uuid, uuid, public.shipment_tracking_event_type, timestamptz, text, text, text, text, uuid, uuid, public.order_status)'::regprocedure as f) x) p),
-  'scan: locks the shipment, then the operation FOR UPDATE, then writes the old columns and the activity row');
+  'scan: locks the shipment, then the operation FOR UPDATE, then writes the activity row');
 select ok(
   (select s > 0 and s < o and o < a and a < u
    from (select
      pg_temp.at(f, 'FROM public\.shipments\s+WHERE id = p_shipment_id\s+FOR UPDATE') as s,
      pg_temp.at(f, 'FROM public\.shipment_cancellation_operations\s+WHERE shipment_id = p_shipment_id\s+FOR UPDATE') as o,
      pg_temp.at(f, 'FROM public\.shipment_late_carrier_activities\s+WHERE shipment_id = p_shipment_id\s+FOR UPDATE') as a,
-     pg_temp.at(f, 'UPDATE public\.shipment_(cancellation_operations|late_carrier_activities)') as u
+     pg_temp.at(f, 'UPDATE public\.shipment_late_carrier_activities') as u
      from (select 'public.fn_acknowledge_shipment_late_carrier_activity(uuid, uuid, text)'::regprocedure as f) x) p),
   'ack: locks the shipment, then the operation and then the activity row FOR UPDATE, before it writes');
 
--- 2. A late scan writes both copies with the same values ------------------------------
+-- 2. A late scan writes the activity row --------------------------------------------
 create table pg_temp.scanned (n integer primary key, r jsonb);
 insert into pg_temp.scanned values
   (74101, pg_temp.scan(74101, 'in_transit', 'shipped', 'first')),
   (74102, pg_temp.scan(74102, 'delivered', 'delivered', 'first'));
 
-select is(pg_temp.new_late(n), pg_temp.old_late(n), 'scan ' || n || ': the activity row matches the operation columns')
-from unnest(array[74101, 74102]) n;
 select is(split_part(pg_temp.new_late(74101), '|', 2) || ' ' || split_part(pg_temp.new_late(74102), '|', 2),
   'in_transit delivered', 'scan: the activity row keeps the event type of the first late scan');
 select ok((select a.first_activity_at between transaction_timestamp() and clock_timestamp()
@@ -133,7 +126,7 @@ select is((select (r ->> 'event_id')::uuid from pg_temp.scanned where n = 74101)
 select isnt((select r ->> 'event_id' from pg_temp.scanned where n = 74101), null, 'scan: the response event_id is set');
 select is(pg_temp.total(), 2::bigint, 'two late scans wrote two activity rows');
 
--- 3. Later and refused scans write nothing to either copy -----------------------------
+-- 3. Later and refused scans write nothing ------------------------------------------
 create table pg_temp.before (n integer primary key, s text);
 insert into pg_temp.before select n, pg_temp.state(n) from generate_series(74101, 74109) n;
 
@@ -142,7 +135,7 @@ select is(pg_temp.scan(74101, 'delivered', 'delivered', 'second') - 'event_id',
 select is(pg_temp.old_late(74101) || ' # ' || pg_temp.new_late(74101),
   split_part((select s from pg_temp.before where n = 74101), ' # ', 1) || ' # '
     || split_part((select s from pg_temp.before where n = 74101), ' # ', 2),
-  'later scan: both copies keep the first activity');
+  'later scan: the operation and the activity row keep the first activity');
 select is(pg_temp.scan(74107, 'in_transit', 'shipped', 'first') - 'event_id',
   '{"inserted": true, "shipment_status": "preparing"}'::jsonb, 'replay fixture: the first scan of 74107');
 create table pg_temp.replay_before as select pg_temp.state(74107) as s;
@@ -151,8 +144,8 @@ select is(pg_temp.scan(74107, 'in_transit', 'shipped', 'first'),
 select is(pg_temp.state(74107), (select s from pg_temp.replay_before), 'replay: nothing changes');
 select is(pg_temp.scan(74104, 'exception', null, 'first') - 'event_id',
   '{"inserted": true, "shipment_status": "preparing"}'::jsonb, 'no transition: the scan is recorded');
-select is(pg_temp.old_late(74104) || ' ' || pg_temp.new_late(74104), '-|-|-|-|- -|-|-|-|-',
-  'no transition: a scan that would not move the shipment records no late activity in either copy');
+select is(pg_temp.new_late(74104), '-|-|-|-|-',
+  'no transition: a scan that would not move the shipment records no late activity');
 select throws_ok($$select public.fn_record_tracking_event(gen_random_uuid(), null, 'in_transit', now(), 'x',
   null, null, null, null, null, 'shipped')$$, 'P0001', 'SHIPMENT_NOT_FOUND', 'refused: an unknown shipment');
 select set_config('request.jwt.claims', '{"role": "authenticated"}', true);
@@ -187,12 +180,12 @@ select is(
   (select count(*) from public.notifications n
    where n.event_payload ->> 'shipment_id' in (pg_temp.mu(74101)::text, pg_temp.mu(74102)::text)),
   0::bigint, 'late scan: no milestone notice for a shipment whose refund started');
-select is(pg_temp.old_late(n) || ' ' || pg_temp.new_late(n), '-|-|-|-|- -|-|-|-|-',
-  'moved ' || n || ': no late activity in either copy')
+select is(pg_temp.new_late(n), '-|-|-|-|-',
+  'moved ' || n || ': no late activity')
 from unnest(array[74103, 74105]) n;
 select is(pg_temp.total(), 3::bigint, 'only the three late scans wrote activity rows');
 
--- 5. Acknowledgement: both copies, once ----------------------------------------------
+-- 5. Acknowledgement: the activity row, once -----------------------------------------
 delete from pg_temp.before;
 insert into pg_temp.before select n, pg_temp.state(n) from generate_series(74101, 74109) n;
 select throws_ok($$select pg_temp.ack(74101, 'seen', 74004)$$, 'P0001', 'ADMIN_REQUIRED', 'ack refused: a plain user');
@@ -210,11 +203,10 @@ select is((select string_agg(pg_temp.state(n), ' / ' order by n) from generate_s
   (select string_agg(s, ' / ' order by n) from pg_temp.before), 'ack refused: nothing changes');
 
 create table pg_temp.acked as select pg_temp.ack(74101, '  Package left  ') as r;
-select is(pg_temp.new_late(74101), pg_temp.old_late(74101), 'ack: the activity row matches the operation columns');
 select is(split_part(pg_temp.new_late(74101), '|', 3) || '|' || split_part(pg_temp.new_late(74101), '|', 4) || '|'
     || split_part(pg_temp.new_late(74101), '|', 5),
   (select (r ->> 'acknowledged_at')::timestamptz::text from pg_temp.acked) || '|' || pg_temp.mu(74003) || '|Package left',
-  'ack: both copies store the response time, the admin and the trimmed note');
+  'ack: the activity row stores the response time, the admin and the trimmed note');
 select is((select r - 'acknowledged_at' from pg_temp.acked),
   jsonb_build_object('acknowledged_by', pg_temp.mu(74003), 'acknowledged_note', 'Package left', 'already_acknowledged', false),
   'ack: the response keeps its keys and values');
