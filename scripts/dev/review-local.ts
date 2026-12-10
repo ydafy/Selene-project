@@ -6,9 +6,13 @@
 //
 // When a stamp exists for an earlier commit of the branch, the review covers
 // only the commits since that stamp's head (`--base-commit`), and the stamp
-// counts the round, so the CLI round cap in docs/worktrees.md shows up. The
-// CLI reads that commit from the remote, so a stamp head that is not on
-// origin yet gets a full review instead (#826).
+// counts the round. The CLI reads that commit from the remote, so a stamp
+// head that is not on origin yet gets a full review instead (#826).
+//
+// The CLI round cap in docs/worktrees.md is enforced here (#962): from round
+// 3, review:local calls no CLI and exits 1, and the pre-push refusal of a
+// branch with two rounds names the CODERABBIT_CLI_SKIP push instead of
+// another review:local.
 //
 // Usage:
 //   bun run review:local           review HEAD and stamp it (incremental when it can)
@@ -70,10 +74,13 @@ const STALE_BASE =
 const NO_REFS_HINT =
   'Git sends no refs when it would reject every ref (non-fast-forward, an existing tag) or has nothing new to push; `git push --dry-run --no-verify ...` shows its own answer.';
 const USAGE = 'usage: bun scripts/dev/review-local.ts [--pre-push | --full]';
-// From this round on, review:local points to the CLI round cap.
+// From this round on, review:local runs no CLI review: agents that followed
+// a reminder still ran rounds 3 to 5 and spent the shared quota (#962).
 const ROUND_CAP_FROM = 3;
-const ROUND_CAP = (round: number) =>
-  `${PREFIX} this is CLI round ${round} of this branch; past round 2 the round cap applies (docs/worktrees.md, "Merge while other sessions work in parallel", step 1)`;
+const ROUND_CAP = (round: number) => [
+  `${PREFIX} CLI round ${round} of this branch is past the round cap of ${ROUND_CAP_FROM - 1} (docs/worktrees.md, "Merge while other sessions work in parallel", step 1); fix only findings that let something past a control or break the change, then push with:`,
+  `  CODERABBIT_CLI_SKIP="CLI round cap: round ${round}: <what the fix changes>" git push`,
+];
 
 // Hooks export GIT_DIR and friends (#775): git must use the repository at cwd.
 const GIT_ENV = withoutGitVariables();
@@ -259,6 +266,10 @@ function review(deps: Deps, full: boolean): number {
 
   const prior = priorStamp(cwd, head);
   const round = prior ? prior.round + 1 : 1;
+  if (round >= ROUND_CAP_FROM) {
+    ROUND_CAP(round).forEach((line) => err(line));
+    return 1;
+  }
   const merges = prior
     ? gitLines(cwd, ['rev-list', '--merges', `${prior.head}..${head}`])
     : [];
@@ -291,7 +302,6 @@ function review(deps: Deps, full: boolean): number {
                 : `${prior.head} is not on origin yet, and the CLI compares only with a pushed commit`
       }`,
     );
-  if (round >= ROUND_CAP_FROM) out(ROUND_CAP(round));
   const args =
     baseCommit === undefined
       ? CLI_ARGS
@@ -483,8 +493,13 @@ function prePush(deps: Deps): number {
       critical.slice(0, MAX_LISTED).forEach((path) => err(`  ${path}`));
       if (critical.length > MAX_LISTED)
         err(`  and ${critical.length - MAX_LISTED} more`);
-      err('Review it with:');
-      err('  bun run review:local');
+      // The next review:local would be refused by the cap (#962).
+      const round = (priorStamp(cwd, localSha)?.round ?? 0) + 1;
+      if (round >= ROUND_CAP_FROM) ROUND_CAP(round).forEach((cap) => err(cap));
+      else {
+        err('Review it with:');
+        err('  bun run review:local');
+      }
       err(STALE_BASE);
       BYPASS.forEach((bypass) => err(bypass));
     }
