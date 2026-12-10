@@ -8,7 +8,7 @@
 -- schema_invariants. Buyer milestone notices are in shipment_milestones.test.sql.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
-select plan(36);
+select plan(33);
 \ir ../fixtures/money.psql
 
 -- Users: 12001 seller, 12002 buyer, 12003 admin, 12004 unrelated user,
@@ -193,15 +193,10 @@ insert into public.shipment_cancellation_operations (
 )
 select s.id, s.order_id, 'preparing_timeout', 'ack test', gen_random_uuid(), now() + interval '15 minutes', now()
 from public.shipments s where s.id in (pg_temp.mu(12111), pg_temp.mu(12112), pg_temp.mu(12114));
-update public.shipment_cancellation_operations o
-set late_carrier_activity_at = now() - v.ago, late_carrier_activity_event_type = 'in_transit'
-from (values (12111, interval '2 hours'), (12114, interval '1 hour')) v(n, ago)
-where o.shipment_id = pg_temp.mu(v.n);
--- The acknowledgement reads shipment_late_carrier_activities, which fn_record_tracking_event
--- fills with the same values while both copies exist (#648).
+-- The late activity records that fn_record_tracking_event would write (#648).
 insert into public.shipment_late_carrier_activities (shipment_id, first_activity_at, event_type)
-select shipment_id, late_carrier_activity_at, late_carrier_activity_event_type
-from public.shipment_cancellation_operations where shipment_id in (pg_temp.mu(12111), pg_temp.mu(12114));
+select pg_temp.mu(v.n), now() - v.ago, 'in_transit'
+from (values (12111, interval '2 hours'), (12114, interval '1 hour')) v(n, ago);
 
 create function pg_temp.ack(p_ship integer, p_admin uuid, p_note text) returns jsonb language sql as $$
   select public.fn_acknowledge_shipment_late_carrier_activity(pg_temp.mu(p_ship), p_admin, p_note)
@@ -213,17 +208,15 @@ begin
 exception when others then
   return jsonb_build_object('error', sqlerrm);
 end $$;
--- The three acknowledgement columns of p_ship.
+-- The three acknowledgement columns of p_ship's late activity record (#648), or '-|-|-'.
 create function pg_temp.ack_cols(p_ship integer) returns text language sql as $$
-  select coalesce(late_carrier_activity_acknowledged_at::text, '-') || '|' || coalesce(late_carrier_activity_acknowledged_by::text, '-')
-    || '|' || coalesce(late_carrier_activity_acknowledged_note, '-')
-  from public.shipment_cancellation_operations where shipment_id = pg_temp.mu(p_ship)
+  select coalesce((select coalesce(acknowledged_at::text, '-') || '|' || coalesce(acknowledged_by::text, '-')
+    || '|' || coalesce(acknowledged_note, '-')
+  from public.shipment_late_carrier_activities where shipment_id = pg_temp.mu(p_ship)), '-|-|-')
 $$;
--- The operation without the acknowledgement columns, its shipment and its order.
+-- The whole operation, its shipment and its order.
 create function pg_temp.ack_rest(p_ship integer) returns text language sql as $$
-  select (to_jsonb(o) - 'late_carrier_activity_acknowledged_at' - 'late_carrier_activity_acknowledged_by'
-           - 'late_carrier_activity_acknowledged_note')::text
-    || to_jsonb(s)::text || to_jsonb(r)::text
+  select to_jsonb(o)::text || to_jsonb(s)::text || to_jsonb(r)::text
   from public.shipment_cancellation_operations o
   join public.shipments s on s.id = o.shipment_id
   join public.orders r on r.id = s.order_id
@@ -273,26 +266,6 @@ select is(
   (select array_agg(right(l.shipment_id::text, 5) order by l.late_carrier_activity_at) from public.fn_list_shipment_late_carrier_activity() l
    where l.shipment_id in (pg_temp.mu(12111), pg_temp.mu(12114))),
   array['12114'], 'list: an acknowledged operation is no longer listed');
-
-reset role;
-select set_config('request.jwt.claims', '', true);
-select throws_ok(
-  format($$update public.shipment_cancellation_operations set late_carrier_activity_acknowledged_at = now()
-    where shipment_id = %L$$, pg_temp.mu(12114)),
-  '23514', 'new row for relation "shipment_cancellation_operations" violates check constraint "shipment_cancellation_operations_late_activity_ack_recorded"',
-  'check: the acknowledgement time, admin and note are set together');
-select throws_ok(
-  format($$update public.shipment_cancellation_operations set late_carrier_activity_acknowledged_at = now(),
-    late_carrier_activity_acknowledged_by = %L, late_carrier_activity_acknowledged_note = 'x' where shipment_id = %L$$,
-    pg_temp.mu(12003), pg_temp.mu(12112)),
-  '23514', 'new row for relation "shipment_cancellation_operations" violates check constraint "shipment_cancellation_operations_late_activity_ack_after_activi"',
-  'check: an acknowledgement needs recorded late activity');
-select throws_ok(
-  format($$update public.shipment_cancellation_operations set late_carrier_activity_acknowledged_at = now(),
-    late_carrier_activity_acknowledged_by = %L, late_carrier_activity_acknowledged_note = ' x' where shipment_id = %L$$,
-    pg_temp.mu(12003), pg_temp.mu(12114)),
-  '23514', 'new row for relation "shipment_cancellation_operations" violates check constraint "shipment_cancellation_operations_late_activity_ack_note_format"',
-  'check: a stored note is trimmed');
 
 select * from finish();
 rollback;
