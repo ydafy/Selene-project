@@ -130,6 +130,31 @@ describe('decideGuard', () => {
 });
 
 describe('controls-guard CLI (S1, S6)', () => {
+  it('fails closed with 2 on a non-numeric --pr', () => {
+    const run = runCli(['--pr', 'abc']);
+    expect(run.exitCode).toBe(2);
+    expect(run.stdout).toBe('');
+    expect(run.stderr).toContain('GH_REPO and a numeric --pr are required');
+  });
+
+  it('fails closed with 2 on an unreadable --input state', () => {
+    const root = mkdtempSync(join(tmpdir(), 'controls-guard-'));
+    try {
+      const file = join(root, 'state.json');
+      writeFileSync(file, '{ not json');
+      const run = runCli(['--input', file]);
+      expect(run.exitCode).toBe(2);
+      expect(run.stdout).toBe('');
+      expect(run.stderr).not.toBe('');
+      writeFileSync(file, JSON.stringify({ pr: 7, labels: [] }));
+      const missing = runCli(['--input', file]);
+      expect(missing.exitCode).toBe(2);
+      expect(missing.stdout).toBe('');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('fails a control path without the label, naming the path and the label command', () => {
     expect(decide({ files: ['.github/workflows/ci.yml'] })).toEqual({
       exitCode: 1,

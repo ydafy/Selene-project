@@ -8,7 +8,10 @@
 # not a deliberate one.
 #
 # The job runs the base branch's copy of the script, never the pull request's:
-# a pull request that edits the guard is judged by the guard it would replace.
+# a pull request that edits the script is judged by the script it would replace.
+# The workflow file itself runs as the pull request has it (`pull_request`), so
+# a pull request that edits this file can change its own check; the maintainer
+# reviews such a pull request before adding the label.
 # It reads the changed paths and labels from the API at run time, so adding or
 # removing the label (or re-running the job) decides again.
 
@@ -53,7 +56,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       # The pull request that adds the guard has a base without it.
       - name: Check that the base branch has the guard
-        run: test -f scripts/ci/controls-guard.ts || { echo '::error::scripts/ci/controls-guard.ts is not on the base branch yet; the maintainer merges the pull request that adds it'; exit 1; }
+        run: test -f scripts/ci/controls-guard.ts || { echo '::error::scripts/ci/controls-guard.ts is not on the base branch; update the branch with gh pr update-branch, or, on the pull request that adds the guard, the maintainer merges it'; exit 1; }
       - name: Check for the maintainer's approval
         env:
           GH_TOKEN: ${{ github.token }}
