@@ -1,5 +1,7 @@
 # Decision Log
 
+Frozen after the 2026-12-09 entry, the last one. New decisions are records in [`docs/adr/`](adr/README.md) ([0001](adr/0001-record-decisions-as-adrs.md)). The entries below stay as history; a later record may replace one.
+
 ## 2025-10-18: Development Environment Setup
 
 **Decision:** The project MUST reside outside of any cloud-synced folders (OneDrive, Dropbox, etc.).

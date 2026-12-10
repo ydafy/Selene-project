@@ -4313,6 +4313,10 @@ export type Database = {
           refresh_pending: boolean;
         }[];
       };
+      fn_get_dispute_admin_notes: {
+        Args: { p_dispute_id: string };
+        Returns: string;
+      };
       fn_get_location_by_zip: {
         Args: { p_zip: string };
         Returns: {
