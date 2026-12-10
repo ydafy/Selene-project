@@ -1008,7 +1008,13 @@ export async function resumePendingPayoutRuns(
         leaseSeconds: RESUME_LEASE_SECONDS,
       }),
     );
-    if (!claimed) break;
+    if (!claimed) {
+      // The SQL gate also answers no run when a pause committed between the
+      // read above and the claim. Reread it so the tick reports the pause
+      // instead of a drained queue; reconciliation runs either way.
+      if (await deps.isPayoutsPaused()) paused = true;
+      break;
+    }
 
     try {
       const result = await processCreateClaim(deps, claimed);

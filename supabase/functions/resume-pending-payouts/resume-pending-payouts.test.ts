@@ -1037,6 +1037,50 @@ describe('emergency payout pause (#777, S6)', () => {
     expect(deps.calls.stripePayoutLists).toHaveLength(1);
   });
 
+  test('an empty claim rereads the pause and answers paused when it turned on after the first read, still reconciling (S6, S8)', async () => {
+    let reads = 0;
+    const deps = createWorkerDeps({
+      isPayoutsPaused: async () => {
+        reads += 1;
+        return reads > 1;
+      },
+      // The SQL gate refused the claim: the pause committed between the read
+      // and the claim, so the claim RPC returns no run.
+      createClaimQueue: [null],
+      reconcileClaimQueue: [fencedRun(), null],
+    });
+
+    const summary = await resumePendingPayoutRuns(deps);
+
+    expect(reads).toBe(2);
+    expect(summary.paused).toBe(true);
+    expect(summary.awaitingBalanceClaimed).toBe(0);
+    expect(deps.calls.createClaims).toHaveLength(1);
+    expect(deps.calls.fenceBegins).toEqual([]);
+    expect(deps.calls.stripePayoutCreates).toEqual([]);
+    expect(deps.calls.stripePayoutLists).toHaveLength(1);
+  });
+
+  test('a drained queue with payouts running answers paused: false and still reconciles', async () => {
+    let reads = 0;
+    const deps = createWorkerDeps({
+      isPayoutsPaused: async () => {
+        reads += 1;
+        return false;
+      },
+      createClaimQueue: [null],
+      reconcileClaimQueue: [fencedRun(), null],
+    });
+
+    const summary = await resumePendingPayoutRuns(deps);
+
+    expect(reads).toBe(2);
+    expect(summary.paused).toBe(false);
+    expect(deps.calls.createClaims).toHaveLength(1);
+    expect(deps.calls.stripePayoutCreates).toEqual([]);
+    expect(deps.calls.stripePayoutLists).toHaveLength(1);
+  });
+
   test('reports paused: false and claims as usual when payouts run', async () => {
     const deps = createWorkerDeps({ createClaimQueue: [claimedRun(), null] });
 

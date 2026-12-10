@@ -277,10 +277,13 @@ const releaseRowsQuery = {
   filters: [['in', 'shipment_id', ['shipment-1']]],
   maybeSingle: false,
 };
-// After the batch, each queue is asked once more and answers with no run.
+// After the batch, each queue is asked once more and answers with no run. An
+// empty awaiting-balance claim rereads the pause, because the SQL gate also
+// answers no run when a pause committed after the first read (S6, S8).
 const drainedQueues = [
   pauseRead,
   { rpc: 'fn_claim_awaiting_balance_payout_run', args: claimArgs },
+  pauseRead,
   { rpc: 'fn_claim_payout_create_reconciliation', args: reconcileClaimArgs },
 ];
 
@@ -807,6 +810,7 @@ describe('resume-pending-payouts reconciliation of fenced runs', () => {
     expect(result.effects).toEqual([
       pauseRead,
       { rpc: 'fn_claim_awaiting_balance_payout_run', args: claimArgs },
+      pauseRead,
       {
         rpc: 'fn_claim_payout_create_reconciliation',
         args: reconcileClaimArgs,
@@ -850,7 +854,7 @@ describe('resume-pending-payouts reconciliation of fenced runs', () => {
         reason: 'unresolved_create_outcome',
       },
     ]);
-    expect(result.effects.slice(7)).toEqual([
+    expect(result.effects.slice(8)).toEqual([
       {
         rpc: 'fn_abort_payout_create_to_action_required',
         args: {
@@ -888,7 +892,7 @@ describe('resume-pending-payouts reconciliation of fenced runs', () => {
         error: 'RECONCILIATION_MAPPING_LOOKUP_FAILED',
       },
     ]);
-    expect(result.effects.slice(4)).toEqual([
+    expect(result.effects.slice(5)).toEqual([
       {
         rpc: 'fn_release_payout_claim',
         args: { p_run_id: 'run-1', p_claim_token: 'claim-token-1' },
@@ -937,6 +941,29 @@ describe('resume-pending-payouts emergency payout pause (#777, S4, S6)', () => {
 });
 
 describe('resume-pending-payouts pause turned on mid-tick (#777, S6, S8)', () => {
+  test('a claim the SQL gate refused because the pause committed after the read answers paused and still reconciles', async () => {
+    let pauseReads = 0;
+    const result = await invoke({
+      rpc: {
+        fn_claim_awaiting_balance_payout_run: [ok(null)],
+        fn_claim_payout_create_reconciliation: [ok(null)],
+      },
+      query: (query) => {
+        if (query.table !== 'system_settings') return defaultQuery(query);
+        pauseReads += 1;
+        return { data: { payouts_paused: pauseReads > 1 }, error: null };
+      },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ ...emptySummary, paused: true });
+    expect(result.effects).toEqual(drainedQueues);
+    const pauseLog = logSpy.mock.calls
+      .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .find((entry) => String(entry.msg).startsWith('Payouts are paused'));
+    expect(pauseLog).toMatchObject({ claimedBeforePause: 0 });
+  });
+
   test('finishes the run it claimed, claims no other, and logs the pause with the claimed count', async () => {
     let pauseReads = 0;
     const result = await invoke({
