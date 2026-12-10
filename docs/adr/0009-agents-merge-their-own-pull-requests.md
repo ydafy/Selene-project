@@ -23,4 +23,4 @@
 
 - Merges no longer wait for the maintainer, except for controls, vulnerability fixes, and a "do not merge" verdict.
 - A merge to `main` deploys to staging only; production is deployed separately at go-live (`docs/go-live.md`).
-- Replaces the "only when asked" part of `docs/decision-log.md`, "2026-12-09: pr-review-discipline Runs Only on Delicate Pull Requests"; who runs `pr-reviewer` and when stays as that entry says.
+- Replaces the rule in `AGENTS.md`, "Ask first", that an agent pushes, opens a pull request, or merges only when asked, and the maintainer's decision on the `pr-reviewer` verdict in `docs/decision-log.md`, "2026-12-09: pr-review-discipline Runs Only on Delicate Pull Requests"; which pull requests get `pr-reviewer` stays as that entry says.
