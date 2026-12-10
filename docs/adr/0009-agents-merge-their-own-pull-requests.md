@@ -10,7 +10,7 @@
 
 ## Decision
 
-- An agent pushes its branch and opens its pull request without asking. It merges the pull request itself (auto-merge included, `docs/worktrees.md` step 2) once CI passes, CodeRabbit has reviewed when its gate asks, the native review has passed when due, and, for a delicate pull request (money, SQL or migrations, RLS or grants, auth, webhooks or cron), the `pr-reviewer` subagent returned "merge". "Merge after changes" means fix and review again; "do not merge" goes to the maintainer.
+- An agent pushes its branch and opens its pull request without asking, except a vulnerability fix, which goes through the advisory's private fork (`docs/findings.md`, "Report a vulnerability"). It merges the pull request itself (auto-merge included, `docs/worktrees.md` step 2) once CI passes, CodeRabbit has reviewed when its gate asks, the native review has passed when due, and, for a delicate pull request (money, SQL or migrations, RLS or grants, auth, webhooks or cron), the `pr-reviewer` subagent returned "merge". "Merge after changes" means fix and review again; "do not merge" goes to the maintainer.
 - The maintainer still approves before the merge of a pull request that changes a control (CI, the ruleset, a Git hook, a required check, a security rule in agent instructions) or fixes a vulnerability. An agent never loosens its own guardrails.
 - Before merging, the agent tells the other sessions and waits for its turn; pull requests with migrations merge one at a time, the oldest timestamp first.
 
