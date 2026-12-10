@@ -12,7 +12,6 @@ DECLARE
   v_note TEXT := btrim(p_note);
   v_activity public.shipment_late_carrier_activities%ROWTYPE;
   v_already BOOLEAN := true;
-  v_now TIMESTAMPTZ;
 BEGIN
   IF auth.role() IS DISTINCT FROM 'service_role' THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
   -- Defense in depth: the admin id is stored as the reviewer, so it must be an active admin by
@@ -42,16 +41,9 @@ BEGIN
   END IF;
 
   IF v_activity.acknowledged_at IS NULL THEN
-    -- While both copies exist (#648) the operation columns get the same acknowledgement.
     v_already := false;
-    v_now := clock_timestamp();
-    UPDATE public.shipment_cancellation_operations
-      SET late_carrier_activity_acknowledged_at = v_now,
-          late_carrier_activity_acknowledged_by = p_admin_id,
-          late_carrier_activity_acknowledged_note = v_note
-      WHERE shipment_id = p_shipment_id;
     UPDATE public.shipment_late_carrier_activities
-      SET acknowledged_at = v_now,
+      SET acknowledged_at = clock_timestamp(),
           acknowledged_by = p_admin_id,
           acknowledged_note = v_note
       WHERE shipment_id = p_shipment_id
@@ -68,7 +60,7 @@ $function$;
 
 GRANT EXECUTE ON FUNCTION "public"."fn_acknowledge_shipment_late_carrier_activity"(uuid, uuid, text) TO "service_role";
 
-COMMENT ON FUNCTION "public"."fn_acknowledge_shipment_late_carrier_activity"(uuid, uuid, text) IS 'Service-only (SECURITY DEFINER): an active admin acknowledges carrier activity recorded after the cancellation refund started. Writes only the acknowledgement of the shipment_late_carrier_activities row and the matching operation columns, once, after locking the shipment and the operation; a repeat returns the stored acknowledgement. Moves no money and changes no shipment or order.';
+COMMENT ON FUNCTION "public"."fn_acknowledge_shipment_late_carrier_activity"(uuid, uuid, text) IS 'Service-only (SECURITY DEFINER): an active admin acknowledges carrier activity recorded after the cancellation refund started. Writes only the acknowledgement of the shipment_late_carrier_activities row, once, after locking the shipment, the operation and that row; a repeat returns the stored acknowledgement. Moves no money and changes no shipment or order.';
 
 REVOKE ALL ON FUNCTION "public"."fn_acknowledge_shipment_late_carrier_activity"(uuid, uuid, text) FROM "postgres";
 
