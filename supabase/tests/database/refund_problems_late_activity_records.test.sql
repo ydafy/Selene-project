@@ -1,11 +1,9 @@
 -- fn_list_shipment_refund_problems and fn_list_shipment_late_carrier_activity read the refund and
 -- cancellation records (#648, P19): public.refunds, public.shipment_refund_escalations,
--- public.shipment_refund_resolutions and public.shipment_late_carrier_activities, not the
--- late_carrier_activity_* columns of shipment_cancellation_operations (docs/specs/money-core.md,
--- "Refund and cancellation records" and "Code path changes"). The fixtures that still have an old
--- copy make it disagree with the records, so only a function that reads the records gets every
--- answer right; P22d and P23 dropped the refund, escalation and resolution columns, so those exist
--- only as records. An operation's refund is its newest one, the one recorded last (recorded_seq,
+-- public.shipment_refund_resolutions and public.shipment_late_carrier_activities
+-- (docs/specs/money-core.md, "Refund and cancellation records" and "Code path changes"). P22d, P23
+-- and P26 dropped the refund, escalation, resolution and late activity columns of
+-- shipment_cancellation_operations, so those exist only as records. An operation's refund is its newest one, the one recorded last (recorded_seq,
 -- refund_newest_order.test.sql); dispute refunds of the same shipment are not the operation's.
 -- Runs against the local database only: `supabase start`, then `bun run test:db`.
 begin;
@@ -37,17 +35,6 @@ begin
     case when p_started then jsonb_build_object('payment_intent', 'pi_test_' || (82100 + p_case), 'amount', 11000) end,
     case when p_started then 300 end);
 end $$;
-
--- The old copy: the operation's late_carrier_activity_* columns.
-create function pg_temp.old_activity(p_case integer, p_hours integer, p_acknowledged boolean default false)
-returns void language sql as $$
-  update public.shipment_cancellation_operations
-  set late_carrier_activity_at = pg_temp.t(p_hours), late_carrier_activity_event_type = 'in_transit',
-    late_carrier_activity_acknowledged_at = case when p_acknowledged then pg_temp.t(p_hours + 1) end,
-    late_carrier_activity_acknowledged_by = case when p_acknowledged then pg_temp.mu(82099) end,
-    late_carrier_activity_acknowledged_note = case when p_acknowledged then 'old copy' end
-  where shipment_id = pg_temp.mu(82200 + p_case)
-$$;
 
 -- The records. p_created_hours sets a refund's creation time, which never decides the newest refund.
 create function pg_temp.new_refund(p_case integer, p_id text, p_status text, p_hours integer,
@@ -165,24 +152,20 @@ select is(pg_temp.problem(12), row('refund_failed', 're_new_12', 'lost_or_stolen
 
 -- 2. fn_list_shipment_late_carrier_activity ----------------------------------------
 select pg_temp.op(n) from generate_series(21, 27) n;
--- 21: unacknowledged activity record; the old copy has none.
+-- 21: an unacknowledged activity record.
 select pg_temp.new_activity(21, 1, 'in_transit');
--- 22: an acknowledged record; the old copy is unacknowledged.
-select pg_temp.old_activity(22, -4);
+-- 22: an acknowledged record.
 select pg_temp.new_activity(22, -4, 'in_transit', true);
--- 23: the record's time and event type differ from the old copy's.
-select pg_temp.old_activity(23, -7);
+-- 23: a record with a delivered scan.
 select pg_temp.new_activity(23, 3, 'delivered');
 -- 24: the newest refund record failed.
-select pg_temp.old_activity(24, 4);
 select pg_temp.new_activity(24, 4, 'in_transit');
 select pg_temp.new_refund(24, 're_new_24', 'failed', 0);
 -- 25: a canceled refund created later, then a pending one recorded last but created earlier.
 select pg_temp.new_activity(25, 5, 'exception');
 select pg_temp.new_refund(25, 're_new_25a', 'canceled', 0, -2);
 select pg_temp.new_refund(25, 're_new_25b', 'pending', 0, -8);
--- 26: only the old copy has an activity.
-select pg_temp.old_activity(26, 6);
+-- 26: an operation with no activity record.
 -- 27: an activity with no refund.
 select pg_temp.new_activity(27, 7, 'in_transit');
 
@@ -199,7 +182,7 @@ select is(
   '21,23,24,25,27',
   'late activity: exactly the unacknowledged activity records, oldest first');
 select is(pg_temp.late_row(21), row(null, pg_temp.t(1), 'in_transit')::text,
-  'late activity: a record the old columns lack is listed');
+  'late activity: an unacknowledged record is listed');
 select is(pg_temp.late_row(23), row(null, pg_temp.t(3), 'delivered')::text,
   'late activity: the time and event type come from the record');
 select is(
@@ -214,7 +197,7 @@ select is(pg_temp.late_row(25), row('pending', pg_temp.t(5), 'exception')::text,
 select is(pg_temp.late_row(27), row(null, pg_temp.t(7), 'in_transit')::text,
   'late activity: an operation with no refund record has no refund status');
 select is((select count(*) from pg_temp.late where shipment_id in (pg_temp.mu(82222), pg_temp.mu(82226))), 0::bigint,
-  'late activity: an acknowledged record and an activity only in the old columns are not listed');
+  'late activity: an acknowledged record and an operation without an activity record are not listed');
 
 select * from finish();
 rollback;
