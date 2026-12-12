@@ -9,6 +9,8 @@ const root = join(import.meta.dir, '..', '..');
 
 const FEATURE_DOC = /^odd\/tasks\/[^/]+\.md$/;
 const STATUSES = new Set(['Status: active', 'Status: closed']);
+// A list item with an unchecked box is a pending step.
+const UNCHECKED = /^\s*[-*] \[ \]/m;
 
 // The first non-empty line after the `# ` title must be the status line
 // (odd/tasks/spec-lifecycle.md S1). Returns the problem, or undefined.
@@ -21,6 +23,9 @@ function statusProblem(text: string): string | undefined {
   const next = lines.slice(title + 1).find((line) => line.trim() !== '');
   if (next === undefined || !STATUSES.has(next)) {
     return `needs "Status: active" or "Status: closed" after the title, found ${JSON.stringify(next ?? '')}`;
+  }
+  if (next === 'Status: closed' && UNCHECKED.test(text)) {
+    return 'is closed but has an unchecked "- [ ]" step: keep it active, or check or drop the step';
   }
   return undefined;
 }
@@ -40,6 +45,18 @@ describe('feature document status (probes)', () => {
         { path: 'b.md', text: '# B\r\n\r\nStatus: closed\r\n' },
       ]),
     ).toEqual([]);
+  });
+
+  it('reports a closed document with an unchecked step, not an active one', () => {
+    expect(
+      findStatusProblems([
+        { path: 'a.md', text: '# A\n\nStatus: closed\n\n- [ ] T1 deploy\n' },
+        { path: 'b.md', text: '# B\n\nStatus: active\n\n- [ ] T1 deploy\n' },
+        { path: 'c.md', text: '# C\n\nStatus: closed\n\n- [x] T1 deploy\n' },
+      ]),
+    ).toEqual([
+      'a.md: is closed but has an unchecked "- [ ]" step: keep it active, or check or drop the step',
+    ]);
   });
 
   it('reports a missing line, another value, and a missing title', () => {

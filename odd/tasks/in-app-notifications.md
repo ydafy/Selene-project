@@ -1,6 +1,6 @@
 # In-app notifications rebuild
 
-Status: closed
+Status: active
 
 ## Active delivery — main user changes, notification integration and push
 

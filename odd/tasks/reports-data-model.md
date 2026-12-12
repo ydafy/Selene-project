@@ -1,6 +1,6 @@
 # Reports data model
 
-Status: closed
+Status: active
 
 Roadmap #644 item 11, issue #653. Branch `feat/reports-data-model` from `origin/main` 0269a8c9, worktree reports-model.
 Gives `public.reports` a model the admin workflow (#298) and the store-required report flow (#682) build on. Does not touch the money core (items 2-8).

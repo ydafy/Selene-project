@@ -1,6 +1,6 @@
 # fn_release_products authorization (block B1)
 
-Status: closed
+Status: active
 
 Close the hole where any signed-in user can release any RESERVED product, without breaking the server-side release paths.
 Design A now (server-only RPC, no direct client calls); design B (ownership-bound reservations) recorded for later.

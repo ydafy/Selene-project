@@ -1,6 +1,6 @@
 # Failed payout webhook ordering and attach idempotency
 
-Status: closed
+Status: active
 
 ## Objective and boundaries
 
