@@ -1,0 +1,54 @@
+# The spec-freshness required check: a pull request that changes a file a
+# living spec describes (a `sources` glob in the front matter of a
+# docs/specs/*.md file, tests excluded) also changes that spec, to describe the
+# new behavior or only to move its `verified` date when the behavior did not
+# change. The rules live in scripts/ci/spec-freshness.ts; it only reads.
+#
+# The job runs the base branch's copy of the script and reads the base branch's
+# specs, never the pull request's code. It reads the changed paths from the API
+# at run time, so it needs no git history.
+
+name: Spec freshness
+
+on:
+  pull_request:
+    # `edited` covers a retargeted base branch.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+jobs:
+  spec-freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    # A newer event on the same head cancels the older run.
+    concurrency:
+      group: spec-freshness-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: |
+            scripts/ci
+            scripts/guards
+            docs/specs
+      # The script imports nothing from node_modules, so no install step.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      # The pull request that adds the check has a base without it.
+      - name: Check that the base branch has the script
+        run: |
+          test -f scripts/ci/spec-freshness.ts || {
+            echo "::error::scripts/ci/spec-freshness.ts is not on the base branch. Update the branch with gh pr update-branch, or, on the pull request that adds the check, the maintainer merges it."
+            exit 1
+          }
+      - name: Check that changed spec sources come with their spec
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: bun scripts/ci/spec-freshness.ts --pr "$PR_NUMBER"
