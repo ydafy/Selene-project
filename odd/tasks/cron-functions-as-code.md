@@ -1,5 +1,7 @@
 # Cron jobs and the deployed Edge Function set as code
 
+Status: closed
+
 Roadmap #299, item 3 (#302). Branch `chore/cron-functions-as-code` from `origin/main` 6d4b0a6a, worktree `supabase-health`.
 One PR (Closes #302), two commits; the maintainer runs the remote steps after the merge.
 

@@ -1,5 +1,7 @@
 # Dispute integrity
 
+Status: closed
+
 Hardens how disputes are opened, confirmed and refunded so every refund state in the database matches a real Stripe refund and only shipments that are not yet completed can be disputed. Branch `fix/dispute-integrity`, worktree `security-advisories`. Details of the underlying reports are kept outside the repository until the fix is deployed.
 
 ## Specs

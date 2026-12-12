@@ -1,5 +1,7 @@
 # Shipment cancellations B3: authenticated, expiring cron coordination for paid timeout
 
+Status: closed
+
 Branch `feat/shipment-cancellations-b3` from `origin/main` `2acc4c1` (B1 and B2 complete). Parent tracker: `odd/tasks/shipment-cancellations.md` (B3 row, R7, R8, FU4 in B14-L2/B14-L5).
 Scope: expiring lease instead of the global boolean locks, runtime authorization of both auto-cancel functions, paid-timeout boundaries with live settings, observed cron execution. Excluded: scheduling `auto-cancel-preparing` (moved to B4), B4 carrier policy, B5 UI.
 

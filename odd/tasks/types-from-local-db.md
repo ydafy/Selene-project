@@ -1,5 +1,7 @@
 # Database types from the local database, checked in CI
 
+Status: closed
+
 Roadmap #299, item 5 (#304). Branch `chore/types-from-local-db` from `origin/main` 6f5eea3f, worktree `supabase-health`.
 One PR (Closes #304), two commits. Nothing changes on the remote project.
 

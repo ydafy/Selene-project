@@ -1,5 +1,7 @@
 # Stale files and script-path guards (#250)
 
+Status: closed
+
 Item 4 of roadmap #228: remove files nothing uses, guard the script paths in hooks and `package.json`, and extend the cited-path check to `docs/`. Worktree `repo-hygiene`, branch `chore/stale-files`.
 The scattered runbooks and deployment notes are item 4b (#282), not this document.
 

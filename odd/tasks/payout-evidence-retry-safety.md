@@ -1,5 +1,7 @@
 # Payout evidence acknowledgement and retry safety
 
+Status: closed
+
 ## Objective
 
 Close two independently identified payout safety defects without changing the verified ready-balance paid happy path: a failed event-evidence append must not be acknowledged to Stripe, and a child payout retry must require authoritative Stripe failure plus returned-funds evidence.

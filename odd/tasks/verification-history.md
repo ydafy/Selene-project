@@ -1,5 +1,7 @@
 # Verification history
 
+Status: closed
+
 Roadmap #644 item 9, issue #651, only the half that does not touch money. Branch `feat/verification-history` from `origin/main` 71070e39, worktree verification-history.
 Keeps every verification submission and decision of a listing instead of overwriting `products` columns. Splitting `product_status` into three states waits for #646 (L1, L2).
 

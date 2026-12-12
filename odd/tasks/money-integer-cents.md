@@ -1,5 +1,7 @@
 # Money as integer cents everywhere
 
+Status: closed
+
 Roadmap #299, item 8 (#307, closes #294). Worktree `supabase-health`, branch `feat/money-integer-cents` from `origin/main` `05422f17`. One PR; commits per layer (SQL, Edge Functions, frontend, admin-web). Plan approved on 2026-11-13 (L3). Work may span several sessions (L3).
 
 ## Specs

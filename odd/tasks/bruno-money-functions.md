@@ -1,5 +1,7 @@
 # Bruno requests for the four uncovered money Edge Functions (#332)
 
+Status: closed
+
 Roadmap #335, item 1. Give `release-connect-payout`, `resume-pending-payouts`, `reconcile-stripe-fees` and `refresh-connect-account-status` Bruno requests on the local stack, and seed a paid shipment with a connected account so a release reaches the sandbox `payouts.retrieve` on that account.
 Branch `test/bruno-money-functions`, worktree `School-portal-worktrees/bruno-money-functions`. Related: #274 (handler-level tests, not sandbox calls), #318.
 

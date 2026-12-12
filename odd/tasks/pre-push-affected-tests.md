@@ -1,5 +1,7 @@
 # Pre-push affected tests
 
+Status: closed
+
 The pre-push hook runs only the tests a push can affect when that is safe, and the full suite otherwise (#837). It also fixes the flaky pre-push case of #798.
 Branch: `chore/pre-push-affected-tests`, stacked on `chore/heavy-run-lock` (#835). Worktree: `C:/dev/School-portal-worktrees/pre-push-affected`.
 

@@ -1,5 +1,7 @@
 # Tests for Productos (#866)
 
+Status: closed
+
 Cover the admin-web Productos screen with tests and fix what the tests expose, as roadmap item 3 of #864 and the review of 2026-12-06 decided.
 Branch: `test/admin-products-866`. Worktree: `C:/dev/School-portal-worktrees/admin-products-tests`.
 

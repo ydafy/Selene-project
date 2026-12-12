@@ -1,5 +1,7 @@
 # Repo health 2: CI checks, a reliable local Bruno run, and test hygiene
 
+Status: closed
+
 Worktree `School-portal-worktrees/repo-hygiene`, branch `chore/repo-health-2` from `main` c475c8f1. Scope chosen by the maintainer after roadmap #272 closed: eight tooling issues, no app or admin-web logic. One small PR per task.
 
 ## Specs

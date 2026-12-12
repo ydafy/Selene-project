@@ -1,5 +1,7 @@
 # Held payout overdue refund
 
+Status: closed
+
 Part B of #549 (closes #546 with Part A, `odd/tasks/held-payout-seller-notice.md`): after 30 days a held, never-transferred shipment moves to an "overdue payouts" section of the admin queue, where an admin keeps holding it with a note or, only when Stripe rejected the seller's account, refunds the buyer.
 Branch `feat/held-payout-overdue-refund` from `origin/main` (`7fd68c8d`), worktree `C:/dev/School-portal-worktrees/bruno-money-functions`. Engram mirror: `odd/held-payout-overdue-refund/tasks`. Decisions: comment on #549 (2026-11-13) and Engram `roadmap/seller-onboarding-held-payouts`.
 

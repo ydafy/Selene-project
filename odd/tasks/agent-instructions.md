@@ -1,5 +1,7 @@
 # Agent instructions (roadmap #228, items 1-3)
 
+Status: closed
+
 Fix the drifts in the agent instruction files and guard their references (#247), turn rules into checks (#248), and restructure the root `AGENTS.md` (#249). Items 2 and 3 add their specs here when they start.
 Branch for item 1: `docs/agent-instructions-guard`. Branch for item 2: `chore/agent-rules-checks`. Branch for item 3: `docs/agents-root-restructure`.
 

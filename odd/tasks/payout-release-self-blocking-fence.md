@@ -1,5 +1,7 @@
 # Payout release self-blocking fence
 
+Status: closed
+
 ## Objective
 
 Repair the deployed payout-release regression where a new manual release creates its own shipment mapping and Transfer, then the fence-time eligibility re-read treats that same mapping as a prior release (`already_released`) and marks the run failed before Stripe Payout creation.

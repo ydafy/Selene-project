@@ -1,5 +1,7 @@
 # Shipment cancellations B4: carrier evidence, label outcome and guarded tracking
 
+Status: closed
+
 Branch `feat/shipment-cancellations-b4` from `origin/main` `0d9e59e` plus cherry-pick `5390035` (B3 publication docs). Parent tracker: `odd/tasks/shipment-cancellations.md` (B4 row, R9-R12, FU2 in B14-L5). Inherited from B3: `odd/tasks/shipment-cancellations-b3.md` L14, L16, L20.
 Scope: preparing timeout cancels the Envia label before any refund, fresh tracking before acting, carrier refusal/ambiguity to review, label-cost loss recorded separately, FU2 orphan exclusion, preparing cron scheduled with an observed run. Excluded: orphan label recovery (`label-recovery-backlog.md`), UI and messaging (B5).
 

@@ -1,5 +1,7 @@
 # Heavy run lock
 
+Status: closed
+
 A shared lock for heavy local runs across sessions and worktrees (#835), so sessions stop ordering native review STARTs, e2e runs and full test runs by message.
 Branch: `chore/heavy-run-lock`. Worktree: `C:/dev/School-portal-worktrees/heavy-lock`.
 

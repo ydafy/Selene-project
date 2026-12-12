@@ -1,5 +1,7 @@
 # Seller payment explainer
 
+Status: closed
+
 ## Objective
 
 Give sellers a concise, shared explanation of payment stages without claiming live payout status or guaranteed dates.

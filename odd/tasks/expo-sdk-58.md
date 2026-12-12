@@ -1,5 +1,7 @@
 # Expo SDK 58 plan
 
+Status: closed
+
 The plan for upgrading `apps/frontend` from Expo SDK 57 (`expo@57.0.31`, RN 0.86.3) to SDK 58 (`expo@58.0.22`, RN 0.88.1), and for replacing the stalled packages from #99 first.
 This document covers roadmap item #128 (part of #127): research only, no code. Roadmap items #131 and #132 carry out the tasks below.
 The procedure from the previous upgrades still applies: `odd/tasks/expo-sdk-upgrade.md` and `docs/dependencies.md`.
