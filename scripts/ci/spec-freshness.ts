@@ -244,6 +244,9 @@ export function runReport(git: Exec, root: string): LiveResult {
         'log',
         `--since=${since.toISOString().slice(0, 10)}T00:00:00`,
         `--format=${COMMIT_MARK}%cs`,
+        // A merge lists what it brought from its other parent, so source
+        // commits older than the verified day still count when merged after it.
+        '--diff-merges=first-parent',
         '--name-only',
       ]),
       'git log',

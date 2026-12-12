@@ -1,6 +1,6 @@
 # Expo SDK upgrade (54 -> 58)
 
-Status: closed
+Status: active
 
 Upgrade `apps/frontend` from Expo SDK 54 (`expo@54.0.33`, RN 0.81.5) to SDK 58, one SDK per step, in the worktree `C:/dev/School-portal-worktrees/expo-sdk-upgrade` (branch `chore/expo-sdk-upgrade`).
 If a step gets stuck, the branch stays unmerged; `main` is untouched until the whole upgrade passes.

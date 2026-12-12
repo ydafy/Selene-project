@@ -1,6 +1,6 @@
 # Concurrent payout terminal events
 
-Status: closed
+Status: active
 
 ## Objective
 

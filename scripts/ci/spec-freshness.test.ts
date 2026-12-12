@@ -282,6 +282,28 @@ describe('spec-freshness --report (S5)', () => {
     });
   });
 
+  it('counts a merge after the verified day that brings older source commits', () => {
+    const root = repository({ 'payments.md': PAYMENTS });
+    scratchGit(root, ['checkout', '-q', '-b', 'side']);
+    commitAt(root, '2026-12-10T08:00:00+00:00', {
+      'supabase/functions/payments/index.ts': 'older commit',
+    });
+    scratchGit(root, ['checkout', '-q', '-']);
+    commitAt(root, '2026-12-11T08:00:00+00:00', { 'docs/other.md': 'x' });
+    const date = '2026-12-12T08:00:00+00:00';
+    scratchGit(root, ['merge', '-q', '--no-ff', '-m', 'merge side', 'side'], {
+      GIT_AUTHOR_DATE: date,
+      GIT_COMMITTER_DATE: date,
+    });
+    expect(report(root)).toEqual({
+      exitCode: 0,
+      stdout:
+        'docs/specs/payments.md: current, verified 2026-12-11, 1 commit to its sources since\n' +
+        '  supabase/functions/payments/index.ts\n',
+      stderr: '',
+    });
+  });
+
   it('names at most 5 changed files, and the status of a draft spec', () => {
     const root = repository({ 'auth.md': AUTH });
     const files: Record<string, string> = {};

@@ -1,6 +1,6 @@
 # Keep dispute admin notes internal
 
-Status: closed
+Status: active
 
 Advisory GHSA-qfcv-x88q-rmvc (private fork). `public.disputes.admin_notes` holds internal admin text and Stripe refund ids, and today the dispute's buyer and seller can select it. This feature keeps the column for admins only. Work stays in the advisory fork until the maintainer deploys it (`docs/findings.md`, "Report a vulnerability").
 

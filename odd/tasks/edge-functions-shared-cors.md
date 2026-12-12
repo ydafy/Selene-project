@@ -1,6 +1,6 @@
 # Edge Functions: one shared CORS module (#336)
 
-Status: closed
+Status: active
 
 Item 2 of roadmap #335. Replaces the wildcard CORS header each Edge Function copies with one module in `supabase/functions/_shared/` that answers only admin-web origins. Branch `feat/edge-functions-shared-cors`.
 
