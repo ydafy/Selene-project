@@ -8,3 +8,5 @@ export const CONNECT_PAYOUT_RELEASE_QUEUE_KEY = [
 export const SHIPMENT_REFUND_PROBLEMS_KEY = [
   'shipment-refund-problems',
 ] as const;
+
+export const PAYOUTS_PAUSE_KEY = ['payouts-pause'] as const;

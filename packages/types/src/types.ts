@@ -102,6 +102,13 @@ export type ReleaseConnectPayoutResponse =
       required_amount_cents?: number;
       available_amount_cents?: number;
       currency?: 'mxn';
+    }
+  | {
+      /** The emergency payout pause is on (#777): nothing was released. */
+      success: false;
+      error: 'PAYOUTS_PAUSED';
+      code: 'payouts_paused';
+      retryable: true;
     };
 
 /** `overdue`: run-less shipments held 30 days or more because the seller cannot be paid (#549). */

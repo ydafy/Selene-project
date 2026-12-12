@@ -26,12 +26,22 @@ DECLARE
   v_shipment_ids UUID[];
   v_claim_token TEXT;
   v_stage_version INTEGER;
+  v_paused BOOLEAN;
 BEGIN
   IF p_lease_seconds IS NULL OR p_lease_seconds < 1 OR p_lease_seconds > 900 THEN
     RAISE EXCEPTION 'INVALID_LEASE_SECONDS';
   END IF;
 
-  v_lease := now() + make_interval(secs => p_lease_seconds);
+  -- Payout pause (#777, odd/tasks/payout-emergency-pause.md S4, S8): FOR SHARE
+  -- waits for fn_admin_set_payouts_pause's FOR UPDATE, so a pause committed
+  -- after the Edge Function read it still stops the money here. Paused or a
+  -- missing settings row: nothing to claim. A claim committed before the pause
+  -- still meets the pause at its fence; a Stripe call whose fence committed
+  -- before the pause is not cancelled.
+  SELECT payouts_paused INTO v_paused FROM public.system_settings WHERE id = 1 FOR SHARE;
+  IF NOT FOUND OR v_paused IS DISTINCT FROM FALSE THEN
+    RETURN;
+  END IF;
 
   SELECT
     cpr.id,
@@ -72,9 +82,11 @@ BEGIN
     )
     -- Absent or expired lease only; an actively leased run is never handed to
     -- a second worker.
+    -- Wall clock, not the transaction start: a lease that lapsed while this
+    -- call waited for a lock is expired.
     AND (
       cpr.payout_claim_expires_at IS NULL
-      OR cpr.payout_claim_expires_at <= now()
+      OR cpr.payout_claim_expires_at <= clock_timestamp()
     )
     AND EXISTS (
       SELECT 1
@@ -109,6 +121,10 @@ BEGIN
   IF v_run_id IS NULL THEN
     RETURN;
   END IF;
+
+  -- The lease starts on the wall clock after the settings and run locks, so a
+  -- wait for either never eats the requested duration (#777).
+  v_lease := clock_timestamp() + make_interval(secs => p_lease_seconds);
 
   UPDATE public.connect_payout_runs
   SET payout_claim_token = gen_random_uuid()::text,

@@ -1,0 +1,48 @@
+meta {
+  name: payouts-pause-admin-on
+  type: http
+  seq: 207
+}
+
+post {
+  url: {{baseUrl}}/rest/v1/rpc/fn_admin_set_payouts_pause
+  body: json
+  auth: none
+}
+
+headers {
+  apikey: {{publishableKey}}
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "p_paused": true,
+    "p_reason": "  bruno emergency pause  "
+  }
+}
+
+script:post-response {
+  if (res.getStatus() === 200) {
+    bru.setVar("payoutsPausedAt", res.getBody()[0].paused_at);
+  }
+}
+
+tests {
+  test("an admin pauses payouts with a trimmed reason and gets the new state", function () {
+    expect(res.getStatus()).to.equal(200);
+    const [row] = res.getBody();
+    expect(row.paused).to.equal(true);
+    expect(row.reason).to.equal("bruno emergency pause");
+    expect(row.paused_by).to.equal("00000000-0000-4000-8000-000000000001");
+    expect(row.paused_by_username).to.equal("selene_admin");
+    expect(row.paused_at).to.be.a("string");
+  });
+}
+
+docs {
+  #777, S3. Run after functions/login-admin. Turns the global payout pause on for the next
+  requests; payouts-pause-admin-off turns it off again, so keep the six pause requests
+  together and in order. Keeps the returned paused_at in payoutsPausedAt: a resume names the
+  pause it ends.
+}

@@ -214,6 +214,8 @@ export async function verifyPayoutRecoveryAdapters() {
           releaseRowsLoaded += 1;
           return [structuredClone(row)];
         },
+        // The payout pause (#777) is off: this harness proves the running path.
+        isPayoutsPaused: async () => false,
         getActorProfile: forbidden('actor_lookup'),
         getAccountActionability: forbidden('actionability_lookup'),
         markRunBlockedByAccount: forbidden('block'),
@@ -366,6 +368,8 @@ export async function verifyPayoutRecoveryAdapters() {
       });
       const deps: ConnectPayoutReleaseDependencies = {
         ...adapters,
+        // The payout pause (#777) is off: this harness proves the running path.
+        isPayoutsPaused: async () => false,
         getActorProfile: async () => ({ role: 'admin' }),
         findRunByIdempotencyKey: async () => structuredClone(state.run),
         findActiveShipmentMappings: async () => [

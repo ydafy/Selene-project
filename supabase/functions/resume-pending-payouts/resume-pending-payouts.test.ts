@@ -90,6 +90,7 @@ function createWorkerDeps(
     transitionRunToActionRequired?: ResumePendingPayoutsDeps['transitionRunToActionRequired'];
     deferAwaitingBalanceRun?: ResumePendingPayoutsDeps['deferAwaitingBalanceRun'];
     listStripePayoutsForReconciliation?: ResumePendingPayoutsDeps['listStripePayoutsForReconciliation'];
+    isPayoutsPaused?: ResumePendingPayoutsDeps['isPayoutsPaused'];
   } = {},
 ): ResumePendingPayoutsDeps & { calls: WorkerCalls } {
   const calls: WorkerCalls = {
@@ -113,6 +114,7 @@ function createWorkerDeps(
 
   const deps: ResumePendingPayoutsDeps & { calls: WorkerCalls } = {
     calls,
+    isPayoutsPaused: options.isPayoutsPaused ?? (async () => false),
     claimAwaitingBalanceRun: async ({ leaseSeconds }) => {
       calls.createClaims.push(leaseSeconds);
       return options.createClaimQueue?.shift() ?? null;
@@ -936,5 +938,155 @@ describe('validateResumeRequest', () => {
       reportMessage,
     });
     expect(reports).toEqual([]);
+  });
+});
+
+describe('emergency payout pause (#777, S6)', () => {
+  const fencedRun = () =>
+    claimedRun({
+      run_id: 'run-fenced-1',
+      stripe_account_id: 'acct_seller_1',
+      payout_create_attempted_at: '2026-09-20T00:00:00.000Z',
+    });
+
+  test('claims no awaiting-balance run and creates no payout while paused', async () => {
+    const deps = createWorkerDeps({
+      isPayoutsPaused: async () => true,
+      createClaimQueue: [claimedRun(), null],
+    });
+
+    const summary = await resumePendingPayoutRuns(deps);
+
+    expect(summary.paused).toBe(true);
+    expect(summary.claimed).toBe(0);
+    expect(deps.calls.createClaims).toEqual([]);
+    expect(deps.calls.fenceBegins).toEqual([]);
+    expect(deps.calls.balanceRetrievals).toEqual([]);
+    expect(deps.calls.stripePayoutCreates).toEqual([]);
+  });
+
+  test('still reconciles runs fenced in payout_create_in_progress while paused, without a create', async () => {
+    const deps = createWorkerDeps({
+      isPayoutsPaused: async () => true,
+      reconcileClaimQueue: [fencedRun(), null],
+    });
+
+    const summary = await resumePendingPayoutRuns(deps);
+
+    expect(summary.paused).toBe(true);
+    expect(summary.awaitingBalanceClaimed).toBe(0);
+    expect(deps.calls.createClaims).toEqual([]);
+    expect(deps.calls.reconcileClaims.length).toBeGreaterThan(0);
+    expect(deps.calls.stripePayoutLists).toHaveLength(1);
+    expect(deps.calls.stripePayoutCreates).toEqual([]);
+  });
+
+  test('reads the pause before every claim and stops claiming once it turns on', async () => {
+    let reads = 0;
+    const deps = createWorkerDeps({
+      isPayoutsPaused: async () => {
+        reads += 1;
+        return reads > 1;
+      },
+      createClaimQueue: [
+        claimedRun(),
+        claimedRun({ run_id: 'run-awaiting-2', claim_token: 'claim-token-2' }),
+        null,
+      ],
+    });
+
+    const summary = await resumePendingPayoutRuns(deps);
+
+    expect(reads).toBe(2);
+    expect(summary.paused).toBe(true);
+    expect(deps.calls.createClaims).toHaveLength(1);
+    expect(deps.calls.stripePayoutCreates).toHaveLength(1);
+    expect(summary.resumed).toBe(1);
+    expect(summary.awaitingBalanceClaimed).toBe(1);
+  });
+
+  test('a fence refused with PAYOUTS_PAUSED releases the claim, stops claiming and creates no payout (S8)', async () => {
+    const deps = createWorkerDeps({
+      createClaimQueue: [
+        claimedRun(),
+        claimedRun({ run_id: 'run-awaiting-2', claim_token: 'claim-token-2' }),
+        null,
+      ],
+      reconcileClaimQueue: [fencedRun(), null],
+      beginPayoutCreate: async () => {
+        throw new Error('P0001 PAYOUTS_PAUSED');
+      },
+    });
+
+    const summary = await resumePendingPayoutRuns(deps);
+
+    expect(summary.paused).toBe(true);
+    expect(deps.calls.createClaims).toHaveLength(1);
+    expect(deps.calls.claimReleases).toEqual([
+      { runId: claimedRun().run_id, claimToken: claimedRun().claim_token },
+    ]);
+    expect(deps.calls.stripePayoutCreates).toEqual([]);
+    expect(summary.results[0]).toEqual({
+      runId: claimedRun().run_id,
+      status: 'skipped',
+      reason: 'payouts_paused',
+    });
+    expect(summary.errors).toBe(0);
+    expect(summary.awaitingBalanceClaimed).toBe(1);
+    // Fenced runs are still reconciled, with a listing and never a create.
+    expect(deps.calls.stripePayoutLists).toHaveLength(1);
+  });
+
+  test('an empty claim rereads the pause and answers paused when it turned on after the first read, still reconciling (S6, S8)', async () => {
+    let reads = 0;
+    const deps = createWorkerDeps({
+      isPayoutsPaused: async () => {
+        reads += 1;
+        return reads > 1;
+      },
+      // The SQL gate refused the claim: the pause committed between the read
+      // and the claim, so the claim RPC returns no run.
+      createClaimQueue: [null],
+      reconcileClaimQueue: [fencedRun(), null],
+    });
+
+    const summary = await resumePendingPayoutRuns(deps);
+
+    expect(reads).toBe(2);
+    expect(summary.paused).toBe(true);
+    expect(summary.awaitingBalanceClaimed).toBe(0);
+    expect(deps.calls.createClaims).toHaveLength(1);
+    expect(deps.calls.fenceBegins).toEqual([]);
+    expect(deps.calls.stripePayoutCreates).toEqual([]);
+    expect(deps.calls.stripePayoutLists).toHaveLength(1);
+  });
+
+  test('a drained queue with payouts running answers paused: false and still reconciles', async () => {
+    let reads = 0;
+    const deps = createWorkerDeps({
+      isPayoutsPaused: async () => {
+        reads += 1;
+        return false;
+      },
+      createClaimQueue: [null],
+      reconcileClaimQueue: [fencedRun(), null],
+    });
+
+    const summary = await resumePendingPayoutRuns(deps);
+
+    expect(reads).toBe(2);
+    expect(summary.paused).toBe(false);
+    expect(deps.calls.createClaims).toHaveLength(1);
+    expect(deps.calls.stripePayoutCreates).toEqual([]);
+    expect(deps.calls.stripePayoutLists).toHaveLength(1);
+  });
+
+  test('reports paused: false and claims as usual when payouts run', async () => {
+    const deps = createWorkerDeps({ createClaimQueue: [claimedRun(), null] });
+
+    const summary = await resumePendingPayoutRuns(deps);
+
+    expect(summary.paused).toBe(false);
+    expect(summary.resumed).toBe(1);
   });
 });

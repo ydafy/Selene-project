@@ -73,6 +73,8 @@ const ok = (data: unknown): RpcResult => ({ data, error: null });
 
 // The database a valid run sees: admin actor, connected account, matching release rows.
 const defaultQuery: NonNullable<Script['query']> = ({ table, select }) => {
+  if (table === 'system_settings' && select === 'payouts_paused')
+    return { data: { payouts_paused: false }, error: null };
   if (table === 'profiles_private' && select === 'role')
     return { data: { role: 'admin' }, error: null };
   if (table === 'profiles_private' && select === 'stripe_account_id')
@@ -228,6 +230,8 @@ async function invoke(options: InvokeOptions = {}) {
 
 const emptySummary = {
   success: true,
+  paused: false,
+  awaitingBalanceClaimed: 0,
   claimed: 0,
   resumed: 0,
   deferred: 0,
@@ -238,6 +242,13 @@ const emptySummary = {
 };
 
 const claimArgs = { p_lease_seconds: 300 };
+// The payout pause (#777) is read before every claim of an awaiting-balance run.
+const pauseRead = {
+  from: 'system_settings',
+  select: 'payouts_paused',
+  filters: [['eq', 'id', 1]],
+  maybeSingle: true,
+};
 const reconcileClaimArgs = { p_grace_seconds: 600 };
 const fence = (stageVersion: number) => ({
   p_run_id: 'run-1',
@@ -266,9 +277,13 @@ const releaseRowsQuery = {
   filters: [['in', 'shipment_id', ['shipment-1']]],
   maybeSingle: false,
 };
-// After the batch, each queue is asked once more and answers with no run.
+// After the batch, each queue is asked once more and answers with no run. An
+// empty awaiting-balance claim rereads the pause, because the SQL gate also
+// answers no run when a pause committed after the first read (S6, S8).
 const drainedQueues = [
+  pauseRead,
   { rpc: 'fn_claim_awaiting_balance_payout_run', args: claimArgs },
+  pauseRead,
   { rpc: 'fn_claim_payout_create_reconciliation', args: reconcileClaimArgs },
 ];
 
@@ -396,11 +411,13 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
     expect(result.status).toBe(200);
     expect(result.body).toEqual({
       ...emptySummary,
+      awaitingBalanceClaimed: 1,
       claimed: 1,
       resumed: 1,
       results: [{ runId: 'run-1', status: 'resumed', stripePayoutId: 'po_1' }],
     });
     expect(result.effects).toEqual([
+      pauseRead,
       { rpc: 'fn_claim_awaiting_balance_payout_run', args: claimArgs },
       actorLookup,
       accountLookup,
@@ -457,13 +474,14 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
     expect(result.status).toBe(200);
     expect(result.body).toEqual({
       ...emptySummary,
+      awaitingBalanceClaimed: 1,
       claimed: 1,
       deferred: 1,
       results: [
         { runId: 'run-1', status: 'deferred', reason: 'insufficient_balance' },
       ],
     });
-    expect(result.effects.slice(7)).toEqual([
+    expect(result.effects.slice(8)).toEqual([
       {
         rpc: 'fn_defer_awaiting_balance_run',
         args: { ...fence(3), p_backoff_seconds: 300 },
@@ -488,7 +506,7 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
     expect(result.body.results).toEqual([
       { runId: 'run-1', status: 'error', error: 'DEFER_RPC_FAILED' },
     ]);
-    expect(result.effects.slice(8)).toEqual([
+    expect(result.effects.slice(9)).toEqual([
       {
         rpc: 'fn_release_payout_claim',
         args: { p_run_id: 'run-1', p_claim_token: 'claim-token-1' },
@@ -510,6 +528,7 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
 
     expect(result.body).toEqual({
       ...emptySummary,
+      awaitingBalanceClaimed: 1,
       claimed: 1,
       actionRequired: 1,
       results: [
@@ -521,6 +540,7 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
       ],
     });
     expect(result.effects).toEqual([
+      pauseRead,
       { rpc: 'fn_claim_awaiting_balance_payout_run', args: claimArgs },
       actorLookup,
       accountLookup,
@@ -559,6 +579,7 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
       },
     ]);
     expect(result.effects).toEqual([
+      pauseRead,
       { rpc: 'fn_claim_awaiting_balance_payout_run', args: claimArgs },
       actorLookup,
       accountLookup,
@@ -596,7 +617,7 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
     });
 
     expect(result.body.actionRequired).toBe(1);
-    expect(result.effects.slice(5)).toEqual([
+    expect(result.effects.slice(6)).toEqual([
       {
         rpc: 'fn_transition_payout_release_stage',
         args: {
@@ -631,7 +652,7 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
     expect(result.body.results).toEqual([
       { runId: 'run-1', status: 'error', error: 'Invalid bank account' },
     ]);
-    expect(result.effects.slice(10)).toEqual([
+    expect(result.effects.slice(11)).toEqual([
       {
         rpc: 'fn_fail_payout_create_from_fence',
         args: { ...fence(4), p_failure_reason: 'Invalid bank account' },
@@ -657,6 +678,7 @@ describe('resume-pending-payouts awaiting-balance runs', () => {
       { runId: 'run-1', status: 'skipped', reason: 'actor_not_admin' },
     ]);
     expect(result.effects).toEqual([
+      pauseRead,
       { rpc: 'fn_claim_awaiting_balance_payout_run', args: claimArgs },
       actorLookup,
       {
@@ -723,6 +745,7 @@ describe('resume-pending-payouts RPC errors', () => {
     expect(result.status).toBe(500);
     expect(result.body).toEqual({ success: false, error: message });
     expect(result.effects).toEqual([
+      pauseRead,
       { rpc: 'fn_claim_awaiting_balance_payout_run', args: claimArgs },
     ]);
   });
@@ -785,7 +808,9 @@ describe('resume-pending-payouts reconciliation of fenced runs', () => {
       ],
     });
     expect(result.effects).toEqual([
+      pauseRead,
       { rpc: 'fn_claim_awaiting_balance_payout_run', args: claimArgs },
+      pauseRead,
       {
         rpc: 'fn_claim_payout_create_reconciliation',
         args: reconcileClaimArgs,
@@ -829,7 +854,7 @@ describe('resume-pending-payouts reconciliation of fenced runs', () => {
         reason: 'unresolved_create_outcome',
       },
     ]);
-    expect(result.effects.slice(6)).toEqual([
+    expect(result.effects.slice(8)).toEqual([
       {
         rpc: 'fn_abort_payout_create_to_action_required',
         args: {
@@ -867,7 +892,7 @@ describe('resume-pending-payouts reconciliation of fenced runs', () => {
         error: 'RECONCILIATION_MAPPING_LOOKUP_FAILED',
       },
     ]);
-    expect(result.effects.slice(3)).toEqual([
+    expect(result.effects.slice(5)).toEqual([
       {
         rpc: 'fn_release_payout_claim',
         args: { p_run_id: 'run-1', p_claim_token: 'claim-token-1' },
@@ -877,5 +902,142 @@ describe('resume-pending-payouts reconciliation of fenced runs', () => {
         args: reconcileClaimArgs,
       },
     ]);
+  });
+});
+
+describe('resume-pending-payouts emergency payout pause (#777, S4, S6)', () => {
+  for (const [name, settings] of [
+    [
+      'the setting says paused',
+      { data: { payouts_paused: true }, error: null },
+    ],
+    ['the settings row is missing', { data: null, error: null }],
+    [
+      'the settings read fails',
+      { data: null, error: { code: 'XX000', message: 'read failed' } },
+    ],
+  ] as const) {
+    test(`claims no run and creates no payout when ${name}, but still reconciles`, async () => {
+      const result = await invoke({
+        rpc: {
+          fn_claim_awaiting_balance_payout_run: [ok([run])],
+          fn_claim_payout_create_reconciliation: [ok([])],
+        },
+        query: (query) =>
+          query.table === 'system_settings' ? settings : defaultQuery(query),
+      });
+
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual({ ...emptySummary, paused: true });
+      expect(result.effects).toEqual([
+        pauseRead,
+        {
+          rpc: 'fn_claim_payout_create_reconciliation',
+          args: reconcileClaimArgs,
+        },
+      ]);
+    });
+  }
+});
+
+describe('resume-pending-payouts pause turned on mid-tick (#777, S6, S8)', () => {
+  test('a claim the SQL gate refused because the pause committed after the read answers paused and still reconciles', async () => {
+    let pauseReads = 0;
+    const result = await invoke({
+      rpc: {
+        fn_claim_awaiting_balance_payout_run: [ok(null)],
+        fn_claim_payout_create_reconciliation: [ok(null)],
+      },
+      query: (query) => {
+        if (query.table !== 'system_settings') return defaultQuery(query);
+        pauseReads += 1;
+        return { data: { payouts_paused: pauseReads > 1 }, error: null };
+      },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ ...emptySummary, paused: true });
+    expect(result.effects).toEqual(drainedQueues);
+    const pauseLog = logSpy.mock.calls
+      .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .find((entry) => String(entry.msg).startsWith('Payouts are paused'));
+    expect(pauseLog).toMatchObject({ claimedBeforePause: 0 });
+  });
+
+  test('finishes the run it claimed, claims no other, and logs the pause with the claimed count', async () => {
+    let pauseReads = 0;
+    const result = await invoke({
+      rpc: {
+        fn_claim_awaiting_balance_payout_run: [ok([run]), ok([run])],
+        fn_claim_payout_create_reconciliation: [ok(null)],
+        fn_get_connect_account_actionability: [
+          ok([{ is_actionable: true, blocked_reason: null }]),
+        ],
+        fn_verify_payout_claim: [ok(true)],
+        fn_begin_payout_create_fence: [ok(4)],
+        fn_complete_payout_create_fence: [ok(true)],
+      },
+      query: (query) => {
+        if (query.table !== 'system_settings') return defaultQuery(query);
+        pauseReads += 1;
+        return { data: { payouts_paused: pauseReads > 1 }, error: null };
+      },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ paused: true, claimed: 1, resumed: 1 });
+    expect(
+      result.effects.filter(
+        (effect) => 'stripe' in effect && effect.stripe === 'payouts.create',
+      ),
+    ).toHaveLength(1);
+    expect(
+      result.effects.filter(
+        (effect) =>
+          'rpc' in effect &&
+          effect.rpc === 'fn_claim_awaiting_balance_payout_run',
+      ),
+    ).toHaveLength(1);
+    const pauseLog = logSpy.mock.calls
+      .map(([line]) => JSON.parse(String(line)) as Record<string, unknown>)
+      .find((entry) => String(entry.msg).startsWith('Payouts are paused'));
+    expect(pauseLog).toMatchObject({
+      level: 'WARN',
+      msg: 'Payouts are paused: no further awaiting-balance run was claimed',
+      claimedBeforePause: 1,
+    });
+  });
+
+  test('a pause the fence RPC reports releases the claim, creates no payout and answers paused', async () => {
+    const result = await invoke({
+      rpc: {
+        fn_claim_awaiting_balance_payout_run: [ok([run]), ok([run])],
+        fn_claim_payout_create_reconciliation: [ok(null)],
+        fn_get_connect_account_actionability: [
+          ok([{ is_actionable: true, blocked_reason: null }]),
+        ],
+        fn_verify_payout_claim: [ok(true)],
+        fn_begin_payout_create_fence: [
+          { data: null, error: { code: 'P0001', message: 'PAYOUTS_PAUSED' } },
+        ],
+        fn_release_payout_claim: [ok(true)],
+      },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ paused: true, claimed: 1, errors: 0 });
+    expect(
+      result.effects.filter(
+        (effect) => 'stripe' in effect && effect.stripe === 'payouts.create',
+      ),
+    ).toEqual([]);
+    expect(
+      result.effects.filter(
+        (effect) =>
+          'rpc' in effect &&
+          (effect.rpc === 'fn_claim_awaiting_balance_payout_run' ||
+            effect.rpc === 'fn_release_payout_claim'),
+      ),
+    ).toHaveLength(2);
   });
 });

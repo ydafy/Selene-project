@@ -1,0 +1,36 @@
+meta {
+  name: payouts-pause-buyer-denied
+  type: http
+  seq: 206
+}
+
+post {
+  url: {{baseUrl}}/rest/v1/rpc/fn_admin_set_payouts_pause
+  body: json
+  auth: none
+}
+
+headers {
+  apikey: {{publishableKey}}
+  Authorization: Bearer {{buyerToken}}
+}
+
+body:json {
+  {
+    "p_paused": true,
+    "p_reason": "bruno buyer pause"
+  }
+}
+
+tests {
+  test("a buyer cannot pause payouts", function () {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().code).to.equal("42501");
+    expect(res.getBody().message).to.equal("ADMIN_REQUIRED");
+  });
+}
+
+docs {
+  #777, S3. Run after auth/login-buyer. fn_admin_set_payouts_pause refuses a caller who is
+  not an active admin before it reads or changes the pause.
+}

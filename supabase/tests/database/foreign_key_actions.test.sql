@@ -52,6 +52,7 @@ select is_empty(
       ('public.reviews', 'shipment_id', 'public.shipments'),
       ('public.admin_audit_logs', 'admin_id', 'public.profiles'),
       ('public.admin_user_notes', 'admin_id', 'public.profiles'),
+      ('public.system_settings', 'payouts_paused_by', 'public.profiles'),
       ('public.shipment_cancellation_operations', 'order_id', 'public.orders'),
       ('public.shipment_cancellation_operations', 'shipment_id', 'public.shipments'),
       ('public.refunds', 'shipment_id', 'public.shipments'),

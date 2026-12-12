@@ -100,6 +100,13 @@ async function run() {
         CREATE TABLE public.profiles (id uuid PRIMARY KEY, username text);
         CREATE TABLE public.profiles_private (id uuid PRIMARY KEY, stripe_account_id text,
           stripe_onboarding_status public.stripe_onboarding_status NOT NULL DEFAULT 'pending');
+        -- Only the emergency payout pause columns (#777) that the transfer begin
+        -- and the payout fence read FOR SHARE.
+        CREATE TABLE public.system_settings (id integer PRIMARY KEY CHECK (id = 1),
+          payouts_paused boolean NOT NULL DEFAULT false, payouts_paused_reason text,
+          payouts_paused_at timestamptz, payouts_paused_by uuid REFERENCES public.profiles(id),
+          CHECK ((payouts_paused AND payouts_paused_reason IS NOT NULL AND payouts_paused_at IS NOT NULL AND payouts_paused_by IS NOT NULL)
+            OR (NOT payouts_paused AND payouts_paused_reason IS NULL AND payouts_paused_at IS NULL AND payouts_paused_by IS NULL)));
         CREATE TABLE public.orders (id uuid PRIMARY KEY, buyer_id uuid NOT NULL, stripe_payment_intent_id text, stripe_charge_id text, stripe_transfer_group text);
         CREATE TABLE public.shipments (id uuid PRIMARY KEY, order_id uuid NOT NULL REFERENCES public.orders(id), seller_id uuid NOT NULL,
           status public.order_status NOT NULL, completed_at timestamptz, stripe_payment_intent_id text,
@@ -131,6 +138,7 @@ async function run() {
         ${schema('public/functions/fn_start_shipment_cancellation_refund.sql')}
         INSERT INTO public.profiles VALUES ('${ids.buyer}', 'buyer'), ('${ids.seller}', 'seller');
         INSERT INTO public.profiles_private VALUES ('${ids.seller}', 'acct_seller', 'complete');
+        INSERT INTO public.system_settings (id) VALUES (1);
         INSERT INTO public.orders VALUES ('${ids.order}', '${ids.buyer}', 'pi_order', 'ch_order', 'group_order');
         INSERT INTO public.shipments (id,order_id,seller_id,status,completed_at,stripe_payment_intent_id,shipping_cost_cents) VALUES
           ('${ids.shipment}', '${ids.order}', '${ids.seller}', 'completed', now(), 'pi_order', 100),
@@ -204,6 +212,7 @@ async function run() {
         'connect_payout_runs',
         'connect_payout_run_shipments',
         'shipment_cancellation_operations',
+        'system_settings',
       ];
       const snapshot = async () => {
         const values: Record<string, unknown> = {};
@@ -249,6 +258,8 @@ async function run() {
         await a`UPDATE public.profiles_private SET stripe_onboarding_status = 'complete'`;
         await a`DELETE FROM internal.connect_account_actionability`;
         await a`DELETE FROM public.disputes`;
+        // Payouts run: this harness proves the running path.
+        await a`INSERT INTO public.system_settings (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET payouts_paused = false, payouts_paused_reason = NULL, payouts_paused_at = NULL, payouts_paused_by = NULL`;
         await a`INSERT INTO public.connect_payout_runs (id,idempotency_key,seller_id,actor_id,amount_cents,release_stage) VALUES (${ids.run}::uuid,'release-key',${ids.seller}::uuid,${ids.buyer}::uuid,20000,'release_accepted')`;
         await a`INSERT INTO public.connect_payout_run_shipments (run_id,shipment_id,net_payout_cents) VALUES (${ids.run}::uuid,${ids.shipment}::uuid,10000), (${ids.run}::uuid,${ids.sibling}::uuid,10000)`;
       };
@@ -424,6 +435,19 @@ async function run() {
       }
       console.log(
         'PASS eligibility: completed-only, allocation/readiness/actionability and run version/executor/stage authority',
+      );
+
+      // The emergency payout pause (#777): paused, or no settings row, starts
+      // no transfer and writes nothing; the next begin after it ends runs.
+      await reset();
+      await a`UPDATE public.system_settings SET payouts_paused = true, payouts_paused_reason = 'incident', payouts_paused_at = now(), payouts_paused_by = ${ids.buyer}::uuid`;
+      await rejects(() => begin(), 'PAYOUTS_PAUSED');
+      await a`DELETE FROM public.system_settings`;
+      await rejects(() => begin(), 'PAYOUTS_PAUSED');
+      await reset();
+      assert.ok((await begin()).transfer_token);
+      console.log(
+        'PASS payout pause: paused or missing settings row refuses the transfer begin with PAYOUTS_PAUSED and no writes',
       );
 
       // Cancellation first is a normal paid fixture; no paid transfer is allowed.
@@ -717,7 +741,7 @@ async function run() {
         await a`RESET ROLE`;
       }
       console.log(
-        'PASS authorization: explicit service grants and body guards; rejected calls leave all ten fixture tables unchanged',
+        'PASS authorization: explicit service grants and body guards; rejected calls leave all eleven fixture tables unchanged',
       );
     } finally {
       try {
