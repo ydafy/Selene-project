@@ -28,7 +28,7 @@ Load when the maintainer asks for the weekly or monthly routine, for example "Ho
 2. Decide from today's date whether the session is weekly or monthly.
 3. Check the MCP servers as the page's "Check the tools before you collect" says. Load deferred MCP tools with the harness's tool search before you call a server missing. Tell the maintainer about a missing tool before you collect.
 4. Run `bun run routine:collect` with a timeout of 120 seconds. It collects the data of A to E and the worktrees. Read its output once instead of running the commands it replaces.
-5. Judge each section as the page's weekly checks say, and run their agent steps: Sentry and the health advisor in D, the question to the maintainer in E. Run the "Look closer" commands only on the items the data shows. Add the monthly checks when they apply.
+5. Judge each section as the page's weekly checks say, and run their agent steps: Sentry and the health advisor in D, the question to the maintainer and the spec report (`bun run spec:report`) in E. Run the "Look closer" commands only on the items the data shows. Add the monthly checks when they apply.
 6. Look at the topic of the week the script prints, as the page says.
 7. Write the report in the page's format: decisions first, detail below.
 8. Ask the decisions as the page's "Run a session", step 4, says: the ones easy to undo together in questionnaires of up to four questions, the ones hard to undo on their own.

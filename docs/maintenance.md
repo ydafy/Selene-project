@@ -29,7 +29,7 @@ Six rules keep it from growing without limit:
 ## Run a session
 
 1. Check the tools. Run "Check the tools before you collect" before any other check.
-2. Collect. Run `bun run routine:collect` with a timeout of 120 seconds. It only reads, and it prints the data of systems A to E, the open worktrees, the dates, and the topic of the week. Then run the agent steps below that the script does not cover (Sentry, the health advisor, and the questions to the maintainer), and look at the topic of the week ("Pick the topic of the week"). Change nothing.
+2. Collect. Run `bun run routine:collect` with a timeout of 120 seconds. It only reads, and it prints the data of systems A to E, the open worktrees, the dates, and the topic of the week. Then run the agent steps below that the script does not cover (Sentry, the health advisor, the spec report, and the questions to the maintainer), and look at the topic of the week ("Pick the topic of the week"). Change nothing.
 3. Report. Write the report in the format of "Report format", with the topic's observations in it.
 4. Decide. Ask the decisions that are easy to undo together, in questionnaires of up to four questions each. A fifth easy decision goes in a second questionnaire, never into a deferred issue. Ask a decision that is hard to undo on its own: one that costs more than a revert PR to undo, touches security, money, a merge, or a deletion, or affects another active worktree. If a decision in a questionnaire turns out to be hard to undo, take it out and ask it on its own. A question the maintainer leaves unanswered means wait, never act.
 5. Record. Each deferred decision becomes a Finding or Idea issue, as `docs/findings.md` describes. A decision about a vulnerability never goes into an issue: it stays in its draft Security Advisory (`docs/findings.md`, "Report a vulnerability"). A decision that changes a procedure on this page changes the page in the same session, on a branch.
@@ -156,7 +156,7 @@ Needs a decision for a failure that no later green run of the same workflow expl
 
 This system reviews how we work: mistakes agents repeat and tooling bugs nobody took. It has the same weight as dependencies. The procedure for agent mistakes is `docs/findings.md`, "Record a repeated agent mistake".
 
-**Data.** The "E. Workflow" section gives steps 1 to 3. Step 4 is an agent step.
+**Data.** The "E. Workflow" section gives steps 1 to 3. Steps 4 and 5 are agent steps.
 
 **Judge.**
 
@@ -164,10 +164,13 @@ This system reviews how we work: mistakes agents repeat and tooling bugs nobody 
 2. "Open agent mistakes without a linked PR" lists the issues whose guard is still missing, with their comment count. An issue with a comment with new evidence has repeated. Its guard has not landed while no PR links it. Step 1 covers the repeated issues that already have a linked PR. This closes the loop on the guards earlier sessions approved.
 3. The two tooling lists hold the tooling findings of the week and the ones nobody took since `untaken` (14 days ago).
 4. Agent step. Ask the maintainer: "¿Qué error de un agente corregiste más de una vez esta semana?" No command sees these. For each answer with no `agent-mistake` issue, open one as `docs/findings.md` describes.
+5. Agent step. Run `bun run spec:report` in a checkout of an up-to-date `main`. It reads the local git history and lists each spec in `docs/specs/` whose `sources` have commits after its `verified` date, with up to 5 of the changed files. Tests do not count. Read the commits with `git log --after="<verified date> 23:59" --oneline -- <files>`. For each stale spec, recommend one of two fixes:
+   - If the change is small and you understand it, update the spec and its `verified` date on a branch.
+   - Otherwise, open a Finding with `bun run issue:new finding` that names the spec and the commits. While the spec stays wrong, set its `status` to `draft`.
 
 For each repeated mistake, propose where its fix goes. Use the order of `docs/findings.md`, step 3: architecture, types, a guard or lint, a behavior test, and a rule in `AGENTS.md` or a skill only last. Propose "no change" when the cost of the mistake is lower than the cost of the fix, and say why. If an existing guard needs many exceptions to stay reliable, propose turning it back into a written rule.
 
-Needs a decision for each repeated mistake without a guard, with the proposed fix, and each tooling finding that nobody took in 14 days.
+Needs a decision for each repeated mistake without a guard, with the proposed fix, each tooling finding that nobody took in 14 days, and each stale spec that no open Finding names.
 
 **Look closer.** Read a finding with `gh issue view <number>`.
 

@@ -12,13 +12,19 @@
 //     decides. It only reads.
 //   bun scripts/ci/spec-freshness.ts --input <state.json>
 //     Decides from a saved FreshnessState.
-// Both read the specs from docs/specs/ in the current directory. Exit code 0
-// passes, 1 names the specs to update, 2 is a usage, spec or API error.
+//   bun scripts/ci/spec-freshness.ts --report
+//     The weekly routine's sweep (docs/maintenance.md, "E. Workflow", S5):
+//     lists each spec whose tracked sources, tests excluded, have commits
+//     after its `verified` day, from the local git history. It never calls gh
+//     and always exits 0 unless a spec or git cannot be read (2).
+// All read the specs from docs/specs/ in the current directory. Exit code 0
+// passes, 1 names the specs to update, 2 is a usage, spec, git or API error.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { withoutGitVariables } from '../dev/git-env';
 import { isSpecFile, readSpecFrontMatter } from '../guards/spec-front-matter';
 
 const NO_SOURCE = 'no spec source changed: no spec needs an update';
@@ -29,7 +35,11 @@ const ASK =
 const USAGE = [
   'usage: bun scripts/ci/spec-freshness.ts --pr <number>',
   '       bun scripts/ci/spec-freshness.ts --input <state.json>',
+  '       bun scripts/ci/spec-freshness.ts --report',
 ].join('\n');
+const ALL_VERIFIED =
+  'no spec has commits to its sources after its verified date';
+const REPORT_FILES = 5;
 
 // Tests check behavior, they do not define it: changing one needs no spec
 // update even when a `sources` glob covers it.
@@ -41,7 +51,12 @@ export function isTestPath(path: string): boolean {
   );
 }
 
-export type Spec = { path: string; sources: string[] };
+export type Spec = {
+  path: string;
+  status: 'current' | 'draft';
+  verified: string;
+  sources: string[];
+};
 
 // Every docs/specs/*.md under root, sorted by path. Throws, naming each spec,
 // when a front matter cannot be read.
@@ -58,8 +73,7 @@ export function loadSpecs(root: string): Spec[] {
       readFileSync(join(root, path), 'utf8'),
     );
     errors.push(...result.errors);
-    if (result.frontMatter)
-      specs.push({ path, sources: result.frontMatter.sources });
+    if (result.frontMatter) specs.push({ path, ...result.frontMatter });
   }
   if (errors.length > 0) throw new Error(errors.join('\n'));
   return specs;
@@ -162,6 +176,95 @@ export function runLive(
   }
 }
 
+// A commit from `git log`, with its committer date as YYYY-MM-DD.
+export type Commit = { date: string; files: string[] };
+
+// One line per spec whose tracked sources, tests excluded, changed in commits
+// dated after its verified day, then up to REPORT_FILES of those files, the
+// most recently changed first. `commits` is newest first, as git log prints.
+export function reportStaleSpecs(
+  specs: Spec[],
+  tracked: string[],
+  commits: Commit[],
+): string[] {
+  const lines: string[] = [];
+  for (const spec of specs) {
+    const globs = spec.sources.map((source) => new Bun.Glob(source));
+    const sources = new Set(
+      tracked.filter(
+        (path) => !isTestPath(path) && globs.some((glob) => glob.match(path)),
+      ),
+    );
+    let count = 0;
+    const files: string[] = [];
+    for (const commit of commits) {
+      // YYYY-MM-DD strings compare in date order.
+      if (commit.date <= spec.verified) continue;
+      const changed = commit.files.filter((file) => sources.has(file));
+      if (changed.length === 0) continue;
+      count += 1;
+      for (const file of changed) if (!files.includes(file)) files.push(file);
+    }
+    if (count === 0) continue;
+    lines.push(
+      `${spec.path}: ${spec.status}, verified ${spec.verified}, ${count} ${
+        count === 1 ? 'commit' : 'commits'
+      } to its sources since`,
+      ...files.slice(0, REPORT_FILES).map((file) => `  ${file}`),
+    );
+    if (files.length > REPORT_FILES)
+      lines.push(`  and ${files.length - REPORT_FILES} more files`);
+  }
+  return lines.length > 0 ? lines : [ALL_VERIFIED];
+}
+
+const COMMIT_MARK = '\x1e';
+
+// The tracked files and the commits since the earliest verified date, from
+// the local git history. The --since bound is a day early: git reads it in
+// local time, and reportStaleSpecs compares each committer date exactly.
+export function runReport(git: Exec, root: string): LiveResult {
+  try {
+    const specs = loadSpecs(root);
+    if (specs.length === 0)
+      return { exitCode: 0, lines: [ALL_VERIFIED], errors: [] };
+    const tracked = must(
+      git(['-c', 'core.quotePath=false', 'ls-files']),
+      'git ls-files',
+    )
+      .split('\n')
+      .filter(Boolean);
+    const earliest = specs.map((spec) => spec.verified).sort()[0];
+    const since = new Date(`${earliest}T00:00:00Z`);
+    since.setUTCDate(since.getUTCDate() - 1);
+    const log = must(
+      git([
+        '-c',
+        'core.quotePath=false',
+        'log',
+        `--since=${since.toISOString().slice(0, 10)}T00:00:00`,
+        `--format=${COMMIT_MARK}%cs`,
+        '--name-only',
+      ]),
+      'git log',
+    );
+    const commits = log
+      .split(COMMIT_MARK)
+      .filter(Boolean)
+      .map((entry) => {
+        const [date, ...files] = entry.split('\n').filter(Boolean);
+        return { date, files };
+      });
+    return {
+      exitCode: 0,
+      lines: reportStaleSpecs(specs, tracked, commits),
+      errors: [],
+    };
+  } catch (error) {
+    return failed(error);
+  }
+}
+
 function readState(file: string): string[] {
   const state = JSON.parse(readFileSync(file, 'utf8')) as Partial<
     Record<keyof FreshnessState, unknown>
@@ -172,40 +275,54 @@ function readState(file: string): string[] {
   return files;
 }
 
-const gh: Exec = (args) => {
-  const run = Bun.spawnSync(['gh', ...args], {
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-  });
-  return {
-    exitCode: run.exitCode,
-    stdout: run.stdout.toString(),
-    stderr: run.stderr.toString(),
+const spawn =
+  (command: string): Exec =>
+  (args) => {
+    const run = Bun.spawnSync([command, ...args], {
+      // Without the GIT_* variables a hook exports, git reads the repository
+      // in the current directory (scripts/dev/git-env.ts).
+      env: withoutGitVariables(),
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    return {
+      exitCode: run.exitCode,
+      stdout: run.stdout.toString(),
+      stderr: run.stderr.toString(),
+    };
   };
-};
+const gh = spawn('gh');
+const git = spawn('git');
 
 function main(): number {
-  let values: { input?: string; pr?: string };
+  let values: { input?: string; pr?: string; report?: boolean };
   let positionals: string[];
   try {
     ({ values, positionals } = parseArgs({
       args: process.argv.slice(2),
       allowPositionals: true,
-      options: { input: { type: 'string' }, pr: { type: 'string' } },
+      options: {
+        input: { type: 'string' },
+        pr: { type: 'string' },
+        report: { type: 'boolean' },
+      },
     }));
   } catch {
     console.error(USAGE);
     return 2;
   }
-  const { input, pr } = values;
-  if (positionals.length > 0 || (input === undefined) === (pr === undefined)) {
+  const { input, pr, report } = values;
+  const modes = [input, pr, report].filter((mode) => mode !== undefined);
+  if (positionals.length > 0 || modes.length !== 1) {
     console.error(USAGE);
     return 2;
   }
   const root = process.cwd();
   let result: LiveResult;
-  if (pr !== undefined) {
+  if (report) {
+    result = runReport(git, root);
+  } else if (pr !== undefined) {
     const repo = process.env.GH_REPO;
     const number = Number(pr);
     if (!repo || !Number.isInteger(number)) {
