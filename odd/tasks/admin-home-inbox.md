@@ -1,5 +1,7 @@
 # Admin-web home as a "Necesita atención" inbox (#867)
 
+Status: closed
+
 Item 4 of roadmap #864: replace the KPI home of admin-web with an inbox of the queues that need a decision, each count linking to its screen, plus the existing audit feed. Worktree `admin-home-inbox`, branch `feat/admin-home-inbox`.
 
 ## Specs

@@ -1,5 +1,7 @@
 # One home for runbooks and deployment notes (#282)
 
+Status: closed
+
 Item 4b of roadmap #228: move the runbooks, inventories, and decision records scattered next to code into `docs/`, delete the deployment notes whose deployment is done, and guard the placement with a test. Worktree `repo-hygiene`, branch `docs/runbooks-home`.
 
 ## Specs

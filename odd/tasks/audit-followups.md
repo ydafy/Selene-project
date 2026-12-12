@@ -1,5 +1,7 @@
 # Audit follow-ups
 
+Status: closed
+
 Three short findings opened during the Supabase audit security fixes (#300), fixed together in this worktree. Branch `fix/audit-followups`, worktree `supabase-health`. Related to roadmap #299, not part of it.
 
 ## Specs

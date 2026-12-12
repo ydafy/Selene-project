@@ -1,5 +1,7 @@
 # Backlog fixes: #66, #29, #27
 
+Status: closed
+
 Branch `fix/backlog-high`. Scope after L5: #66 only for `fn_unlock_product`, and #27. The dispute functions of #66 and all of #29 move to the disputes audit session.
 The #66 part changes a function grant (permissions), so it gets its own commit and the local per-role proof.
 

@@ -1,5 +1,7 @@
 # Purchase intent
 
+Status: closed
+
 Let buyers see listings still in verification, signal interest through favorites, and let sellers and buyers learn when a listing becomes purchasable. Only Connect-ready sellers with VERIFIED listings can be paid.
 Plan source: Engram `selene/purchase-intent-plan` (obs #2534). Branch `feat/purchase-intent`.
 

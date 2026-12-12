@@ -1,5 +1,7 @@
 # Notification events, phase 1 (#652)
 
+Status: active
+
 Roadmap #644, item 10, phase 1 of the plan in the #652 comment of 2026-11-30. Worktree `notifications`, branch `feat/notification-events` from `origin/main`. Runs beside #648 (worktree `money-core`); money and dispute writers stay untouched.
 
 Status: approved 2026-11-30 (L3); implementation in progress.

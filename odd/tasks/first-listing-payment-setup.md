@@ -1,5 +1,7 @@
 # First listing payment setup
 
+Status: closed
+
 Roadmap #548 item 4, issue #552. Branch `feat/first-listing-payment-setup` from `origin/main` (rebased on a50f218b), worktree bruno-money-functions.
 Frontend only. The buyer side already blocks purchases from sellers without payments (L2); this feature fixes what the seller is told.
 

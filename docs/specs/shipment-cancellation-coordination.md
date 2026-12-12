@@ -1,3 +1,37 @@
+---
+status: draft
+verified: 2026-11-11
+sources:
+  - 'supabase/functions/_shared/cancellation/**'
+  - 'supabase/functions/_shared/envia/envia-carrier-cancellation.ts'
+  - 'supabase/functions/acknowledge-shipment-late-carrier-activity/**'
+  - 'supabase/functions/auto-cancel-orders/**'
+  - 'supabase/functions/auto-cancel-preparing/**'
+  - 'supabase/functions/cancel-order/**'
+  - 'supabase/functions/list-shipment-label-reconciliations/**'
+  - 'supabase/functions/list-shipment-late-carrier-activity/**'
+  - 'supabase/functions/list-shipment-operation-reviews/**'
+  - 'supabase/functions/list-shipment-refund-problems/**'
+  - 'supabase/functions/resolve-shipment-label-reconciliation/**'
+  - 'supabase/functions/resolve-shipment-operation-review/**'
+  - 'supabase/functions/resolve-shipment-refund/**'
+  - 'supabase/functions/release-connect-payout/atomic-resume-adapter.ts'
+  - 'supabase/schemas/public/tables/shipment_cancellation_operations.sql'
+  - 'supabase/schemas/public/functions/fn_acknowledge_shipment_late_carrier_activity.sql'
+  - 'supabase/schemas/public/functions/fn_begin_shipment_transfer.sql'
+  - 'supabase/schemas/public/functions/fn_cancel_shipment.sql'
+  - 'supabase/schemas/public/functions/fn_claim_shipment_cancellation.sql'
+  - 'supabase/schemas/public/functions/fn_claim_shipment_label.sql'
+  - 'supabase/schemas/public/functions/fn_complete_shipment_transfer.sql'
+  - 'supabase/schemas/public/functions/fn_get_shipment_cancellation_summary.sql'
+  - 'supabase/schemas/public/functions/fn_list_shipment_label_reconciliations.sql'
+  - 'supabase/schemas/public/functions/fn_list_shipment_late_carrier_activity.sql'
+  - 'supabase/schemas/public/functions/fn_reconcile_shipment_label.sql'
+  - 'supabase/schemas/public/functions/fn_resolve_shipment_label_reconciliation.sql'
+  - 'supabase/schemas/public/functions/fn_start_shipment_cancellation.sql'
+  - 'supabase/schemas/public/functions/fn_start_shipment_cancellation_refund.sql'
+---
+
 # Shipment cancellation coordination — B1 to B6
 
 ## B6 status: stuck label generation and manual-cancellation rejection tests (complete)

@@ -1,5 +1,7 @@
 # Feature layout for admin-web (#221)
 
+Status: closed
+
 Item 9 of roadmap #127, scheduled by roadmap #228: give `apps/admin-web/src` the frontend's feature layout in blocks C0 to C4 (plan in the #221 comment of 2026-11-05). Worktree `repo-hygiene`, branch `refactor/admin-web-layout`.
 
 ## Specs

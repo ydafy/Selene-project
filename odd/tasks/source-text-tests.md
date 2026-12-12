@@ -1,5 +1,7 @@
 # Source-text tests (#226, roadmap #272)
 
+Status: closed
+
 Research for #226: recount the tests that read source files as text (#138), sort them by area and kind, say what the moves in #250, #251, #221, and #252 must do about them, and plan the conversion as its own roadmap, #272 (items #273 to #278). Later items of #272 add their specs here when they start.
 Branch for #226: `docs/source-text-tests-plan` (PR #280). Branch for item 1, #273: `chore/source-text-guard`.
 

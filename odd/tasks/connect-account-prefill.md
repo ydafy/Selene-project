@@ -1,5 +1,7 @@
 # Connect account prefill (#550)
 
+Status: closed
+
 Roadmap #548, item 2. `create-connect-account` creates the Stripe v2 account with the seller already identified as an individual, with a Selene URL and a product description, so the hosted form stops asking business questions.
 Branch `feat/connect-account-prefill` from `origin/main`, worktree `bruno-money-functions`. Merged in #643 and deployed (L13).
 

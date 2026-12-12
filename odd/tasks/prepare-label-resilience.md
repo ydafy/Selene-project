@@ -1,5 +1,7 @@
 # Preparing label resilience
 
+Status: closed
+
 Branch: `fix/mobile-ui-polish`; objective: harden the seller preparing screen without changing label purchase or reconciliation contracts.
 Delivery: six sequential work-unit commits; strategy `auto-chain`, chain `feature-branch-chain`; actual authored slices T1/T2/T4/T3/T6/T5 =426/438/274/184/88/584 lines (1994 total including task bookkeeping). Tests: `bun test`; implementation independently verified; real-device acceptance explicitly deferred by user, not executed.
 

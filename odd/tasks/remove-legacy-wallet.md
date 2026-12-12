@@ -1,5 +1,7 @@
 # Remove the legacy wallet
 
+Status: closed
+
 Stripe Connect replaced the internal wallet (balances, withdrawals to a CLABE, the drain tool). Remove every trace of it from the app, admin web, Edge Functions and database, including the `connect_enabled` switch that only existed for the cutover.
 Branch `feat/remove-legacy-wallet`, worktree `School-portal-worktrees/remove-legacy-wallet`. A related private security advisory exists (maintainer: GitHub > Security); do not describe it in this repository.
 

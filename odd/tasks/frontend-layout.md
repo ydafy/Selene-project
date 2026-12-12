@@ -1,5 +1,7 @@
 # Frontend layout: `src/` and feature folders
 
+Status: closed
+
 Move the Expo app under `apps/frontend/src/`, then into the feature layout of `docs/conventions.md`. Roadmap items #133 and #134 (part of #127), after #149.
 Planned 2026-11-03 in worktree `C:/dev/School-portal-worktrees/repo-hygiene`. No file moves until the maintainer approves this plan and no open branch edits the frontend.
 

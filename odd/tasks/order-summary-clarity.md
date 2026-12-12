@@ -1,5 +1,7 @@
 # Order summary clarity
 
+Status: closed
+
 ## Objective and scope
 
 Clarify only the monetary overview of the order summary and fix loading/error handling on that screen. Buyer sees saved product subtotal and persisted total paid; seller sees only visible product subtotal, never earnings. Do not add a fee row or recalculate historical fees.

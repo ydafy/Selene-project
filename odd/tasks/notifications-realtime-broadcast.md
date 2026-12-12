@@ -1,5 +1,7 @@
 # Notifications realtime broadcast
 
+Status: closed
+
 Closes #425: the mobile app gets new and changed notifications live through a private Realtime Broadcast channel per user instead of `postgres_changes` on a table that is not published.
 Branch `fix/notifications-realtime-broadcast` from `main` (`049c36e1`), main checkout. Engram mirror: `odd/notifications-realtime-broadcast/tasks`.
 

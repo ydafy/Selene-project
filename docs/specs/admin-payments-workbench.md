@@ -1,3 +1,12 @@
+---
+status: draft
+verified: 2026-11-07
+sources:
+  - 'apps/admin-web/src/features/payments/**'
+  - 'supabase/functions/get-connect-payout-release-queue/**'
+  - 'supabase/schemas/public/views/admin_connect_payout_release_view.sql'
+---
+
 # Payments operational workbench
 
 The admin `/payments` route starts in **Por liberar**. Horizontal lifecycle tabs sit below the title in a content-sized surface, capped at the available width with horizontal scrolling on narrow screens, followed by seller search. **Por liberar**, **Necesita atención** and **Historial** use taller, full-width lists and open details in a shared native modal shell. **En proceso** retains its list/inspector panels. Release and attention share a presentation-only selection/amount/action summary; financial eligibility and dispatch stay in their feature owners. Selene colors, floating dark surfaces and Montserrat are retained. The original redesign was frontend-only; later accepted read-path increments add authoritative History dates and grouped server pagination. Existing server permissions, financial eligibility, amounts, idempotency and retry limits remain authoritative.

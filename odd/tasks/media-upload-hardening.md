@@ -1,5 +1,7 @@
 # Media upload hardening
 
+Status: closed
+
 Make every mobile media upload fail safely, surface real errors, and keep buttons unavailable while work is pending.
 Branch: `fix/mobile-ui-polish` | Delivery: one commit per block, pushed to `main` after merge + green suite.
 

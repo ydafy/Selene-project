@@ -1,5 +1,7 @@
 # Frontend backlog: BL19, BL20, BL21
 
+Status: closed
+
 Close the three frontend items of `odd/tasks/cross-module-backlog.md`. Branch `fix/frontend-backlog`, worktree `School-portal-worktrees/remove-legacy-wallet` (shared with `feat/remove-legacy-wallet`, which resumes after this branch).
 
 ## Specs

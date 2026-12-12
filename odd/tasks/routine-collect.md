@@ -1,5 +1,7 @@
 # Routine collect script
 
+Status: closed
+
 `bun run routine:collect`: one read-only script that collects the weekly routine's data (`docs/maintenance.md`) and prints a short summary, so the agent reads one report instead of about 15 raw outputs. Roadmap #715, item 4, issue #719. Item 5 (#720) points the routine at the script.
 Branch `feat/routine-collect`, main checkout. Three work-unit commits (S5), one PR that closes #719.
 

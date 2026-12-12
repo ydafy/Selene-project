@@ -1,5 +1,7 @@
 # sentry-wrap-all-functions: every Edge Function reports to Sentry (BL35)
 
+Status: active
+
 26 of 38 Edge Functions on `main` call `serve(...)` without `withSentry`, so their thrown errors and 5xx never reach Sentry.
 Branch `fix/sentry-wrap-all-functions`, worktree `School-portal-worktrees/sentry-wrap-all`. Source: `cross-module-backlog.md` BL35.
 

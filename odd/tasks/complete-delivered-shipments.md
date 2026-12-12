@@ -1,5 +1,7 @@
 # complete-delivered-shipments: stop the permanent 500 (BL14)
 
+Status: closed
+
 The auto-completion cron answers 500 on every 5-minute run because one delivered shipment with an open dispute is treated as an internal error; the function also never reports to Sentry.
 Branch `fix/complete-delivered-shipments-observability` (first attempt: `fix/complete-delivered-shipments`, not merged, L8), worktree `School-portal-worktrees/complete-delivered`. Source: `cross-module-backlog.md` BL14 ("The 500 is still open").
 

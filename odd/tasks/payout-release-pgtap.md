@@ -1,5 +1,7 @@
 # Move the payout and release SQL checks to pgTAP (#275)
 
+Status: closed
+
 Roadmap #272, item 3. Replace the source-text tests of the payout and fund-release SQL with pgTAP files that run against the migrated local database, with fixtures the other money items (#276, #277) can reuse.
 Branch `test/payout-release-pgtap` (later slices get their own branch), worktree `School-portal-worktrees/repo-hygiene`. One small PR per task (T2-T6). Related: #306 and #305 (they will move or regrant what these files assert), #178, #352, #96 (open payout findings; not fixed here).
 

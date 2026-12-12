@@ -1,5 +1,7 @@
 # Guard payout progress conflict parking
 
+Status: closed
+
 ## Objective
 
 Prevent a stale payout-progress rejection from parking a newer complete, same-payout paid projection, without hiding a genuine mismatch, incomplete paid state, or late paid-to-failed reversal. Preserve immutable event evidence and the terminal/shipments atomic RPC.

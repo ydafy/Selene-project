@@ -1,5 +1,7 @@
 # Supabase CLI v3 and stale stacks
 
+Status: closed
+
 Upgrade the Supabase CLI from 2.122.0 to 3.1.0 on the machine, in CI, and in every script and doc that calls it; resolve the `supabase/supabase.lock` question in #353 as part of it. Then add a `worktree:clean --stale-stacks` mode (#194) and use it to remove the leftover stacks.
 Branches: `chore/supabase-cli-v3`, then a second branch for the stale-stacks mode. Other worktree sessions are paused during the upgrade.
 

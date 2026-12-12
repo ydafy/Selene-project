@@ -1,5 +1,7 @@
 # Backlog fixes, batch 2: #78 + #72, #51, #62
 
+Status: closed
+
 Branch `fix/backlog-batch-2`. Three independent mobile fixes, none in the disputes module; each lands in its own commit.
 
 ## Specs

@@ -1,5 +1,7 @@
 # Supabase audit security fixes
 
+Status: closed
+
 Item 1 of roadmap #299 (issue #300): fixes for the findings of the 2026-11-08 Supabase audit that the maintainer tracks in private security advisories. Branch `fix/supabase-audit-security`, worktree `supabase-health`. Details of the findings are kept outside the repository until each fix is deployed (`SECURITY.md`).
 
 ## Specs
