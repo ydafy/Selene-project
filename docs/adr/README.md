@@ -24,3 +24,4 @@ Decisions up to 2026-12-09 are in [`docs/decision-log.md`](../decision-log.md), 
 | [0006](0006-triage-review-findings-by-truth-and-consequence.md) | Triage review findings by truth and consequence                                | Accepted |
 | [0007](0007-answer-legacy-row-findings-as-not-applicable.md)    | Answer legacy-row findings as not applicable                                   | Accepted |
 | [0008](0008-scope-admin-web-1-0-as-an-inbox.md)                 | Scope admin-web 1.0 as an inbox for three operators                            | Accepted |
+| [0009](0009-agents-merge-their-own-pull-requests.md)            | Agents merge their own pull requests, except controls and vulnerability fixes  | Accepted |
