@@ -28,6 +28,7 @@ import {
 } from '../components/action-required-panel';
 import { PayoutRunsWorkbench } from '../components/payout-runs-workbench';
 import { OverduePayoutsPanel } from '../components/overdue-payouts-panel';
+import { PayoutPauseSection } from '../components/payout-pause-section';
 import { workbenchFocus } from '@/shared/ui/workbench-focus';
 
 export type PaymentTab =
@@ -437,6 +438,7 @@ export const PaymentsPage = () => {
           {isSyncing ? 'Actualizando...' : 'Actualizar consulta'}
         </button>
       </header>
+      <PayoutPauseSection />
       <nav
         role="tablist"
         aria-label="Áreas de trabajo financiero"

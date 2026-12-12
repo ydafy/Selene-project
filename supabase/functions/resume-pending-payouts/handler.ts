@@ -27,6 +27,7 @@ import {
   type ReconciliationMappingClient,
 } from './reconciliation-adapter.ts';
 import type { ReleaseQueueRow } from '../release-connect-payout/release-connect-payout.ts';
+import { readPayoutsPause } from '../_shared/payouts/pause.ts';
 
 export type SupabaseAdminClient = SupabaseClient;
 export type ResumePendingPayoutsStripeClient = Pick<
@@ -162,6 +163,22 @@ const serveRequest = async (
 
     const summary = await resumePendingPayoutRuns({
       ...createReconciliationAdapters(rpcOrThrow, reconciliationMappingClient),
+      isPayoutsPaused: async () => {
+        const pause = await readPayoutsPause(
+          async () =>
+            await supabaseAdmin
+              .from('system_settings')
+              .select('payouts_paused')
+              .eq('id', 1)
+              .maybeSingle(),
+        );
+        if (pause.source !== 'setting') {
+          log('ERROR', 'Payout pause setting unreadable; treated as paused', {
+            source: pause.source,
+          });
+        }
+        return pause.paused;
+      },
       getActorProfile: async (actorId) => {
         const { data, error } = await supabaseAdmin
           .from('profiles_private')
@@ -397,7 +414,18 @@ const serveRequest = async (
       },
     });
 
+    if (summary.paused) {
+      // Runs claimed before the pause turned on in this tick finish (S8).
+      log(
+        'WARN',
+        'Payouts are paused: no further awaiting-balance run was claimed',
+        {
+          claimedBeforePause: summary.awaitingBalanceClaimed,
+        },
+      );
+    }
     log('INFO', 'Awaiting-balance payout resume batch finished', {
+      paused: summary.paused,
       claimed: summary.claimed,
       resumed: summary.resumed,
       deferred: summary.deferred,

@@ -25,6 +25,7 @@ import {
 } from './release-connect-payout.ts';
 
 import { createAtomicResumeAdapters } from './atomic-resume-adapter.ts';
+import { readPayoutsPause } from '../_shared/payouts/pause.ts';
 
 export type SupabaseAdminClient = SupabaseClient;
 export type ReleaseConnectPayoutStripeClient = Pick<
@@ -118,6 +119,22 @@ export function createSupabaseReleasePayoutPorts(
       complete: (args) =>
         supabaseAdmin.rpc('fn_complete_shipment_transfer', args),
     }),
+    isPayoutsPaused: async () => {
+      const pause = await readPayoutsPause(
+        async () =>
+          await supabaseAdmin
+            .from('system_settings')
+            .select('payouts_paused')
+            .eq('id', 1)
+            .maybeSingle(),
+      );
+      if (pause.source !== 'setting') {
+        log('ERROR', 'Payout pause setting unreadable; treated as paused', {
+          source: pause.source,
+        });
+      }
+      return pause.paused;
+    },
     getActorProfile: async (actorId) => {
       const { data, error } = await supabaseAdmin
         .from('profiles_private')
@@ -641,6 +658,10 @@ export function createReleaseConnectPayoutHandler(
                 })),
           },
         );
+      } else if (!response.success && response.code === 'payouts_paused') {
+        log('WARN', 'Connect payout release refused: payouts are paused', {
+          ...requestLogMeta,
+        });
       } else {
         log('INFO', 'Connect payout release accepted', {
           ...requestLogMeta,

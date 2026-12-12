@@ -193,6 +193,7 @@ describe('critical paths (S1)', () => {
       '.agents/skills/selene-maintenance-routine/SKILL.md',
       '.agents/skills/selene-technical-writing/SKILL.md',
       '.agents/skills/verify-selene/SKILL.md',
+      '.pi/agents/pr-reviewer.md',
       'docs/go-live.md',
       'docs/findings.md',
       'docs/conventions.md',

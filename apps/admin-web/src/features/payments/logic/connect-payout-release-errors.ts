@@ -12,6 +12,9 @@ const formatMxnCents = (amountCents: number) =>
 export function formatConnectPayoutReleaseError(
   response: Extract<ReleaseConnectPayoutResponse, { success: false }>,
 ) {
+  if (response.code === 'payouts_paused') {
+    return 'Los pagos a vendedores están pausados. Reanúdalos en esta pantalla para liberar el pago.';
+  }
   if (response.code !== 'stripe_balance_insufficient') {
     return response.error;
   }

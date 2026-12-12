@@ -1,0 +1,36 @@
+meta {
+  name: payouts-pause-admin-off-stale
+  type: http
+  seq: 210
+}
+
+post {
+  url: {{baseUrl}}/rest/v1/rpc/fn_admin_set_payouts_pause
+  body: json
+  auth: none
+}
+
+headers {
+  apikey: {{publishableKey}}
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "p_paused": false,
+    "p_expected_paused_at": "2000-01-01T00:00:00Z"
+  }
+}
+
+tests {
+  test("an admin resuming another pause is refused", function () {
+    expect(res.getStatus()).to.equal(400);
+    expect(res.getBody().message).to.equal("PAYOUTS_PAUSE_CHANGED");
+  });
+}
+
+docs {
+  #777, S3. Run while payouts-pause-admin-on's pause is on. A resume that names another pause
+  (a confirmation made for an earlier one) is refused and changes nothing; payouts-pause-admin-off
+  then ends the pause by its stored paused_at.
+}

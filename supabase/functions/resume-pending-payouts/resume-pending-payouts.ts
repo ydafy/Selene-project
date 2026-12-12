@@ -126,6 +126,8 @@ export interface AccountActionabilityState {
 }
 
 export interface ResumePendingPayoutsDeps {
+  /** The emergency payout pause (#777), read before every claim; fails closed. */
+  isPayoutsPaused: () => Promise<boolean>;
   claimAwaitingBalanceRun: (input: {
     leaseSeconds: number;
   }) => Promise<ClaimedRun | null>;
@@ -240,7 +242,8 @@ export type ResumeRunFailureReason =
   | 'claim_lease_expired'
   | 'webhook_terminal_interleaved'
   | 'run_shape_invalid'
-  | 'unresolved_create_outcome';
+  | 'unresolved_create_outcome'
+  | 'payouts_paused';
 
 export interface ResumeRunResult {
   runId: string;
@@ -251,6 +254,10 @@ export interface ResumeRunResult {
 }
 
 export interface ResumeBatchSummary {
+  /** True when the payout pause stopped this tick from claiming runs (#777). */
+  paused: boolean;
+  /** Awaiting-balance runs claimed this tick, before any pause stopped it. */
+  awaitingBalanceClaimed: number;
   claimed: number;
   resumed: number;
   deferred: number;
@@ -839,6 +846,15 @@ async function processCreateClaim(
     // A stale claim token or a lost race: the worker aborts without calling
     // Stripe.
     await releaseClaimSafe(deps, claimed);
+    // A pause committed after this tick read it (#777, S8): the fence never
+    // opened, so the released run is claimed again once the pause is off.
+    if (toErrorText(error).includes('PAYOUTS_PAUSED')) {
+      return {
+        runId: claimed.run_id,
+        status: 'skipped',
+        reason: 'payouts_paused',
+      };
+    }
     const stale = toErrorText(error).includes('STALE_CLAIM');
     return {
       runId: claimed.run_id,
@@ -977,18 +993,36 @@ export async function resumePendingPayoutRuns(
   deps: ResumePendingPayoutsDeps,
 ): Promise<ResumeBatchSummary> {
   const results: ResumeRunResult[] = [];
+  let paused = false;
 
-  // 1. Bounded batch of create-eligible awaiting-balance runs.
+  // 1. Bounded batch of create-eligible awaiting-balance runs. The payout
+  // pause (#777) is read before every claim: once it is on, no new run is
+  // claimed. A run claimed before it turned on finishes.
   for (let index = 0; index < MAX_RESUME_RUNS_PER_TICK; index += 1) {
+    if (await deps.isPayoutsPaused()) {
+      paused = true;
+      break;
+    }
     const claimed = assertClaimedRun(
       await deps.claimAwaitingBalanceRun({
         leaseSeconds: RESUME_LEASE_SECONDS,
       }),
     );
-    if (!claimed) break;
+    if (!claimed) {
+      // The SQL gate also answers no run when a pause committed between the
+      // read above and the claim. Reread it so the tick reports the pause
+      // instead of a drained queue; reconciliation runs either way.
+      if (await deps.isPayoutsPaused()) paused = true;
+      break;
+    }
 
     try {
-      results.push(await processCreateClaim(deps, claimed));
+      const result = await processCreateClaim(deps, claimed);
+      results.push(result);
+      if (result.reason === 'payouts_paused') {
+        paused = true;
+        break;
+      }
     } catch (error: unknown) {
       // Validation or unexpected failure: release the claim and record it.
       await releaseClaimSafe(deps, claimed);
@@ -1000,8 +1034,11 @@ export async function resumePendingPayoutRuns(
     }
   }
 
+  const awaitingBalanceClaimed = results.length;
+
   // 2. Bounded reconciliation of stale payout-create fences: never a create,
-  // always a server-side listing reconciliation.
+  // always a server-side listing reconciliation. It runs while paused too, so a
+  // payout Stripe may already have created is recorded.
   for (let index = 0; index < MAX_RESUME_RUNS_PER_TICK; index += 1) {
     const claim = assertReconciliationClaim(
       await deps.claimPayoutCreateReconciliation({
@@ -1044,13 +1081,17 @@ export async function resumePendingPayoutRuns(
     }
   }
 
-  return summarizeResumeResults(results);
+  return summarizeResumeResults(results, paused, awaitingBalanceClaimed);
 }
 
 export function summarizeResumeResults(
   results: readonly ResumeRunResult[],
+  paused: boolean,
+  awaitingBalanceClaimed: number,
 ): ResumeBatchSummary {
   const summary: ResumeBatchSummary = {
+    paused,
+    awaitingBalanceClaimed,
     claimed: results.length,
     resumed: 0,
     deferred: 0,

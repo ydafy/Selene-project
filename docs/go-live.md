@@ -10,7 +10,7 @@ The repository rebuilds the database schema: its migrations start with the basel
 
 Open launch dependencies: every issue in the GitHub milestone [`Go-live`](https://github.com/ydafy/Selene-project/milestone/1) (`docs/findings.md`, "Go-live"), plus any unfixed private security advisory. The ones below also change how this runbook is applied:
 
-- Emergency stop for outgoing money. Production has no way to pause payouts without a deploy. `resume-pending-payouts` runs every 5 minutes and sends money to sellers with no admin action. Section 8 forbids unscheduling a job by hand. Revoking `STRIPE_SECRET_KEY` stops every payment flow, checkout included. `system_settings.is_maintenance` does not cover this case. The app shows its maintenance screen for it (`apps/frontend/src/shared/ui/feedback/system-guard.tsx`). On the server only `cancel-order` and `confirm-shipment-delivery` read it, and they refuse with 503 `MAINTENANCE_MODE`. It therefore blocks buyer refunds and leaves payouts running. Before go-live, add a separate pause that the outgoing-money functions read on every call: `resume-pending-payouts`, `release-connect-payout`, `refund-overdue-payout`, `resolve-dispute`, `resolve-dispute-refund`, and `resolve-shipment-refund`. Buyer refunds and cancellations must keep working while it is on. Add a short section to this runbook that names the person who turns it on, where they turn it on, and how to pause each cron job and webhook through a deploy. Found on 2026-11-29 in the #761 discussion. Nice-to-have, not required for launch: `create-connect-payment` reading `is_maintenance` on the server, and an admin-web control for the pause.
+- Emergency stop for outgoing money (#777). Any admin pauses every release and automatic payout to sellers from admin-web, and buyer refunds keep working. Read "13. Emergency pause for outgoing money" before launch, so whoever is on call knows where the control is. Nice-to-have, not required for launch: `create-connect-payment` reading `is_maintenance` on the server.
 - Repository visibility and the CodeRabbit plan. The repository is public because CodeRabbit's free plan reviews public repositories only (`docs/decision-log.md`, "2026-11-29: CodeRabbit Reviews Only Critical Pull Requests"). On a private repository the free plan writes summaries and no reviews, so the required `coderabbit-gate` check would block every critical pull request, and no fix to money, SQL or CI could merge. CodeRabbit Essentials is paid since 2026-12-03 (`docs/decision-log.md`, "2026-12-03: CodeRabbit Essentials Raises the Review Quota"). It is not yet confirmed whether Essentials reviews private repositories. Confirm it before the repository becomes private. If the repository becomes private before or after launch, make sure the paid plan reviews private repositories first, or change the gate in the same step.
 - Fee-free period for launch sellers (#64). The commission (`system_settings.service_fee_pct`) is global and frozen into each product at publication, so the app cannot waive it for invited sellers' first sales. Do not set the global rate to 0 as a workaround: every product published while it is 0 keeps 0 permanently.
 
@@ -109,8 +109,9 @@ Install `pg_net` in the `extensions` schema, not `public` (security advisor `ext
 ## 3. Database
 
 1. Link the new project. Before the first deploy, create the Vault secrets (section 5) and set the Edge Function secrets (section 6). Then run the first deploy through the production deploy workflow ("Staging and production"). It runs `supabase db push --remote`, which applies the baseline and every later migration in version order, records them in the remote migration history, and creates the cron jobs (section 8). Then it deploys the functions (section 7). Until the function step finishes, the HTTP cron jobs call functions that do not exist yet and fail. The window lasts as long as the function step, which the run shows. A new project has no users, so accept that window. After the run, check that the next runs of each job answer 2xx (section 8, "HTTP job results").
-2. Run `get_advisors` (security and performance) and resolve new findings.
-3. Run the schema drift check (`supabase/AGENTS.md`, "Schema drift check"). The types need no step: `bun run db:types` generates them from the local database, and CI checks them against the migrations.
+2. Before the first listing is published, confirm the rates in the `system_settings` row. The migration `supabase/migrations/20261209090000_system_settings_row.sql` creates it with staging's values: 6% commission, 1.2% Seguro Selene, a 3000-cent shipping buffer, a 30000-cent return label fee, and the Paquetexpress label settings. Each product freezes its rates at publication, so a rate changed after the first listing does not reach that listing. To change one, the maintainer runs an `update` on the row from the Dashboard SQL editor.
+3. Run `get_advisors` (security and performance) and resolve new findings.
+4. Run the schema drift check (`supabase/AGENTS.md`, "Schema drift check"). The types need no step: `bun run db:types` generates them from the local database, and CI checks them against the migrations.
 
 ## 4. Storage buckets
 
@@ -331,3 +332,64 @@ The admin-web reports render errors, unhandled errors and the RPC faults `docs/o
    - In the Sentry organization settings, **Prevent Storing of IP Addresses**, **Data Scrubber** and **Use Default Scrubbers** are on.
    - No local env file (`supabase/functions/.env` in the main checkout and every worktree) sets `SENTRY_DSN` (#621).
    - The error quota covers production (`docs/observability.md`, "Keep within the error quota"). Production and staging share the free plan's 5,000 errors a month, and the free plan has no per-key rate limit to keep staging small. Read the last 30 days of errors per environment with the Sentry MCP (`search_errors`, fields `environment` and `count()`, period `30d`). Also read the errors accepted so far in the current billing period and the date of the next reset (**Stats > Usage**). Decide with the maintainer before launch when staging alone uses more than about half the quota, or when the quota left does not cover the expected production volume until the reset: reduce what staging reports, or move to the Team plan (US$29 a month, 50,000 errors, pay-as-you-go above that). **Organization Settings > Spike Protection** shows every project on, the production projects included.
+
+## 13. Emergency pause for outgoing money
+
+Use the pause when a bug, a fraud pattern, or a wrong amount could send money to sellers. It stops the two functions that create Stripe transfers and payouts (#777):
+
+- `release-connect-payout` refuses every release, retry and replay before it reads a run or calls Stripe. It answers `{ success: false, code: 'payouts_paused' }`, and admin-web shows "Los pagos a vendedores están pausados".
+- `resume-pending-payouts` claims no awaiting-balance run, so it creates no payout. It still reconciles runs left in `payout_create_in_progress` with `payouts.list`, which never creates a payout.
+
+Checkout, cancellations, buyer refunds and webhooks keep working. That includes `cancel-order`, the auto-cancel crons, `refund-overdue-payout`, `resolve-dispute`, `resolve-dispute-refund` and `resolve-shipment-refund`. `supabase/functions/_shared/__tests__/payout-pause-coverage.test.ts` fails if any other function starts creating transfers or payouts.
+
+### Turn the pause on
+
+Any active admin can turn the pause on. Every change records its author in `admin_audit_logs` (`PAYOUTS_PAUSED` or `PAYOUTS_RESUMED`).
+
+1. In admin-web, open **Finanzas y Dispersión**.
+2. In the **Pausa de pagos a vendedores** panel, select **Pausar pagos**.
+3. Write the reason (up to 500 characters) and select **Confirmar pausa**.
+4. Check that the panel shows **Pagos a vendedores pausados** with the reason, your user and the time.
+
+A release or a `resume-pending-payouts` run that read the pause as off before you turned it on still stops before its next Stripe transfer or payout: the database step right before each one reads the pause and refuses. Only a Stripe call already sent, or whose database step finished, when the pause took effect finishes, and the pause does not cancel a payout that Stripe already created. Wait 5 minutes for the next `resume-pending-payouts` run, then look at **En proceso** for payouts that left before the pause. Each paused run logs `Payouts are paused: no further awaiting-balance run was claimed`, with the number of runs it claimed before the pause, in the `resume-pending-payouts` logs.
+
+A release stopped this way answers `payouts_paused`. If all its transfers had left, its run waits in **En proceso** and `resume-pending-payouts` creates the payout after you turn the pause off. If it stopped before a transfer, its run stays in **En proceso** with that shipment not transferred, the same state any refused transfer leaves, and only the same release sent again finishes it.
+
+### Turn the pause off
+
+Fix or rule out the cause first. In the same panel, select **Reanudar pagos**, then **Confirmar: reanudar**. The next `resume-pending-payouts` run, within 5 minutes, sends the payouts that waited.
+
+### When admin-web is down
+
+This is the only change to production by hand that this runbook allows. Turn the pause on in the production project's SQL Editor, with the `profiles.id` of an active admin:
+
+```sql
+update public.system_settings
+set payouts_paused = true,
+    payouts_paused_reason = '<your name>: <reason>',
+    payouts_paused_at = now(),
+    payouts_paused_by = '<admin profiles.id>'
+where id = 1;
+```
+
+This statement writes no audit row. When admin-web is back, an admin turns the pause off from the panel, which records the resume. If admin-web is still down when the cause is fixed, turn the pause off in the SQL Editor. The CHECK needs the three details cleared in the same statement:
+
+```sql
+update public.system_settings
+set payouts_paused = false,
+    payouts_paused_reason = null,
+    payouts_paused_at = null,
+    payouts_paused_by = null
+where id = 1;
+```
+
+This statement writes no audit row either. Write who resumed payouts, when and why in the incident notes. If the `system_settings` row is missing, both functions treat payouts as paused (#930).
+
+### Stop a cron job or a webhook through a deploy
+
+The pause covers the money that leaves Selene. To stop anything else, ship the change through a pull request. The deploy workflow applies it after CI passes (section 1, "Staging and production"). Never unschedule a job in the SQL Editor (section 8).
+
+- A cron job: write a migration with `supabase migration new pause_<job>` that runs `select cron.unschedule('<job>');`. Then run `supabase db reset`, `supabase db schema declarative generate --overwrite` and `bun run db:schema:check`, so `supabase/schemas/_cluster/misc.sql` drops the job (`supabase/AGENTS.md`, "Declarative schema"). To bring the job back, revert that pull request with a new migration that schedules it again.
+- A webhook: `stripe-webhooks` and `envia-webhook` create no transfer or payout, so the pause does not need them stopped. If one handler must stop, change it in a pull request to answer 503 for that event type. Reverting that change does not process the events the handler refused. Each provider retries a refused event for a limited time, and after that you recover the event yourself:
+  - Stripe retries a live-mode event for up to three days, with exponential backoff, and a sandbox event three times over a few hours. Stripe does not retry an event after that window. After the revert deploys, open each refused event in the Dashboard and select **Resend**. The **Event deliveries** tab of the webhook endpoint lists its deliveries. **Resend** works up to 15 days after Stripe created the event. For an older event, run `stripe events resend <event_id> --webhook-endpoint=<endpoint_id> --live`, which works up to 30 days after Stripe created the event. For an event of a connected account, add `--account=<acct_id>`. Stripe resends no event older than 30 days.
+  - Envia waits 8 seconds for an answer and retries any status outside 200 to 299. It makes 8 attempts in all, over about four minutes, then drops the event. Envia's webhooks guide documents no way to resend a dropped event. After the revert deploys, the `track-shipments` cron jobs (section 8) read the current Envia status of every `preparing` and `shipped` shipment and record it. They record the current status only, not each tracking event the webhook dropped. They poll only while `TRACK_SHIPMENTS_POLLING_ENABLED` is `true`, so check that secret before you stop `envia-webhook`.
