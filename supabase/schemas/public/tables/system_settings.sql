@@ -21,6 +21,10 @@ CREATE TABLE "public"."system_settings" (
   "envia_print_size"                           text,
   "listing_quote_reference_destination"        jsonb,
   "checkout_recovery_enabled"                  boolean                  NOT NULL DEFAULT false,
+  "payouts_paused"                             boolean                  NOT NULL DEFAULT false,
+  "payouts_paused_reason"                      text,
+  "payouts_paused_at"                          timestamp with time zone,
+  "payouts_paused_by"                          uuid,
   CONSTRAINT "system_settings_envia_tuple_check"
     CHECK
     ((((envia_carrier IS NULL) AND (envia_service IS NULL) AND (envia_print_format IS NULL) AND (envia_print_size IS NULL) AND (listing_quote_reference_destination IS NULL)) OR
@@ -39,6 +43,11 @@ CREATE TABLE "public"."system_settings" (
   CONSTRAINT "system_settings_novice_active_limit_check" CHECK ((novice_active_limit >= 0)),
   CONSTRAINT "system_settings_novice_completed_threshold_check" CHECK ((novice_completed_threshold >= 0)),
   CONSTRAINT "system_settings_order_expiration_hours_check" CHECK ((order_expiration_hours > 0)),
+  CONSTRAINT "system_settings_payouts_paused_by_fkey" FOREIGN KEY (payouts_paused_by) REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  CONSTRAINT "system_settings_payouts_pause_details_check"
+    CHECK
+    ((((payouts_paused = true) AND (payouts_paused_reason IS NOT NULL) AND (payouts_paused_at IS NOT NULL) AND (payouts_paused_by IS NOT NULL)) OR
+    ((payouts_paused = false) AND (payouts_paused_reason IS NULL) AND (payouts_paused_at IS NULL) AND (payouts_paused_by IS NULL)))),
   CONSTRAINT "system_settings_preparing_expiration_hours_check" CHECK ((preparing_expiration_hours > 0)),
   CONSTRAINT "system_settings_return_label_fee_cents_check" CHECK ((return_label_fee_cents >= 0)),
   CONSTRAINT "system_settings_shipping_buffer_cents_check" CHECK ((shipping_buffer_cents >= 0)),
@@ -52,6 +61,9 @@ ALTER TABLE "public"."system_settings"
   ENABLE ROW LEVEL SECURITY;
 
 COMMENT ON TABLE "public"."system_settings" IS 'Retention: bounded: configuration.';
+
+-- Required by the foreign key index lint (tests/database/foreign_key_indexes.test.sql).
+CREATE INDEX ix_system_settings_payouts_paused_by ON public.system_settings USING btree (payouts_paused_by) WHERE (payouts_paused_by IS NOT NULL);
 
 CREATE TRIGGER system_settings_set_updated_at
   BEFORE UPDATE ON public.system_settings
@@ -76,6 +88,8 @@ GRANT SELECT ("id", "insurance_rate", "is_maintenance", "min_version_android", "
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."system_settings" TO "service_role";
 
 COMMENT ON COLUMN "public"."system_settings"."service_fee_pct" IS 'Legacy/Selene marketplace commission percentage. In Stripe Connect checkout this is a seller-side deduction, not a buyer charge.';
+
+COMMENT ON COLUMN "public"."system_settings"."payouts_paused" IS 'Emergency pause for money sent to sellers (#777). While true, release-connect-payout and resume-pending-payouts create no Stripe transfer or payout: fn_claim_awaiting_balance_payout_run claims no run, and fn_begin_payout_create_fence, fn_begin_manual_payout_create_fence and fn_begin_shipment_transfer raise PAYOUTS_PAUSED. It does not cancel a Stripe call whose claim, fence or transfer begin committed before the pause did; wait for it, then check. Server-only; admins change it through fn_admin_set_payouts_pause.';
 
 COMMENT ON COLUMN "public"."system_settings"."shipping_buffer_cents" IS 'Seller-side logistics buffer in centavos used by seller earnings estimates. Buyer does not pay seller shipping in Stripe Connect checkout.';
 

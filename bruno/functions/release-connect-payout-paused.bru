@@ -1,0 +1,42 @@
+meta {
+  name: release-connect-payout-paused
+  type: http
+  seq: 208
+}
+
+post {
+  url: {{baseUrl}}/functions/v1/release-connect-payout
+  body: json
+  auth: none
+}
+
+headers {
+  apikey: {{publishableKey}}
+  Authorization: Bearer {{adminToken}}
+}
+
+body:json {
+  {
+    "sellerId": "00000000-0000-4000-8000-000000000002",
+    "shipmentIds": ["00000000-0000-4000-8000-000000b00332"],
+    "idempotencyKey": "bruno-release-paused"
+  }
+}
+
+tests {
+  test("a release is refused while payouts are paused", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody()).to.deep.equal({
+      success: false,
+      error: "PAYOUTS_PAUSED",
+      code: "payouts_paused",
+      retryable: true,
+    });
+  });
+}
+
+docs {
+  #777, S5. Runs while payouts-pause-admin-on holds the pause. The same unknown shipment
+  answers 400 SHIPMENT_NOT_FOUND when payouts run, so this answer proves the pause is read
+  before the release view, any run write or any Stripe call.
+}

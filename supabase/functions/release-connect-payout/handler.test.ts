@@ -80,6 +80,8 @@ function defaultFrom(query: Query, state: { mapped: boolean }): Result {
   switch (query.table) {
     case 'profiles_private':
       return ok({ role: 'admin' });
+    case 'system_settings':
+      return ok({ payouts_paused: false });
     case 'connect_payout_runs':
       if (query.ops.some((op) => op[0] === 'insert')) {
         return ok({
@@ -316,6 +318,15 @@ const profileLookup = [
   ],
   'maybeSingle',
 ];
+const pauseLookup = [
+  'from',
+  'system_settings',
+  [
+    ['select', 'payouts_paused'],
+    ['eq', 'id', 1],
+  ],
+  'maybeSingle',
+];
 const actionabilityRpc = [
   'rpc',
   'fn_get_connect_account_actionability',
@@ -448,6 +459,33 @@ describe('release-connect-payout handler', () => {
     expect(effects).toEqual([['auth.getUser', 'token-1'], profileLookup]);
   });
 
+  for (const [name, settings] of [
+    ['the setting says paused', ok({ payouts_paused: true })],
+    ['the settings row is missing', ok(null)],
+    ['the settings read fails', { data: null, error: dbError }],
+  ] as const) {
+    it(`answers payouts_paused without Stripe or run effects when ${name} (#777)`, async () => {
+      const { handler, effects } = setup({
+        from: (query) =>
+          query.table === 'system_settings' ? settings : undefined,
+      });
+      expect(await call(handler, post(releaseBody))).toEqual({
+        status: 200,
+        body: {
+          success: false,
+          error: 'PAYOUTS_PAUSED',
+          code: 'payouts_paused',
+          retryable: true,
+        },
+      });
+      expect(effects).toEqual([
+        ['auth.getUser', 'token-1'],
+        profileLookup,
+        pauseLookup,
+      ]);
+    });
+  }
+
   for (const [body, error] of [
     ['not json', 'SELLER_ID_REQUIRED'],
     [[1], 'INVALID_REQUEST'],
@@ -481,6 +519,7 @@ describe('release-connect-payout handler', () => {
     expect(effects).toEqual([
       ['auth.getUser', 'token-1'],
       profileLookup,
+      pauseLookup,
       [
         'from',
         'connect_payout_runs',
@@ -771,6 +810,60 @@ describe('release-connect-payout handler', () => {
       'fn_begin_manual_payout_create_fence',
       { p_run_id: 'run-1' },
     ]);
+  });
+
+  const pausedBody = {
+    success: false,
+    error: 'PAYOUTS_PAUSED',
+    code: 'payouts_paused',
+    retryable: true,
+  };
+  const pausedError = { code: 'P0001', message: 'PAYOUTS_PAUSED' };
+
+  it('answers payouts_paused when the begin-transfer RPC raises PAYOUTS_PAUSED, before any Stripe call (#777, S8)', async () => {
+    const { handler, effects } = setup({
+      rpc: (name) =>
+        name === 'fn_begin_shipment_transfer'
+          ? { data: null, error: pausedError }
+          : undefined,
+    });
+    expect(await call(handler, post(releaseBody))).toEqual({
+      status: 200,
+      body: pausedBody,
+    });
+    expect(effects.at(-1)).toEqual([
+      'rpc',
+      'fn_begin_shipment_transfer',
+      transferContext,
+    ]);
+    expect(hasStripeEffect(effects)).toBe(false);
+  });
+
+  it('answers payouts_paused when the fence RPC raises PAYOUTS_PAUSED and hands the run to the worker (#777, S8)', async () => {
+    const { handler, effects } = setup({
+      rpc: (name) => {
+        if (name === 'fn_begin_manual_payout_create_fence') {
+          return { data: null, error: pausedError };
+        }
+        if (name === 'fn_atomic_payout_resume_mapping') return ok(2);
+        return undefined;
+      },
+    });
+    expect(await call(handler, post(releaseBody))).toEqual({
+      status: 200,
+      body: pausedBody,
+    });
+    expect(effects.slice(-2).map((effect) => effect[1])).toEqual([
+      'fn_begin_manual_payout_create_fence',
+      'fn_atomic_payout_resume_mapping',
+    ]);
+    expect(effects.at(-1)?.[2]).toMatchObject({
+      p_run_id: 'run-1',
+      p_mode: 'pending',
+    });
+    expect(
+      effects.filter((effect) => effect[0] === 'stripe.payouts.create'),
+    ).toEqual([]);
   });
 
   it('resumes a failed pre-Stripe run through the atomic resume RPC and stops on its refusal', async () => {

@@ -3242,6 +3242,10 @@ export type Database = {
           novice_completed_threshold: number;
           order_expiration_hours: number;
           package_presets: NonNullable<Json>;
+          payouts_paused: boolean;
+          payouts_paused_at: string | null;
+          payouts_paused_by: string | null;
+          payouts_paused_reason: string | null;
           preparing_expiration_hours: number;
           return_label_fee_cents: number;
           service_fee_pct: number;
@@ -3266,6 +3270,10 @@ export type Database = {
           novice_completed_threshold?: number;
           order_expiration_hours?: number;
           package_presets?: NonNullable<Json>;
+          payouts_paused?: boolean;
+          payouts_paused_at?: string | null;
+          payouts_paused_by?: string | null;
+          payouts_paused_reason?: string | null;
           preparing_expiration_hours?: number;
           return_label_fee_cents: number;
           service_fee_pct: number;
@@ -3289,6 +3297,10 @@ export type Database = {
           novice_completed_threshold?: number;
           order_expiration_hours?: number;
           package_presets?: NonNullable<Json>;
+          payouts_paused?: boolean;
+          payouts_paused_at?: string | null;
+          payouts_paused_by?: string | null;
+          payouts_paused_reason?: string | null;
           preparing_expiration_hours?: number;
           return_label_fee_cents?: number;
           service_fee_pct?: number;
@@ -3296,7 +3308,43 @@ export type Database = {
           trusted_active_limit?: number;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: 'system_settings_payouts_paused_by_fkey';
+            columns: ['payouts_paused_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['buyer_id'];
+          },
+          {
+            foreignKeyName: 'system_settings_payouts_paused_by_fkey';
+            columns: ['payouts_paused_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_disputes_monitor_view';
+            referencedColumns: ['seller_id'];
+          },
+          {
+            foreignKeyName: 'system_settings_payouts_paused_by_fkey';
+            columns: ['payouts_paused_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_seller_onboarding_view';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'system_settings_payouts_paused_by_fkey';
+            columns: ['payouts_paused_by'];
+            isOneToOne: false;
+            referencedRelation: 'admin_user_directory_view';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'system_settings_payouts_paused_by_fkey';
+            columns: ['payouts_paused_by'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
       };
       webhook_dlq: {
         Row: {
@@ -3838,6 +3886,16 @@ export type Database = {
           lease_id: string;
         }[];
       };
+      fn_admin_get_payouts_pause: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          paused: boolean;
+          paused_at: string;
+          paused_by: string;
+          paused_by_username: string;
+          reason: string;
+        }[];
+      };
       fn_admin_record_payout_hold_note: {
         Args: { p_admin_id: string; p_note: string; p_shipment_id: string };
         Returns: {
@@ -3857,6 +3915,20 @@ export type Database = {
       fn_admin_restore_product: {
         Args: { p_product_id: string };
         Returns: boolean;
+      };
+      fn_admin_set_payouts_pause: {
+        Args: {
+          p_expected_paused_at?: string;
+          p_paused: boolean;
+          p_reason?: string;
+        };
+        Returns: {
+          paused: boolean;
+          paused_at: string;
+          paused_by: string;
+          paused_by_username: string;
+          reason: string;
+        }[];
       };
       fn_admin_soft_delete_product: {
         Args: { p_product_id: string; p_reason: string };

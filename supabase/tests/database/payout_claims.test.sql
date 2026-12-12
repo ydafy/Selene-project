@@ -199,9 +199,11 @@ select is(
 );
 select ok(
   (select g.claim_token is not null and g.claim_token = r.payout_claim_token
-     and g.claim_expires_at = now() + interval '60 seconds' and r.payout_claim_expires_at = g.claim_expires_at
+     and g.claim_expires_at >= now() + interval '60 seconds'
+     and g.claim_expires_at <= clock_timestamp() + interval '60 seconds'
+     and r.payout_claim_expires_at = g.claim_expires_at
    from pg_temp.got g, pg_temp.r(10) r where g.seq = 1),
-  'the claim stores and returns its token and a lease of now() plus the lease seconds'
+  'the claim stores and returns its token and a lease of the wall clock at the claim plus the lease seconds'
 );
 select is((select array[g.stage_version, r.release_stage_version] from pg_temp.got g, pg_temp.r(10) r where g.seq = 1),
   array[2, 2], 'the claim bumps the stage version and returns it');

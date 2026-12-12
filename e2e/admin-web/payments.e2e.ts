@@ -116,10 +116,14 @@ interface QueueStub {
   refundProblems?: boolean;
   /** Answer the contacts read with this error status. */
   contactsStatus?: number;
+  /** Start with the emergency payout pause on (#777); off by default. */
+  paused?: boolean;
   /** Ids the directory does not return. */
   missingContacts?: string[];
 }
 const REFUND_PROBLEMS_PATH = '/functions/v1/list-shipment-refund-problems';
+const PAUSE_READ_PATH = '/rest/v1/rpc/fn_admin_get_payouts_pause';
+const PAUSE_WRITE_PATH = '/rest/v1/rpc/fn_admin_set_payouts_pause';
 
 type StubbedAnswer = { status: number; json: Record<string, unknown> };
 interface OverdueStub {
@@ -153,6 +157,21 @@ async function openPayments(
   const unexpected: string[] = [];
   const actions: Array<{ path: string; body: Record<string, unknown> }> = [];
   const overdueQueue = overdueRows();
+  const pauseRow = queues.paused
+    ? {
+        paused: true,
+        reason: 'Monto equivocado en la liberación',
+        paused_at: '2026-12-08T18:30:00.000Z',
+        paused_by: userId,
+        paused_by_username: 'Browser fixture',
+      }
+    : {
+        paused: false,
+        reason: null as string | null,
+        paused_at: null as string | null,
+        paused_by: null as string | null,
+        paused_by_username: null as string | null,
+      };
   const cors = {
     'access-control-allow-origin': baseURL,
     'access-control-allow-headers': '*',
@@ -194,6 +213,56 @@ async function openPayments(
         );
       }
       await route.fulfill({ status, headers: cors, json });
+      return;
+    }
+    // The emergency payout pause (#777): its read and the admin's change.
+    const pauseRpc =
+      url.origin === mockOrigin &&
+      [PAUSE_READ_PATH, PAUSE_WRITE_PATH].includes(url.pathname);
+    if (pauseRpc && request.method() === 'OPTIONS') {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    if (pauseRpc && request.method() === 'POST') {
+      if (url.pathname === PAUSE_WRITE_PATH) {
+        const body = request.postDataJSON() as Record<string, unknown>;
+        actions.push({ path: url.pathname, body });
+        if (body.p_paused === true && !pauseRow.paused) {
+          Object.assign(pauseRow, {
+            paused: true,
+            reason: String(body.p_reason),
+            paused_at: '2026-12-09T10:00:00.000Z',
+            paused_by: userId,
+            paused_by_username: 'Browser fixture',
+          });
+        } else if (
+          body.p_paused === false &&
+          pauseRow.paused &&
+          body.p_expected_paused_at !== pauseRow.paused_at
+        ) {
+          // fn_admin_set_payouts_pause refuses a resume of another pause.
+          await route.fulfill({
+            status: 400,
+            headers: cors,
+            json: {
+              code: 'P0001',
+              message: 'PAYOUTS_PAUSE_CHANGED',
+              details: null,
+              hint: null,
+            },
+          });
+          return;
+        } else if (body.p_paused === false) {
+          Object.assign(pauseRow, {
+            paused: false,
+            reason: null,
+            paused_at: null,
+            paused_by: null,
+            paused_by_username: null,
+          });
+        }
+      }
+      await route.fulfill({ headers: cors, json: [pauseRow] });
       return;
     }
     if (
@@ -404,7 +473,9 @@ async function openPayments(
       exact: true,
     }),
   ).toBeVisible();
-  return { reads, mutations, unexpected, actions, contactReads };
+  // pauseRow is returned so a spec can change the stored pause behind the page,
+  // as another admin would.
+  return { reads, mutations, unexpected, actions, contactReads, pauseRow };
 }
 
 const sellerCards = (page: Page) =>
@@ -1095,6 +1166,146 @@ test('shows the seller of a failed payout and the buyer of a refund problem unde
   await expect(contactLink(refund, 'buyer-49')).toBeVisible();
   expect(audit.contactReads).toContainEqual(['seller-48']);
   expect(audit.contactReads).toContainEqual(['buyer-49']);
+  expect(audit.mutations).toEqual([]);
+  expect(audit.unexpected).toEqual([]);
+});
+
+test('pauses payouts with a required reason and shows who paused them (#777)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const audit = await openPayments(page, context, baseURL!);
+  const panel = page.getByRole('region', {
+    name: 'Pausa de pagos a vendedores',
+  });
+  await expect(panel.getByText('Pagos a vendedores activos')).toBeVisible();
+
+  await panel.getByRole('button', { name: 'Pausar pagos' }).click();
+  await panel.getByRole('button', { name: 'Confirmar pausa' }).click();
+  await expect(panel.getByText('Escribe el motivo de la pausa.')).toBeVisible();
+  expect(audit.actions).toEqual([]);
+
+  await panel
+    .getByRole('textbox', { name: 'Motivo de la pausa' })
+    .fill('  Monto equivocado en la liberación de hoy  ');
+  await panel.getByRole('button', { name: 'Confirmar pausa' }).click();
+
+  const paused = page.getByRole('alert').filter({
+    hasText: 'Pagos a vendedores pausados',
+  });
+  await expect(paused).toBeVisible();
+  await expect(
+    paused.getByText('Monto equivocado en la liberación de hoy'),
+  ).toBeVisible();
+  await expect(paused.getByText(/@Browser fixture/)).toBeVisible();
+  expect(audit.actions).toEqual([
+    {
+      path: PAUSE_WRITE_PATH,
+      body: {
+        p_paused: true,
+        p_reason: 'Monto equivocado en la liberación de hoy',
+      },
+    },
+  ]);
+  expect(audit.mutations).toEqual([]);
+  expect(audit.unexpected).toEqual([]);
+});
+
+test('resumes paused payouts only after a confirmation (#777)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const audit = await openPayments(
+    page,
+    context,
+    baseURL!,
+    false,
+    {},
+    {
+      paused: true,
+    },
+  );
+  const paused = page.getByRole('alert').filter({
+    hasText: 'Pagos a vendedores pausados',
+  });
+  await expect(
+    paused.getByText('Monto equivocado en la liberación'),
+  ).toBeVisible();
+
+  await paused.getByRole('button', { name: 'Reanudar pagos' }).click();
+  expect(audit.actions).toEqual([]);
+  await paused.getByRole('button', { name: 'Confirmar: reanudar' }).click();
+
+  await expect(page.getByText('Pagos a vendedores activos')).toBeVisible();
+  expect(audit.actions).toEqual([
+    {
+      path: PAUSE_WRITE_PATH,
+      body: {
+        p_paused: false,
+        p_expected_paused_at: '2026-12-08T18:30:00.000Z',
+      },
+    },
+  ]);
+  expect(audit.mutations).toEqual([]);
+  expect(audit.unexpected).toEqual([]);
+});
+
+test('refuses a resume when the pause changed while the admin confirmed it (#777)', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  const audit = await openPayments(
+    page,
+    context,
+    baseURL!,
+    false,
+    {},
+    {
+      paused: true,
+    },
+  );
+  const paused = page.getByRole('alert').filter({
+    hasText: 'Pagos a vendedores pausados',
+  });
+  await expect(
+    paused.getByText('Monto equivocado en la liberación'),
+  ).toBeVisible();
+  await paused.getByRole('button', { name: 'Reanudar pagos' }).click();
+
+  // Another admin resumes the shown pause and starts a new one.
+  Object.assign(audit.pauseRow, {
+    reason: 'Cuenta de vendedor comprometida',
+    paused_at: '2026-12-09T08:00:00.000Z',
+  });
+  await paused.getByRole('button', { name: 'Confirmar: reanudar' }).click();
+
+  await expect(
+    page.getByText(
+      'La pausa cambió mientras confirmabas; revisa el estado antes de reanudar.',
+    ),
+  ).toBeVisible();
+  await expect(
+    paused.getByText('Cuenta de vendedor comprometida'),
+  ).toBeVisible();
+  await expect(
+    paused.getByRole('button', { name: 'Reanudar pagos' }),
+  ).toBeVisible();
+  await expect(
+    paused.getByRole('button', { name: 'Confirmar: reanudar' }),
+  ).toHaveCount(0);
+  expect(audit.pauseRow.paused).toBe(true);
+  expect(audit.actions).toEqual([
+    {
+      path: PAUSE_WRITE_PATH,
+      body: {
+        p_paused: false,
+        p_expected_paused_at: '2026-12-08T18:30:00.000Z',
+      },
+    },
+  ]);
   expect(audit.mutations).toEqual([]);
   expect(audit.unexpected).toEqual([]);
 });

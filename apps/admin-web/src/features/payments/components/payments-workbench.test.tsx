@@ -94,6 +94,22 @@ if (process.env.PAYMENTS_WORKBENCH_CHILD !== '1') {
   const retryCalls: { retryRunId: string }[] = [];
   const queueSearches: string[] = [];
   let queueRefreshes = 0;
+  // The payout pause panel (#777) has its own tests; here it shows payouts running.
+  mock.module('../hooks/use-payouts-pause', () => ({
+    usePayoutsPause: () => ({
+      state: {
+        paused: false,
+        reason: null,
+        pausedAt: null,
+        pausedByUsername: null,
+      },
+      isLoading: false,
+      isError: false,
+      isSaving: false,
+      pause: async () => undefined,
+      resume: async () => undefined,
+    }),
+  }));
   // Contacts are read by their own query; these pages are checked without one.
   mock.module('@/shared/hooks/use-user-contacts', () => ({
     useUserContacts: () => () => ({ status: 'missing' }),
@@ -374,6 +390,13 @@ if (process.env.PAYMENTS_WORKBENCH_CHILD !== '1') {
       html.indexOf('type="search"'),
     );
     expect(html).not.toContain('lg:flex-col');
+  });
+  it('shows the payout pause panel after the title and before the tabs (#777)', () => {
+    const html = publicHtml();
+    const panel = html.indexOf('aria-label="Pausa de pagos a vendedores"');
+    expect(panel).toBeGreaterThan(html.indexOf('</h1>'));
+    expect(panel).toBeLessThan(html.indexOf('role="tablist"'));
+    expect(html).toContain('Pagos a vendedores activos');
   });
   it('locks navigation, search and refresh for the whole batch, not only one request', () => {
     const h = harness();
