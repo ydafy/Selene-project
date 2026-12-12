@@ -1,5 +1,7 @@
 # Migration lint and security advisors in CI
 
+Status: closed
+
 Roadmap #623, item 5: #625 (Squawk) and #361 (Supabase Security Advisor). Two static database checks in the `db-test` job: Squawk on the migrations a pull request adds, and the security advisors against the local stack, each with a list of accepted exceptions that carry a reason.
 
 ## Specs

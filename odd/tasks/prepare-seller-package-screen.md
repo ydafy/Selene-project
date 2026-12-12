@@ -1,5 +1,7 @@
 # Feature: Seller package screen (`prepare/[id]`)
 
+Status: closed
+
 **Change type:** UI/UX redesign of one screen + its copy contract.
 **Target:** `apps/frontend/app/profile/orders/prepare/[id].tsx`
 **Status:** round 2 applied (uncommitted). The _Screen layout_ section below is superseded by

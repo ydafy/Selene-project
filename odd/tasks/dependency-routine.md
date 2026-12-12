@@ -1,5 +1,7 @@
 # Dependency routine (BL26 + BL27)
 
+Status: closed
+
 A written routine for when and how to update dependencies, and a weekly report that tells the maintainer what changed, without automatic update PRs.
 Worktree `repo-hygiene`, branch `chore/dependency-routine`. Source: `cross-module-backlog.md` BL26 and BL27 (quoted in S1 and S2).
 

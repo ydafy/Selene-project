@@ -1,5 +1,7 @@
 # Payout Release SQL Baseline Repair
 
+Status: closed
+
 ## Goal
 
 Repair only the three broad-suite failures blocking Phase 2A closure: payout release amount/view contract parity and guard expectations.

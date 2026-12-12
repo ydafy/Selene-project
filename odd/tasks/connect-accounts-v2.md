@@ -1,5 +1,7 @@
 # Connect accounts v2 (#330)
 
+Status: active
+
 Seller onboarding creates Stripe Accounts v2 with the `recipient` configuration; every other Stripe call stays on the v1 endpoints. Two layers keep automatic payouts off.
 Branch `feat/connect-accounts-v2`. Roadmap #335, item 6. Engram mirror `odd/connect-accounts-v2/tasks`.
 

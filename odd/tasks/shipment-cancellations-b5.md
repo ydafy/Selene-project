@@ -1,5 +1,7 @@
 # Shipment cancellations B5: UI scopes, reasons, errors, refresh and timers
 
+Status: closed
+
 Branch `feat/shipment-cancellations-b5` from `origin/main` `cdddaa0` (B4 merged, PR #48). Parent tracker: `odd/tasks/shipment-cancellations.md` (B5 row, R13). Issues taken: #15, #39. Private advisory for this module: GHSA-wf4v-hvg8-wv3q (details only in the advisory, never in the repository).
 Scope: the buyer and seller app around shipment cancellation, the participant read of cancellation reason and refund state, the cancellation error contract, and the two issues. Excluded: Envios admin redesign (#46), blocked-label queue (#43), disputes logic.
 

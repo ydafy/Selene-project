@@ -1,5 +1,7 @@
 # Held payout seller notice
 
+Status: closed
+
 Part A of #549 (closes #546 together with Part B): the admin release queue shows why a seller's account cannot be paid and for how long, and the seller is told and reminded. No money rule changes.
 Branch `feat/held-payout-seller-notice` from `origin/main`, worktree `C:/dev/School-portal-worktrees/bruno-money-functions`. Engram mirror: `odd/held-payout-seller-notice/tasks`. Decisions: comment on #549 (2026-11-13) and Engram `roadmap/seller-onboarding-held-payouts`.
 

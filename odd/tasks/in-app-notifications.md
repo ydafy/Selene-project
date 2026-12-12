@@ -1,5 +1,7 @@
 # In-app notifications rebuild
 
+Status: active
+
 ## Active delivery — main user changes, notification integration and push
 
 **Latest delivery authorization supersedes the historical no-commit/no-remote-Git restrictions below.** The maintainer explicitly authorizes committing their existing main UI/hotfix work, committing pending notification work, integrating into main and a normal push to configured `origin/main` (Engram 1896). Keep the process minimal: no PR, forced rebase/push, reset, stash or cleanup. Preserve other worktrees and local-only profile/cache changes; respect existing commit hooks. Source improvements outside delivery and ambiguous conflict resolutions still require a decision. Supabase deployment authority is NOT expanded.

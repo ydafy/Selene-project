@@ -1,5 +1,7 @@
 # Deploy staging from CI
 
+Status: closed
+
 Roadmap #299 item 15, issue #314. Branch `ci/staging-deploy` from `origin/main` 8fb64c65, worktree supabase-health.
 Staging is the current project `acoiclkeymgtlwcxilun`. Production is a new project created at go-live (#313, PR #730). This feature deploys only staging; production's gated deploy is documented for go-live.
 

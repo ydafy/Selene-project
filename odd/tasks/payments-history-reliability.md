@@ -1,5 +1,7 @@
 # Payments history reliability — B4/B5
 
+Status: closed
+
 Expose authoritative payment chronology without adding an admin event timeline. Branch: `feat/admin-payments-redesign`; runner: Bun, strict TDD.
 Delivery: local closure commit `52ab67f7ff3990629d8fbfc91f94c5d11878bb0d` observed; no push/PR authority. Manual Supabase deployment and confirmation gate precedes generated types and dependent frontend work.
 

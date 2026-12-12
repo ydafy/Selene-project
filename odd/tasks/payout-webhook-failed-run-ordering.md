@@ -1,5 +1,7 @@
 # Failed payout webhook ordering and attach idempotency
 
+Status: active
+
 ## Objective and boundaries
 
 Correct local webhook/SQL handling of a concurrent same-ID attach and late progress behind a complete failed payout. The no_account run `9722636d-352f-4899-b79d-9a49ad2308c8` ended failed/payout_failed; precise attach race remains unproven. Preserve dirty worktree and append-only evidence. No agent commit, deployment, remote SQL, release, Retry, bank update, DLQ resolution or historical repair. Strict TDD: `openspec/config.yaml`, exact runner `bun test`; delegated writer and independent verifier.

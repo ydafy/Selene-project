@@ -1,5 +1,7 @@
 # Shipment status messaging
 
+Status: active
+
 ## Objective
 
 Clarify seller delivery/release messages without changing fulfillment or payment logic.

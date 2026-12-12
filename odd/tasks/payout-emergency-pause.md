@@ -1,5 +1,7 @@
 # Emergency pause for outgoing money (#777)
 
+Status: closed
+
 Roadmap #864, item 7 (phase A, runs in parallel with the money core #644). Branch `feat/payout-emergency-pause`, worktree `payout-pause`. The pause is a gate at the entry of the two functions that send money to sellers. It does not read or validate amounts, runs or stages, which #644 redesigns.
 
 ## Specs

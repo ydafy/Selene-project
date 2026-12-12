@@ -1,5 +1,7 @@
 # RLS performance and indexes
 
+Status: closed
+
 Roadmap #299, item 11 (#310). Worktree `supabase-health`, branch `feat/rls-performance-indexes` from `origin/main` `c249b89d`. One PR; one commit per task (C1-C6), each with its test first. Delivery: the PR passes 400 changed lines, so each commit is its own review slice (native review per commit, not per branch). Plan approved on 2026-11-13 (L3).
 
 ## Specs

@@ -1,5 +1,7 @@
 # Shipment cancellations: audit and safe continuation
 
+Status: active
+
 ## B1.4 active work unit
 
 Objective: integrated verification of incompatible operations, rejection without business side effects and sibling-shipment isolation; document evidence and remaining limits, then close B1. Baseline: `4c5c118`, branch `feat/shipment-cancellations`. Test/docs only unless verification reproduces a candidate-caused bug. No remote mutation, Edge deployment or commit without explicit request.

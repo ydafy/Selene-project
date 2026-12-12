@@ -1,5 +1,7 @@
 # coderabbit-cli-stamp: the pre-push hook requires a CodeRabbit CLI review of critical changes
 
+Status: closed
+
 The rule "run the CodeRabbit CLI before opening or updating a critical pull request" lived only in Markdown, and an agent skipped it on fix rounds (#808).
 This feature records each completed CLI review against the exact diff it saw, and makes the pre-push hook refuse a critical push without one.
 

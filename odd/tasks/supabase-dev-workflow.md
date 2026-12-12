@@ -1,5 +1,7 @@
 # Supabase development workflow
 
+Status: active
+
 Give agents direct, safe visibility into the remote Supabase project and a reproducible local Supabase stack, so the repository becomes the source of truth and production can be built from it.
 Remote project `acoiclkeymgtlwcxilun` holds only fake data but is treated as production: agents never mutate it.
 

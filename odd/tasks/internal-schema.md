@@ -1,5 +1,7 @@
 # Server-only objects in the internal schema
 
+Status: closed
+
 Roadmap #299, item 7 (#306). Worktree `supabase-health`. Scope B approved on 2026-11-11 (L3): server-only machinery moves to `internal`; server-owned domain records stay in `public`.
 PR 1: cron leases (branch `chore/cron-leases`). PR 2: function moves, #435, `products_public` decision, convention. PR 3: table moves.
 

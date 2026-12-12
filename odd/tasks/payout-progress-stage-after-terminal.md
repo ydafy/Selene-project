@@ -1,5 +1,7 @@
 # Late payout progress after terminal outcome
 
+Status: active
+
 ## Objective
 
 Keep signed `payout.created`/`payout.updated(in_transit)` evidence without parking a complete, same-payout terminal run when the progress event arrives after the observed outcome. Preserve genuine payout identity/stage conflicts, incomplete projections, and late `paid → failed` reversals.
