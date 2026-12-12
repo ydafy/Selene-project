@@ -1,3 +1,27 @@
+---
+status: draft
+verified: 2026-11-04
+sources:
+  - 'supabase/functions/release-connect-payout/**'
+  - 'supabase/functions/resume-pending-payouts/**'
+  - 'supabase/functions/stripe-webhooks/connect-payout-adapters.ts'
+  - 'supabase/functions/stripe-webhooks/connect-payout-reconciliation.ts'
+  - 'supabase/functions/get-connect-payout-release-queue/**'
+  - 'supabase/schemas/internal/tables/connect_payout_events.sql'
+  - 'supabase/schemas/public/tables/connect_payout_runs.sql'
+  - 'supabase/schemas/public/tables/connect_payout_run_shipments.sql'
+  - 'supabase/schemas/public/views/admin_connect_payout_release_view.sql'
+  - 'supabase/schemas/public/functions/fn_atomic_payout_resume_mapping.sql'
+  - 'supabase/schemas/public/functions/fn_begin_payout_create_fence.sql'
+  - 'supabase/schemas/public/functions/fn_claim_awaiting_balance_payout_run.sql'
+  - 'supabase/schemas/public/functions/fn_complete_payout_create_fence.sql'
+  - 'supabase/schemas/public/functions/fn_fail_payout_create_from_fence.sql'
+  - 'supabase/schemas/public/functions/fn_project_payout_run_stage.sql'
+  - 'supabase/schemas/public/functions/fn_project_payout_run_terminal.sql'
+  - 'supabase/schemas/public/functions/fn_release_shipment_funds.sql'
+  - 'supabase/schemas/public/functions/fn_transition_payout_release_stage.sql'
+---
+
 # Payout Operating Model Specification
 
 ## Purpose
