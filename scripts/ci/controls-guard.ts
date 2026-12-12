@@ -39,6 +39,7 @@ export const CONTROL_PATHS = [
   'eslint.config.*',
   '**/tsconfig*.json',
   '.prettierrc*',
+  '.prettierignore',
   // Unused-code check.
   'knip.jsonc',
   // Bun settings, such as the minimum age of a package version.
