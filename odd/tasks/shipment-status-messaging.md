@@ -1,5 +1,7 @@
 # Shipment status messaging
 
+Status: closed
+
 ## Objective
 
 Clarify seller delivery/release messages without changing fulfillment or payment logic.

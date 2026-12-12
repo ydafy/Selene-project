@@ -1,5 +1,7 @@
 # Workflow lint in CI
 
+Status: closed
+
 Roadmap #623, item 6: #629. actionlint and zizmor check `.github/workflows/` on every CI run in a new `repo-checks` job. gitleaks is not added: GitHub secret scanning and push protection already cover this public repository (L3).
 
 ## Specs

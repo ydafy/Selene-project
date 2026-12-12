@@ -1,5 +1,7 @@
 # Test the remaining Edge Function wiring by calling the handlers (#278)
 
+Status: closed
+
 Roadmap #272, item 6. Every remaining `index.ts` serves a handler in one line, and the per-function source-text tests become handler calls or marked contracts.
 Branch `test/edge-wiring-handlers` (one commit per slice, pushed as `<sha>:refs/heads/<slice-branch>`), worktree `School-portal-worktrees/repo-hygiene`. Method: `odd/tasks/money-edge-handlers.md` (#274). Out of investment: wallet (legacy, deleted) and dispute functions (rewritten in #261).
 

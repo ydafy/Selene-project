@@ -1,5 +1,7 @@
 # Design token gaps
 
+Status: closed
+
 Fix the four "Known gaps" recorded in `DESIGN.md` for the app theme (`apps/frontend/core/theme`), then update that section.
 Visual-only change; no money, SQL, or auth.
 

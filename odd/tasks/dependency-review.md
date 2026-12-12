@@ -1,5 +1,7 @@
 # Dependency review (#126, #107, #106)
 
+Status: closed
+
 Fix the weekly dependency report's Expo classification, add the `selene-dependency-review` skill, and add the `correct` principle to `selene-engineering-principles`. One PR per task, stacked: T1 and T2 were committed in worktree `repo-hygiene`, T3 in worktree `dependency-review` (L6).
 The Expo SDK 58 plan (with #99) is out of scope: another session owns it (L1).
 

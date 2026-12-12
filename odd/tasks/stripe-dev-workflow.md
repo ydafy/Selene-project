@@ -1,5 +1,7 @@
 # Stripe development workflow
 
+Status: closed
+
 Give agents read-only visibility into the Stripe sandbox and a local payments loop (Stripe CLI webhooks into the local Supabase stack), mirroring the Supabase workflow.
 Stripe live mode is never connected to agents.
 

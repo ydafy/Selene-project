@@ -1,5 +1,7 @@
 # Expo push notifications
 
+Status: closed
+
 Adds push as a second delivery channel for the persisted `notifications` inbox, and adds the missing shipment milestone events (in-app and push).
 Branch `feat/expo-push-notifications`, worktree `C:/dev/School-portal-worktrees/expo-notifications`. Engram mirror: `odd/expo-push-notifications/tasks`.
 

@@ -1,5 +1,7 @@
 # Engineering tooling (BL16 follow-up)
 
+Status: closed
+
 Close the pstack-derived items deferred in BL16 (`odd/tasks/cross-module-backlog.md`) plus the DESIGN.md known gaps, one PR per item, in worktree `engineering-tooling`.
 `benchmark-checklist`, hillclimb, and `correct` stay out of scope (Log L4).
 

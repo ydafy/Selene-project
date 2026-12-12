@@ -1,5 +1,7 @@
 # Payout failed retry recovery
 
+Status: closed
+
 ## Goal
 
 Allow an administrator to retry a Stripe Connect payout attempt only after it reaches `failed`, while keeping `canceled`, `paid`, and ambiguous states terminal or manually reviewed.

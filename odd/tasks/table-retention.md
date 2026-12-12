@@ -1,5 +1,7 @@
 # Table retention (#450)
 
+Status: closed
+
 Item 12 of roadmap #644. Every table in `public` and `internal` states its growth class, and the tables that only grow get a batched purge job. Worktree `retention`, branch `feat/table-retention`. `notifications` waits for #652.
 
 ## Specs

@@ -1,5 +1,7 @@
 # Repository hygiene (phases 1-4)
 
+Status: closed
+
 Clean the repository root, write the conventions, add cheap commit tooling, and make lint and typecheck green and enforced in CI. Worktree `repo-hygiene`, branch `chore/repo-hygiene`.
 The frontend move to `src/` and the feature-based layout (phases 5-6) wait until the active worktrees merge; they are out of scope here.
 

@@ -1,5 +1,7 @@
 # Shipment cancellations B6: unproven label outcomes and missing rejection tests
 
+Status: closed
+
 Branch `feat/shipment-cancellations-b6` from `origin/main` `5305281`. Parent tracker: `odd/tasks/shipment-cancellations.md` (B6 row). Issue taken: #43.
 Scope: the last gaps before shipment cancellation can be called ready: a shipment whose label outcome is unproven (`orphan_pending`) has no way out, and the manual-cancellation rejections M5/M6 have no test. Excluded: #62 (order banner), #46 (Envíos table layout), legacy sandbox rows from before B1.
 

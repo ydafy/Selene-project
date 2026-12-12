@@ -1,5 +1,7 @@
 # Admin Payments operational workbench
 
+Status: closed
+
 Approved frontend-only redesign on `feat/admin-payments-redesign`, baseline `98aae8b`.
 Initial workspace: Por liberar. No backend, SQL, deployment, push or PR authority. User explicitly authorized a local closure commit after approving the frontend; prior task-level commit restrictions describe historical authorization.
 

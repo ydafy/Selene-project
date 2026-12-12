@@ -1,5 +1,7 @@
 # Tooling majors
 
+Status: closed
+
 Take the tooling majors from the weekly report (#95): ESLint 10 with `@eslint/js` 10 and `globals` 17, `lint-staged` 17, and the admin-web majors. Fix the admin-web lint errors in #143 first, because ESLint 10 applies the nearest `eslint.config.js` to each file and the root `bun run lint` would start failing on them.
 Roadmap item #130 (part of #127). Worktree `C:/dev/School-portal-worktrees/repo-hygiene`, branch `chore/tooling-majors`. Procedure: `docs/dependencies.md` (one major per commit, changelog first).
 

@@ -1,5 +1,7 @@
 # Operations: storage cleanup, cron HTTP monitoring, pg_net, bucket limits
 
+Status: closed
+
 Roadmap #299 item 13, issue #312 (closes #29). Branch `feat/ops-cron-storage` from `origin/main` c746e746, worktree supabase-health.
 Three PRs (L7): A1 (C1, C2, C3a), A2 (C3b, C4: cron HTTP failures reach Sentry), B (C5, C6: purge).
 

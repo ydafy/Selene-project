@@ -1,5 +1,7 @@
 # Move the rules in force from Engram into the repository
 
+Status: closed
+
 Roadmap #935, item 1 (#936). Some rules that protect money and data live only in Engram, the agent's memory, which nobody reviews in a pull request and which CI, other harnesses, and new contributors cannot read. This feature writes every rule still in force into the repository and keeps Engram as the agent's memory for learning, history, and session continuity.
 
 ## Specs

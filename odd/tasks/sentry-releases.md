@@ -1,5 +1,7 @@
 # Sentry releases for Edge Functions
 
+Status: closed
+
 Each Edge Function deploy becomes a Sentry release named after the deployed commit, with a deploy record for its environment, so Sentry shows which deploy an error first appeared in (#732).
 Follows `odd/tasks/sentry-observability.md` (S11 ended with PR #890).
 

@@ -1,5 +1,7 @@
 # Concurrent payout terminal events
 
+Status: closed
+
 ## Objective
 
 Prevent same-payout, same-status concurrent Stripe webhook deliveries from parking a successfully paid run as `reconciliation_needed` while preserving true payout identity conflicts, late paid→failed reversals, immutable event evidence, and atomic shipment projections.

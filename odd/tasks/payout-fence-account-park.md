@@ -1,5 +1,7 @@
 # Park payout runs the account fence stops
 
+Status: closed
+
 Finding #352 (roadmap #335, item 4). Branch `fix/payout-retry-actionability-fence`, worktree `bruno-money-functions`.
 A run that reaches the payout-create fence while the seller's Connect account is not actionable is parked and resumed automatically, never failed without a way back.
 
