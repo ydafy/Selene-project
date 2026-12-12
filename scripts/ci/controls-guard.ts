@@ -46,8 +46,9 @@ export const CONTROL_PATHS = [
   // Agent instructions and the security rules in them (not the ones vendor
   // skills ship, see NOT_CONTROL_PATHS).
   '**/AGENTS.md',
-  // Agent definitions, such as the pr-reviewer subagent.
-  '.pi/agents/**',
+  // Agent definitions (the pr-reviewer subagent) and the harness settings
+  // that choose their model and effort.
+  '.pi/**',
 ];
 
 // Skills, vendor or ours, are not controls, even their AGENTS.md files.

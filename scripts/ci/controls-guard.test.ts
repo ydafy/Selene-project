@@ -70,6 +70,7 @@ describe('control paths (S2)', () => {
     'apps/frontend/AGENTS.md',
     'supabase/functions/AGENTS.md',
     '.pi/agents/pr-reviewer.md',
+    '.pi/settings.json',
   ];
   for (const path of controls)
     it(`matches ${path}`, () => expect(isControlPath(path)).toBe(true));
@@ -91,7 +92,6 @@ describe('control paths (S2)', () => {
     'bun.lock',
     '.agents/skills/verify-selene/SKILL.md',
     '.agents/skills/zod/AGENTS.md',
-    '.pi/settings.json',
     'supabase/config.toml',
   ];
   for (const path of lookalikes)
