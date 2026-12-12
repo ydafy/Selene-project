@@ -15,10 +15,10 @@ Branch: `docs/spec-lifecycle-940`. Worktree: `C:/dev/School-portal-worktrees/kno
 
 ## Tasks
 
-- T1 [S1, S2] status line on every feature document, guard test, rule in `docs/roadmaps.md`. Route: worker. Commit: pending.
-- T2 [S3] front matter on the specs and its guard test. Route: worker. Commit: pending.
-- T3 [S4] `scripts/ci/spec-freshness.ts`, its tests and workflow. Route: worker, after T2. Commit: pending.
-- T4 [S5] weekly step in `docs/maintenance.md` and the skill, with the report mode of the T3 script. Route: inline. Commit: pending.
+- T1 [S1, S2] status line on every feature document, guard test, rule in `docs/roadmaps.md`. Route: worker. Commit: 62704a5c (4 active, 129 closed).
+- T2 [S3] front matter on the specs and its guard test. Route: worker. Commit: b3c62b98 (auth current, 6 specs draft; Finding #981).
+- T3 [S4] `scripts/ci/spec-freshness.ts`, its tests and workflow. Route: worker, after T2. Commits: c4aba79f, 7904b336 (native review review-cc3c30f641d36a38; Finding #982).
+- T4 [S5] weekly step in `docs/maintenance.md` and the skill, with the report mode of the T3 script. Route: worker. Commit: 5ca9e977.
 
 ## Log
 
