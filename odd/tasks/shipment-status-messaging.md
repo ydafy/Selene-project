@@ -1,6 +1,6 @@
 # Shipment status messaging
 
-Status: closed
+Status: active
 
 ## Objective
 
