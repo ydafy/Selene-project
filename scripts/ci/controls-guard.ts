@@ -36,10 +36,10 @@ export const CONTROL_PATHS = [
   // CodeRabbit's review rules, which the coderabbit-gate check relies on.
   '.coderabbit.yaml',
   // Lint, type check and format rules.
-  'eslint.config.*',
+  '**/eslint.config*.{js,mjs,cjs,ts,mts,cts}',
   '**/tsconfig*.json',
-  '.prettierrc*',
-  '.prettierignore',
+  '**/.prettierrc*',
+  '**/.prettierignore',
   // Unused-code check.
   'knip.jsonc',
   // Bun settings, such as the minimum age of a package version.

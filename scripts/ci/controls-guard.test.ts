@@ -65,6 +65,8 @@ describe('control paths (S2)', () => {
     'packages/types/tsconfig.json',
     '.prettierrc.js',
     '.prettierignore',
+    'apps/frontend/src/new-feature/.prettierrc.json',
+    'apps/admin-web/eslint.config.js',
     'knip.jsonc',
     'bunfig.toml',
     'AGENTS.md',
