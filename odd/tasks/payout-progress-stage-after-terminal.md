@@ -1,6 +1,6 @@
 # Late payout progress after terminal outcome
 
-Status: closed
+Status: active
 
 ## Objective
 

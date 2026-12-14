@@ -1,6 +1,6 @@
 # Shipment cancellations: audit and safe continuation
 
-Status: closed
+Status: active
 
 ## B1.4 active work unit
 

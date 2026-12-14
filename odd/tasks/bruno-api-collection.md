@@ -1,6 +1,6 @@
 # Bruno API collection
 
-Status: closed
+Status: active
 
 Versioned, runnable HTTP requests against the local Supabase stack, so Edge Functions and RPCs can be exercised by hand (Bruno app) or by agents (Bruno CLI) without rewriting curl commands.
 Setup only: the first requests encode checks already proven in this repo; no product code changes.

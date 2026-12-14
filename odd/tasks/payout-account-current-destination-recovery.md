@@ -1,6 +1,6 @@
 # Current payout destination recovery
 
-Status: closed
+Status: active
 
 ## Current closeout checkpoint — 2026-10-07
 

@@ -1,6 +1,6 @@
 # Order summary clarity
 
-Status: closed
+Status: active
 
 ## Objective and scope
 

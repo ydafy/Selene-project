@@ -1,6 +1,6 @@
 # Payout release self-blocking fence
 
-Status: closed
+Status: active
 
 ## Objective
 

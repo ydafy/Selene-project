@@ -1,6 +1,6 @@
 # Table cleanup: dead objects, one source per money value, system_logs, payment_methods, blocked_users
 
-Status: closed
+Status: active
 
 Roadmap #299 item 10, issue #309. Branch `chore/table-cleanup` from `origin/main` 87c3ba4c, worktree supabase-health.
 Scope reviewed against the code and the live project on 2026-11-16 (L2): leases, `*_running` flags, `updated_at` trigger, constraints and cents were already done by #306, #307 and #308. #64 stays its own feature (L4).
