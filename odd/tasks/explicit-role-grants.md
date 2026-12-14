@@ -1,5 +1,7 @@
 # Explicit grants per role
 
+Status: closed
+
 Roadmap #299, item 6 (#305, closes #122). Branch `chore/explicit-role-grants` from `origin/main` 76db8d32, worktree `supabase-health`.
 Done 2026-11-11: PRs #444, #445, #447, #448, #460 merged and their four migrations applied to the remote.
 

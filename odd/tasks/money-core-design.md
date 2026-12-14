@@ -1,5 +1,7 @@
 # Money core design (#646)
 
+Status: closed
+
 Roadmap #644, item 2. One design document, `docs/specs/money-core.md`, that items 3 (#647), 4 (#648), and 5 (#649) implement. Docs only. Worktree `money-core`, branch `docs/money-core-design` (PR A), then `docs/money-core-design-2` from `origin/main` (PR B).
 
 ## Specs

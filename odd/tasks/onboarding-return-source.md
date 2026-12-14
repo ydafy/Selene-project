@@ -1,5 +1,7 @@
 # Onboarding return source
 
+Status: active
+
 Issue #690, follow-up of #552 (PR #693). Branch `fix/onboarding-return-source` from `origin/main` (0269a8c9), worktree bruno-money-functions.
 Carry the publish-flow source (`from=listing`) through Stripe's return so the guide it opens keeps the "Más tarde" exit and the profile success route.
 

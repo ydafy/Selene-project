@@ -1,5 +1,7 @@
 # Stripe fee reconciliation recovery
 
+Status: closed
+
 ## Goal
 
 Keep successful Stripe checkout settlement independent from temporary unavailability of the authoritative balance-transaction fee, then reconcile the fee idempotently after it becomes available.

@@ -1,5 +1,7 @@
 # Payout Foundation & Funds Contract
 
+Status: closed
+
 ## Goal
 
 Close Phase 1 by defining the authoritative Selene payout operating model before runtime implementation.

@@ -1,5 +1,7 @@
 # Auth MVP++ hardening
 
+Status: closed
+
 Objective: audit and harden the existing auth system end to end, reusing Supabase rather than rewriting it.
 Branch: `audit/auth` | Delivery: separate sessions and scoped block commits; no push/PR/deployment authorization | Runner: Bun, plus isolated PostgreSQL and device/environment checks where applicable.
 

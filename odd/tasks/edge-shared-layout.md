@@ -1,5 +1,7 @@
 # Edge Function shared modules by topic (#252)
 
+Status: closed
+
 Item 6 of roadmap #228. Groups `supabase/functions/_shared` by domain, moves single-module tests next to their module, and extends the kebab-case and `max-lines` lint rules to `supabase/functions`. Branch `refactor/edge-shared-layout`, stacked on `chore/remove-connect-earnings` (PR #316).
 
 ## Specs

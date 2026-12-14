@@ -1,5 +1,7 @@
 # Local PostgreSQL test environment
 
+Status: closed
+
 Reusable, disposable infrastructure only; no cancellation business implementation or remote access.
 Branch: `feat/shipment-cancellations`. Delivery: ask-on-risk; forecast ~300 authored lines. User subsequently authorized local commits of this session's files only, with no push. Task entries below retain their original pre-authorization notes.
 

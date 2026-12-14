@@ -1,5 +1,7 @@
 # Integrity constraints and naming
 
+Status: closed
+
 Roadmap #299, item 9 (#308). Worktree `supabase-health`, branch `feat/integrity-constraints` from `origin/main` `73403d40`. Three PRs: A constraints (T1-T6), B naming (T7-T10), C lowercase product status values (T11). One commit per task, each with its test first; a commit that touches money, SQL security or a contract is its own native review slice. Plan approved on 2026-11-14 (L3, L4).
 
 ## Specs

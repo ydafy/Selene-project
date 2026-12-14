@@ -1,5 +1,7 @@
 # Runtime versions (Node and Bun)
 
+Status: closed
+
 Give Node and Bun one source of truth each, move them to current releases, and make the weekly dependency report flag new runtime releases.
 Roadmap item #156 (part of #127), before #130. Worktree `C:/dev/School-portal-worktrees/repo-hygiene`, branch `chore/runtime-versions`.
 

@@ -1,5 +1,7 @@
 # Shipment lifecycle model-based tests
 
+Status: closed
+
 Item 4 of roadmap #623 (closes #628): fast-check model-based tests that run random sequences of shipment and payout operations against the local database and check the money invariants after every step.
 Branch `test/shipment-lifecycle-model` from `origin/main` (`392908b4`), worktree `C:/dev/School-portal-worktrees/lifecycle-model`. Engram mirror: `odd/shipment-lifecycle-model-tests/tasks`. Scope decided in the 2026-11-16 session (L2-L4).
 Delivery: one commit per task (T1 is one unit over the 400-line slice).

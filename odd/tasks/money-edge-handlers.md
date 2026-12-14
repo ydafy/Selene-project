@@ -1,5 +1,7 @@
 # Test the money Edge Functions by calling them (#274)
 
+Status: closed
+
 Roadmap #272, item 2. Replace the source-text tests of the money Edge Functions with tests that call their handlers or adapters, starting with the four tests #274 lists. Also fixes Finding #253.
 Branch `test/money-edge-handlers`, worktree `School-portal-worktrees/repo-hygiene`. One small PR per task (T2-T5). Related: #257 (event list of `stripe-webhooks`, not in scope), #332 (Bruno for four other money functions), #318.
 

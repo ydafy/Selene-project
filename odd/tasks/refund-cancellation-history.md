@@ -1,5 +1,7 @@
 # Refund and cancellation history (#648)
 
+Status: active
+
 Roadmap #644, item 4, the first code item of the money core. Implements the records part of the approved design `docs/specs/money-core.md` (#742, #753). Worktree `money-core`. The first build is on the local branch `refund-history-reference` (L11); the rebuild starts at `feat/refund-history-a1` from `origin/main` (L14).
 
 ## Specs

@@ -1,5 +1,7 @@
 # issue-new: create issues through a validating command
 
+Status: closed
+
 Agents keep opening Finding, Idea and agent-mistake issues with freehand bodies, so the labeler cannot label them (#797).
 This feature adds `bun run issue:new`, which builds the body from the issue form and refuses invalid answers before `gh issue create`.
 

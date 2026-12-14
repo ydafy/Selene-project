@@ -1,5 +1,7 @@
 # Harden Usuarios, PR 1 (#870)
 
+Status: closed
+
 Roadmap #864, item 10. PR 1 covers the Usuarios reads that do not touch orders, shipments or disputes. PR 2 (after #649) covers reads 3 and 9-13 of `use-user-detail.ts`. Branch `feat/admin-users-870`.
 
 ## Specs

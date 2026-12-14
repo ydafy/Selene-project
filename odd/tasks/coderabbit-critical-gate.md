@@ -1,5 +1,7 @@
 # CodeRabbit only on critical pull requests (#769)
 
+Status: closed
+
 CodeRabbit's 14-day Advanced trial ended on 2026-11-29. The repository is now on the free open-source plan: no automatic reviews under 10 stars, and about one manual review per hour per GitHub identity. This feature reviews only critical pull requests, and blocks their merge until CodeRabbit has actually reviewed them. Worktree `coderabbit-gate`, branch `ci/coderabbit-critical-gate`. Closes #769.
 
 ## Specs

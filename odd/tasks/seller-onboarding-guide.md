@@ -1,5 +1,7 @@
 # Seller onboarding guide (#551)
 
+Status: closed
+
 Roadmap #548, item 3. Rewrite the in-app Stripe Connect onboarding guide (`apps/frontend/src/app/sell/onboarding.tsx`) for the questions Stripe still asks after the #550 prefill.
 Branch `feat/seller-onboarding-guide` from `origin/main`, worktree `bruno-money-functions`. The maintainer checked it on a device (L10-L12); PR #666.
 

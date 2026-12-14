@@ -1,5 +1,7 @@
 # Pin GitHub Actions by commit SHA
 
+Status: closed
+
 Pin every `uses:` in `.github/workflows/` to a full commit SHA, make the weekly dependency report flag new action releases, and take the action majors available today.
 Finding #172. Worktree `C:/dev/School-portal-worktrees/repo-hygiene`, branch `ci/pin-actions-sha` (from `origin/main` at e8c93d33).
 

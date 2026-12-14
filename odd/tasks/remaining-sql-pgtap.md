@@ -1,5 +1,7 @@
 # Move the remaining SQL checks to pgTAP and remove `supabase/migrations/__tests__` (#277)
 
+Status: closed
+
 Roadmap #272, item 5. Classify the 66 source-text tests left in `supabase/migrations/__tests__` (plus the stray `supabase/migrations/product-publication-economics.test.ts`), convert the live rules to pgTAP against the migrated local database, delete the rest, and remove the folder. Same method as items 3 and 4 (`odd/tasks/payout-release-pgtap.md`, `odd/tasks/refund-settlement-pgtap.md`): fixtures from `supabase/tests/fixtures/money.psql`, probes inside the test transaction.
 Branch `test/remaining-sql-pgtap` (later slices get their own branch), worktree `School-portal-worktrees/repo-hygiene`. One small PR per slice. Related: #279 (readdirSync), #305 (explicit grants, roadmap #299 item 6), #278 (item 6).
 

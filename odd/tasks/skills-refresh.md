@@ -1,5 +1,7 @@
 # Skills refresh: official sources, updates and design skills
 
+Status: closed
+
 Refresh the project skills in `.agents/skills/`: replace stale copies with current vendor versions, add the agreed new skills, and install everything through the `skills` CLI (vercel-labs) so `npx skills check` / `update` work. Builds on the uncommitted cleanup of 15 skills.
 
 ## Specs

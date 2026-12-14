@@ -1,5 +1,7 @@
 # Worktree sweep
 
+Status: closed
+
 `worktree:clean` removes every stale Supabase stack of this repository with no extra command (#824), fixes the `--stale-stacks` warnings of #511, and adds a rule for finding related issues before starting one.
 Branch: `chore/worktree-sweep`. Worktree: `C:/dev/School-portal-worktrees/worktree-sweep`.
 

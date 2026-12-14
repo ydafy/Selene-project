@@ -1,5 +1,7 @@
 # Payout Event Ledger and Late Failure
 
+Status: closed
+
 ## Goal
 
 Implement only Phase 2A: append-only Stripe payout evidence and reconciliation of late `paid_observed` to `payout_failed`.

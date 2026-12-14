@@ -1,5 +1,7 @@
 # Payout terminal adapter and Edge type safety
 
+Status: closed
+
 ## Objective
 
 Keep a successful atomic terminal payout projection from being misclassified as failure and parked. Resolve the reported Edge Function TypeScript diagnostics in the affected payout functions without changing payout policy or unrelated behavior.

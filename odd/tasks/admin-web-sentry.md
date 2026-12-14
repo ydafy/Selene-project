@@ -1,5 +1,7 @@
 # admin-web Sentry (#828)
 
+Status: closed
+
 Roadmap #864, item 1. Branch `feat/admin-web-sentry-828`, worktree `admin-products-tests`.
 admin-web reports its errors to its own Sentry project, following `docs/observability.md` and the mobile setup from #862.
 

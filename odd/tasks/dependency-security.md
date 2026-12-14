@@ -1,5 +1,7 @@
 # Dependency security
 
+Status: closed
+
 Minimal, Selene-level dependency vulnerability monitoring, then a one-time fix of the current findings.
 No automatic update PRs; alerts must stay actionable (a clean baseline before the weekly job can turn red).
 
