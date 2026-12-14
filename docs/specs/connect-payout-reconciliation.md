@@ -1,3 +1,29 @@
+---
+status: draft
+verified: 2026-11-12
+sources:
+  - 'supabase/functions/stripe-webhooks/handler.ts'
+  - 'supabase/functions/stripe-webhooks/connect-payout-adapters.ts'
+  - 'supabase/functions/stripe-webhooks/connect-payout-reconciliation.ts'
+  - 'supabase/functions/resume-pending-payouts/**'
+  - 'supabase/schemas/internal/tables/connect_account_actionability.sql'
+  - 'supabase/schemas/internal/tables/connect_account_events.sql'
+  - 'supabase/schemas/internal/tables/connect_payout_events.sql'
+  - 'supabase/schemas/public/functions/fn_acquire_connect_account_refresh.sql'
+  - 'supabase/schemas/public/functions/fn_append_connect_payout_event.sql'
+  - 'supabase/schemas/public/functions/fn_block_payout_run_for_account_actionability.sql'
+  - 'supabase/schemas/public/functions/fn_commit_connect_account_refresh.sql'
+  - 'supabase/schemas/public/functions/fn_get_connect_account_actionability.sql'
+  - 'supabase/schemas/public/functions/fn_mark_payout_run_reconciliation_needed.sql'
+  - 'supabase/schemas/public/functions/fn_mark_payout_run_sync_failed.sql'
+  - 'supabase/schemas/public/functions/fn_park_payout_run_from_fence.sql'
+  - 'supabase/schemas/public/functions/fn_prevent_connect_account_event_mutation.sql'
+  - 'supabase/schemas/public/functions/fn_prevent_connect_payout_event_mutation.sql'
+  - 'supabase/schemas/public/functions/fn_project_payout_run_stage.sql'
+  - 'supabase/schemas/public/functions/fn_project_payout_run_terminal.sql'
+  - 'supabase/schemas/public/functions/fn_record_connect_account_event.sql'
+---
+
 # Connect Payout Reconciliation Specification
 
 ## Purpose

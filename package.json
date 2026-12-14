@@ -23,6 +23,7 @@
     "worktree:clean": "bun scripts/dev/worktree-clean.ts",
     "skills:usage": "bun scripts/dev/skill-usage.ts",
     "routine:collect": "bun scripts/dev/routine-collect.ts",
+    "spec:report": "bun scripts/ci/spec-freshness.ts --report",
     "issue:new": "bun scripts/dev/issue-new.ts",
     "review:local": "bun scripts/dev/review-local.ts",
     "heavy": "bun scripts/dev/heavy-lock.ts",
