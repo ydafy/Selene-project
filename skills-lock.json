@@ -36,20 +36,6 @@
       "computedHash": "1e7f6e78962fee16491dc004a32656021c972f7f3500222b0e26a115ee3e868c",
       "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b"
     },
-    "eas-hosting": {
-      "source": "expo/skills",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/eas-hosting/SKILL.md",
-      "computedHash": "5066b216cdcd141a633ec1ceed5b2f2c29226686f5f80d510fa3f51c537d90ff",
-      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b"
-    },
-    "eas-workflows": {
-      "source": "expo/skills",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/eas-workflows/SKILL.md",
-      "computedHash": "ecd2bfd95f4057414cf7bae1e2a1d81757b1906e49dd6386ff0a32ab9c2892f1",
-      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b"
-    },
     "expo-animation": {
       "source": "expo/skills",
       "sourceType": "github",
@@ -90,13 +76,6 @@
       "sourceType": "github",
       "skillPath": "plugins/expo/skills/expo-router/SKILL.md",
       "computedHash": "ee023d92fdf52f8ddf50c267b72e453e592249110e9ad262ed186248bc296199",
-      "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b"
-    },
-    "expo-ui": {
-      "source": "expo/skills",
-      "sourceType": "github",
-      "skillPath": "plugins/expo/skills/expo-ui/SKILL.md",
-      "computedHash": "7314eef4d38959d0223f70ed05df364ef67b976dc181fa223cc482af338bc3d2",
       "commit": "a857fb5364531d58c6e702b3398acfbf40bbaf4b"
     },
     "expo-upgrade": {
@@ -149,20 +128,6 @@
       "computedHash": "1bf04dd22b6b89e075c1418fe864698ae9973fdd6a0a93d76c69bdd7edcacb27",
       "commit": "cf93c57cac89d6fc3e4194686000411567f5caf3"
     },
-    "react-native-best-practices": {
-      "source": "callstackincubator/agent-skills",
-      "sourceType": "github",
-      "skillPath": "skills/react-native-best-practices/SKILL.md",
-      "computedHash": "03a527a04426ca72763396170997a51d6d07600100a549f09915a6b4e8dc10c1",
-      "commit": "59e9d17446a248b21d86f078fcd0bd2d36db1ca4"
-    },
-    "sentry-react-native-sdk": {
-      "source": "getsentry/sentry-for-ai",
-      "sourceType": "github",
-      "skillPath": "skills-legacy/sentry-react-native-sdk/SKILL.md",
-      "computedHash": "813768127ad958dabd412109da2f22f647539e76335aa7cbe688dc7227d5fdad",
-      "commit": "9e5e851780c97bfe188c5b15382cd373c15127fb"
-    },
     "stripe-best-practices": {
       "source": "docs.stripe.com",
       "sourceUrl": "https://docs.stripe.com",
@@ -190,20 +155,6 @@
       "sourceType": "well-known",
       "computedHash": "97f0eac81b66b3064855d4b141bcbd1a1c8f2fe77bc4ebab16f8175ab351eb7e",
       "wellKnownDigest": "sha256:8174454078dddb8528875c89c74e2fc51f65da2b0bca6689fb42da653607e23c"
-    },
-    "vercel-composition-patterns": {
-      "source": "vercel-labs/agent-skills",
-      "sourceType": "github",
-      "skillPath": "skills/composition-patterns/SKILL.md",
-      "computedHash": "f711ed8b16162eaa712abbcdbbae6c926f86c57e60127735fecc3ad0dd85b3fa",
-      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb"
-    },
-    "vercel-react-best-practices": {
-      "source": "vercel-labs/agent-skills",
-      "sourceType": "github",
-      "skillPath": "skills/react-best-practices/SKILL.md",
-      "computedHash": "7991ed4fbecdac23f47c1a40c243e00a212a9e7f3604db93959b3ae11dffe299",
-      "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb"
     },
     "vite": {
       "source": "antfu/skills",
