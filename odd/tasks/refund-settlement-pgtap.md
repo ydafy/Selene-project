@@ -1,5 +1,7 @@
 # Move the refund, cancellation, settlement, and fee reconciliation SQL checks to pgTAP (#276)
 
+Status: closed
+
 Roadmap #272, item 4. Replace the source-text tests of refunds, shipment cancellation, single-payment settlement, checkout recovery and Stripe fee reconciliation with pgTAP files that run against the migrated local database, reusing `supabase/tests/fixtures/money.psql` from item 3 (#275, `odd/tasks/payout-release-pgtap.md`).
 Branch `test/refund-settlement-pgtap` (later slices get their own branch), worktree `School-portal-worktrees/repo-hygiene`. One small PR per slice. Related: #349 (two cancellation harnesses fail on `main`), #97, #101 (open refund findings; not fixed here), #277 (item 5).
 

@@ -1,3 +1,38 @@
+---
+status: draft
+verified: 2026-11-27
+sources:
+  - 'supabase/schemas/internal/functions/fn_append_refund_event.sql'
+  - 'supabase/schemas/internal/functions/fn_derive_order_status.sql'
+  - 'supabase/schemas/internal/tables/refund_events.sql'
+  - 'supabase/schemas/public/tables/shipment_cancellation_operations.sql'
+  - 'supabase/schemas/public/functions/fn_apply_shipment_cancellation_refund_event.sql'
+  - 'supabase/schemas/public/functions/fn_begin_shipment_transfer.sql'
+  - 'supabase/schemas/public/functions/fn_cancel_shipment.sql'
+  - 'supabase/schemas/public/functions/fn_complete_overdue_payout_refund.sql'
+  - 'supabase/schemas/public/functions/fn_complete_stripe_fee_reconciliation_job_leased.sql'
+  - 'supabase/schemas/public/functions/fn_confirm_shipment_delivery.sql'
+  - 'supabase/schemas/public/functions/fn_create_shipments_from_single_payment.sql'
+  - 'supabase/schemas/public/functions/fn_finalize_checkout_recovery.sql'
+  - 'supabase/schemas/public/functions/fn_finalize_shipment_label.sql'
+  - 'supabase/schemas/public/functions/fn_list_shipment_refund_problems.sql'
+  - 'supabase/schemas/public/functions/fn_log_return_payment.sql'
+  - 'supabase/schemas/public/functions/fn_on_dispute_opened.sql'
+  - 'supabase/schemas/public/functions/fn_record_dispute_refund.sql'
+  - 'supabase/schemas/public/functions/fn_record_shipment_cancellation_refund.sql'
+  - 'supabase/schemas/public/functions/fn_record_shipment_carrier_cancellation.sql'
+  - 'supabase/schemas/public/functions/fn_resolve_dispute_to_seller.sql'
+  - 'supabase/schemas/public/functions/fn_resolve_dispute_to_seller_as_admin.sql'
+  - 'supabase/schemas/public/functions/fn_resolve_shipment_cancellation_refund.sql'
+  - 'supabase/schemas/public/functions/fn_shipments_status_trigger.sql'
+  - 'supabase/schemas/public/functions/fn_upsert_checkout_recovery_shell.sql'
+  - 'supabase/functions/auto-cancel-preparing/**'
+  - 'supabase/functions/cancel-order/**'
+  - 'supabase/functions/checkout-recovery-worker/**'
+  - 'supabase/functions/resolve-dispute-refund/**'
+  - 'supabase/functions/stripe-webhooks/shipment-refund-events.ts'
+---
+
 # Money core design
 
 This document is the design for Selene's money core (#646): a ledger of money movements, the refund and cancellation records, and the order and shipment status model.

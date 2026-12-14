@@ -1,5 +1,7 @@
 # Current payout destination recovery
 
+Status: active
+
 ## Current closeout checkpoint — 2026-10-07
 
 Fee correction C1–C4 is now locally complete, superseding the historical no-implementation/pending-correction statements below. Work-unit commit `66a68055a55b52fe91cdcfdfe25abca466f3818a`, parent `1c4a92afb9d26dd1dbc47e114286740934b40cad`, contains exactly seven scoped paths (+1,655/-2 including preserved prior untracked worker/test bodies and task bookkeeping). Normal commit hook passed 1,493/0 tests and 4,638 assertions across 153 files. Independent C4 PASS and native four-lens approved acknowledgement are recorded below. Maintainer has now applied fee lease SQL, regenerated types, deployed the worker and passed the real RPC recovery/replay/preservation/cleanup test; the original five-minute cron is active again. This does not establish provider/worker E2E or new-job enqueue deployment. New-job enqueue is a separate webhook work unit. All unrelated dirty/untracked work remains preserved; no push/merge/deploy occurred. This task file's post-review closeout evidence is intentionally unstaged bookkeeping, not a change to the reviewed source candidate.

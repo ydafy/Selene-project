@@ -1,5 +1,7 @@
 # Sentry observability
 
+Status: active
+
 Errors from Edge Functions, missed or failed cron runs, and mobile app crashes reach the maintainer by email, instead of sitting in logs nobody reads.
 Scope: Supabase Edge Functions and pg_cron jobs (S1-S9); the mobile app from S10 (#685).
 

@@ -1,5 +1,7 @@
 # Run the verify harnesses automatically
 
+Status: closed
+
 Roadmap #623, item 3 (#626). The harnesses in `scripts/verify/` are cited as evidence in `odd/tasks/` and `docs/specs/` but only run by hand. This feature runs them in CI and makes sure no harness can stay unrun.
 
 ## Specs

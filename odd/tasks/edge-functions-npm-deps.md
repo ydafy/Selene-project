@@ -1,5 +1,7 @@
 # Edge Functions on npm: pins (#311 dependency step + #324)
 
+Status: active
+
 Move every Edge Function import from esm.sh and deno.land to exact `npm:` pins that are root devDependencies, use `Deno.serve`, keep `STRIPE_API_VERSION` in one module, and have the weekly dependency report flag a mismatch with the pinned SDK.
 Branch `chore/edge-functions-npm-deps`, worktree `School-portal-worktrees/edge-npm-deps`. Out of scope: shared CORS and the new API keys (rest of #311).
 

@@ -1,5 +1,7 @@
 # Payout Available-Balance Executor (Phase 2B)
 
+Status: closed
+
 ## Goal
 
 Continue a seller payout run automatically after Stripe moves connected-account funds from pending/available-soon to available, without requiring a second admin release action.

@@ -1,5 +1,7 @@
 # Frontend shared/ by topic, with @/ imports (#291)
 
+Status: closed
+
 Item 7 of roadmap #228, the last one. Keeps `apps/frontend/src/shared/` for code that two or more features (or `app/` and a feature) use, groups `shared/ui` and `shared/utils` by topic, and converts relative imports that leave their top-level folder to `@/`, kept by an ESLint rule. Branch `refactor/frontend-shared-layout`, from `origin/main` 545a542a.
 
 ## Specs

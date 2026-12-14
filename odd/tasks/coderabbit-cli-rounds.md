@@ -1,5 +1,7 @@
 # CodeRabbit CLI fix rounds: round cap and incremental review
 
+Status: closed
+
 Branch `ci/coderabbit-cli-rounds`, worktree `C:/dev/School-portal-worktrees/coderabbit-cli-rounds`.
 On #818 an agent needed four CodeRabbit CLI rounds for a small change: the round cap in `docs/worktrees.md` covers only pull request reviews, and every CLI round re-reviews the whole branch diff.
 

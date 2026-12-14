@@ -1,5 +1,7 @@
 # Group scripts/ by purpose (#251)
 
+Status: closed
+
 Item 5 of roadmap #228: move the flat files in `scripts/` into four folders by purpose and update every reference, in one move-only commit. Worktree `repo-hygiene`, branch `chore/scripts-layout`.
 
 ## Specs

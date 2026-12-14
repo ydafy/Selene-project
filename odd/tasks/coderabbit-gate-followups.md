@@ -1,5 +1,7 @@
 # coderabbit-gate follow-ups: #786, #781, #779
 
+Status: closed
+
 Branch `ci/coderabbit-gate-followups`, worktree `C:/dev/School-portal-worktrees/coderabbit-gate-followups`.
 This branch closes the open findings on the `coderabbit-gate` required check (`scripts/ci/coderabbit-gate.ts`, `.github/workflows/coderabbit-gate.yml`). Each spec quotes its issue.
 

@@ -1,5 +1,7 @@
 # Migration history matches the repository
 
+Status: closed
+
 Roadmap #299, item 2 (#301). Branch `chore/migration-history`, worktree `supabase-health`.
 The remote migration history lists 4 of 75 migrations (before this branch); the rest were applied by hand.
 

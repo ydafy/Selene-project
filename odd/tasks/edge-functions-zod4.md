@@ -1,5 +1,7 @@
 # Edge Functions on zod 4 (BL29 + BL28)
 
+Status: closed
+
 Move the 14 Edge Functions that import `https://esm.sh/zod@3.23.8` (GHSA-mrhx-c7xc-m3w5, no 3.x fix, invisible to `bun audit`) to `_shared/zod-runtime.ts` (zod 4.6.7).
 Branch `fix/edge-functions-zod4`, worktree `School-portal-worktrees/edge-zod4`. Background: `dependency-security.md` L8-L14, `cross-module-backlog.md` BL28/BL29.
 

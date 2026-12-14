@@ -1,5 +1,7 @@
 # Shipment cancellations B2: durable refund identity, status and recovery
 
+Status: active
+
 Branch `feat/shipment-cancellations-b2` from `origin/main` `058455c` (B1 complete, local Supabase baseline available). Parent tracker: `odd/tasks/shipment-cancellations.md` (B2 row, R3–R6, "V1 policy and asynchronous refund evidence").
 Scope: per-shipment refund ID/status, recovery without new money movement, asynchronous refund outcomes and a minimal admin resolution path for late refund failures. Excluded: B3 global cron locks, B4 carrier policy, B5 UI polish.
 

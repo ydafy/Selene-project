@@ -1,5 +1,7 @@
 # Payout dashboard observability
 
+Status: closed
+
 ## Objective
 
 Redesign the admin Payments dashboard so an operator can understand the full payout-release lifecycle without changing money movement, Stripe behavior, database schema, or deployment configuration.

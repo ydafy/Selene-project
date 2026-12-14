@@ -1,5 +1,7 @@
 # Checkout recovery worker: expiring lease (BL13)
 
+Status: closed
+
 Replace the global boolean `system_settings.checkout_recovery_running` with an expiring, holder-only lease, the pattern of `fn_acquire_auto_cancel_lease`.
 Branch: `fix/checkout-recovery-lease`. Worktree: `C:/dev/School-portal-worktrees/checkout-recovery-lease`.
 

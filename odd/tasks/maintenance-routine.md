@@ -1,5 +1,7 @@
 # Maintenance routine
 
+Status: closed
+
 A documented weekly (Monday) and monthly routine that any agent runs the same way: it collects the repository's state, reports what needs a decision with a recommendation, and the maintainer decides. Each area copies the dependency system: data that arrives on its own, a written procedure, and a fixed way to act.
 Branch `docs/maintenance-routine`, main checkout. No roadmap: one feature, documentation and one skill, one session (L4).
 

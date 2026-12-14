@@ -1,5 +1,7 @@
 # Replace supabase/queries with declarative schemas
 
+Status: closed
+
 Roadmap #299, item 4 (#303). Branch `chore/declarative-schemas` from `origin/main` 39cbbfc2, worktree `supabase-health`.
 Two PRs: PR 1 adopts `supabase/schemas/` and its check (part of #303); PR 2 retires `supabase/queries/` (Closes #303), after #275 merges.
 

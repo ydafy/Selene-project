@@ -1,5 +1,7 @@
 # Admin restore refuses listings of non-active sellers (#880)
 
+Status: closed
+
 `fn_admin_restore_product` restores a hidden listing without checking its seller's account. Follow-up of #866 (`odd/tasks/admin-products-tests.md`).
 Branch: `fix/admin-restore-account-880`. Worktree: `C:/dev/School-portal-worktrees/admin-products-tests`.
 

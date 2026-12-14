@@ -1,3 +1,42 @@
+---
+status: draft
+verified: 2026-12-09
+sources:
+  - 'supabase/schemas/public/tables/shipments.sql'
+  - 'supabase/schemas/public/functions/fn_cancel_shipment.sql'
+  - 'supabase/schemas/public/functions/fn_confirm_shipment_delivery.sql'
+  - 'supabase/schemas/public/functions/fn_create_shipments_from_single_payment.sql'
+  - 'supabase/schemas/public/functions/fn_cron_dispute_payout_timeout.sql'
+  - 'supabase/schemas/public/functions/fn_cron_dispute_shipping_timeout.sql'
+  - 'supabase/schemas/public/functions/fn_cron_return_delivery_timeout.sql'
+  - 'supabase/schemas/public/functions/fn_mark_return_delivered.sql'
+  - 'supabase/schemas/public/functions/fn_mark_shipment_delivered.sql'
+  - 'supabase/schemas/public/functions/fn_record_dispute_refund.sql'
+  - 'supabase/schemas/public/functions/fn_record_tracking_event.sql'
+  - 'supabase/schemas/public/functions/fn_release_shipment_funds.sql'
+  - 'supabase/functions/_shared/envia/envia-tracking.ts'
+  - 'supabase/functions/_shared/envia/envia-webhook-verify.ts'
+  - 'supabase/functions/_shared/cancellation/refund-basis.ts'
+  - 'supabase/functions/auto-cancel-orders/**'
+  - 'supabase/functions/auto-cancel-preparing/**'
+  - 'supabase/functions/cancel-order/**'
+  - 'supabase/functions/complete-delivered-shipments/**'
+  - 'supabase/functions/envia-webhook/**'
+  - 'supabase/functions/generate-shipping-label/**'
+  - 'supabase/functions/get-shipping-quote/**'
+  - 'supabase/functions/resolve-dispute-refund/**'
+  - 'supabase/functions/stripe-webhooks/handler.ts'
+  - 'supabase/functions/track-shipments/**'
+  - 'apps/frontend/src/app/profile/orders/\[id\].tsx'
+  - 'apps/frontend/src/app/profile/orders/summary/\[id\].tsx'
+  - 'apps/frontend/src/features/orders/components/order-action-card.tsx'
+  - 'apps/frontend/src/features/orders/components/order-shipment-card.tsx'
+  - 'apps/frontend/src/features/orders/hooks/use-cancellation-settings.ts'
+  - 'apps/frontend/src/features/orders/hooks/use-order-actions.ts'
+  - 'apps/frontend/src/features/orders/hooks/use-shipments.ts'
+  - 'apps/frontend/src/features/orders/logic/cancellation-settings.ts'
+---
+
 # Spec: Multi-Seller Shipment Architecture
 
 > **Source of Truth** — generated from SDD `complete-shipment-migration` (archived 2026-05-29)
