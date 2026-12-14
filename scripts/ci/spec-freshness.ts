@@ -234,15 +234,13 @@ export function runReport(git: Exec, root: string): LiveResult {
     )
       .split('\n')
       .filter(Boolean);
-    const earliest = specs.map((spec) => spec.verified).sort()[0];
-    const since = new Date(`${earliest}T00:00:00Z`);
-    since.setUTCDate(since.getUTCDate() - 1);
     const log = must(
       git([
         '-c',
         'core.quotePath=false',
         'log',
-        `--since=${since.toISOString().slice(0, 10)}T00:00:00`,
+        // No --since: it stops at the first parent older than the cutoff and
+        // can skip newer ancestors; each commit's date is compared below.
         `--format=${COMMIT_MARK}%cs`,
         // A merge lists what it brought from its other parent, so source
         // commits older than the verified day still count when merged after it.
